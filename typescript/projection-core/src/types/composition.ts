@@ -176,13 +176,29 @@ function slotLookup(schema: CompositionSchema): Map<string, SlotDescriptor> {
 }
 
 /**
- * Pure, DOM-free composition validation. Returns every violation found (not just the first)
- * so a caller can report the whole picture.
+ * One composition pass: the violations, plus the slot resolution that produced them.
+ *
+ * `slotsByHost` exists so a renderer never resolves slots a second time. V9 is derived from
+ * the arrays in this map, and a host that mounts `slotsByHost.get(host.id)` is therefore
+ * rendering the exact `ResolvedSlot` objects the report was read from — one resolution, one
+ * source of slot truth. Re-resolving at the call site would reintroduce the drift this
+ * contract exists to prevent (different bindings, different inherited envelope, different
+ * declaration order), so callers that both report and render should use this result.
  */
-export function validateComposition(
+export interface CompositionAnalysis {
+  violations: CompositionViolation[];
+  /** One `resolveSlots` result per host instance, in declaration order. */
+  slotsByHost: Map<string, ResolvedSlot[]>;
+}
+
+/**
+ * Single-pass composition analysis. Pure and DOM-free, so it runs identically in the
+ * validator, the compiler and a surface test.
+ */
+export function analyzeComposition(
   spec: ViewSpec,
   resolveDefinition: CompositionDefinitionResolver,
-): CompositionViolation[] {
+): CompositionAnalysis {
   const violations: CompositionViolation[] = [];
   const report = (
     rule: CompositionRule,
@@ -199,9 +215,10 @@ export function validateComposition(
     violations.push(violation);
   };
 
+  const slotsByHost = new Map<string, ResolvedSlot[]>();
   const bindings = spec.composition ?? [];
   // §8: composition rules run only when the surface declares composition at all.
-  if (bindings.length === 0) return violations;
+  if (bindings.length === 0) return { violations, slotsByHost };
 
   const byHost = new Map<string, SlotBinding[]>();
   for (const binding of bindings) {
@@ -334,13 +351,16 @@ export function validateComposition(
       }
     }
 
+    // Resolve ONCE per host, and keep the result. V9 reads this array and a renderer mounts
+    // it; neither re-derives "is this slot filled?". This is the single source of slot truth.
+    const resolvedSlots = resolveSlots(host, schema, bindings, inheritedEnvelope);
+    slotsByHost.set(host.id, resolvedSlots);
+
     // V9 — every required slot is filled, or it explicitly degrades (§7.2). This is REPORTED,
-    // never a rejection: the surface still renders (§8). The report is DERIVED from
-    // `resolveSlots` rather than re-deciding "is this filled?" here, and it quotes the
-    // resolver's own caption — so the report and the placeholder the host renders are the
-    // same computation and cannot drift apart.
+    // never a rejection: the surface still renders (§8). Each message quotes the caption of
+    // the very `ResolvedSlot` the placeholder renders, so report and placeholder cannot drift.
     const reported = new Set<string>();
-    for (const resolved of resolveSlots(host, schema, bindings, inheritedEnvelope)) {
+    for (const resolved of resolvedSlots) {
       if (resolved.status !== "degraded-missing" || reported.has(resolved.slotId)) continue;
       reported.add(resolved.slotId);
       report("V9", `${resolved.caption}; the surface still renders (§7.2)`, {
@@ -352,7 +372,22 @@ export function validateComposition(
 
   for (const widget of spec.widgets) visit(widget, 0, []);
 
-  return violations;
+  return { violations, slotsByHost };
+}
+
+/**
+ * Pure, DOM-free composition validation. Returns every violation found (not just the first)
+ * so a caller can report the whole picture.
+ *
+ * Delegates to `analyzeComposition`: validation has exactly one resolution path, so a caller
+ * that wants the rendered slots too should call `analyzeComposition` and read both fields
+ * rather than validating and then resolving again.
+ */
+export function validateComposition(
+  spec: ViewSpec,
+  resolveDefinition: CompositionDefinitionResolver,
+): CompositionViolation[] {
+  return analyzeComposition(spec, resolveDefinition).violations;
 }
 
 // ── Slot resolution ──────────────────────────────────────────────────

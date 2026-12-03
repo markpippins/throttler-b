@@ -16,9 +16,9 @@ import {
   RendererAdapterRegistry,
   SERVICEDOMAIN_RUNTIME_CATALOG,
   WidgetCatalog,
+  analyzeComposition,
   registerPinnedHosts,
   resolveDocumentation,
-  resolveSlots,
   validateComposition,
   type CapabilityContract,
   type CapabilityId,
@@ -60,6 +60,16 @@ function countOccurrences(haystack: string, needle: string): number {
   return haystack.split(needle).length - 1;
 }
 
+/** The ids a rendered host actually emitted, in markup order. */
+function renderedSlotIds(markup: string): string[] {
+  return Array.from(markup.matchAll(/data-slot="([^"]+)"/g), (match) => match[1]!);
+}
+
+/** React escapes `&` and `"` in text nodes; captions contain quoted slot ids. */
+function escapeText(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+}
+
 export function runSlotCompositionConformance(): { allPassed: boolean; logs: string[] } {
   const logs: string[] = [];
   const catalog = registerPinnedHosts(new WidgetCatalog());
@@ -82,12 +92,16 @@ export function runSlotCompositionConformance(): { allPassed: boolean; logs: str
     composition: bindings,
   };
 
-  equal(validateComposition(spec, resolver).length, 0, 'catalog composition is valid');
+  // ONE analysis: its `violations` are the report and its `slotsByHost` is what renders.
+  const catalogAnalysis = analyzeComposition(spec, resolver);
+  equal(catalogAnalysis.violations.length, 0, 'catalog composition is valid');
 
   // ── AC3: renders four populated slots ──────────────────────────────
   const schema = SERVICEDOMAIN_RUNTIME_CATALOG.composition;
   assert(schema, 'catalog declares a CompositionSchema');
-  const filled = resolveSlots(host, schema, bindings);
+  const filled = catalogAnalysis.slotsByHost.get(host.id);
+  assert(filled, 'analysis resolved the catalog host');
+  equal(filled.length, 4, 'analysis resolved every declared slot');
   const filledMarkup = renderToStaticMarkup(
     createElement(SlotHost, { hostWidgetId: host.id, slots: filled }),
   );
@@ -104,8 +118,10 @@ export function runSlotCompositionConformance(): { allPassed: boolean; logs: str
   // channels), so a demo host is not signalled by colour alone.
   assert(filledMarkup.includes('data-slot-host="catalog-1"'), 'markup comes from the real SlotHost component');
   const demoHost = { ...host, envelope: 'demo' as const };
+  const demoSlots = analyzeComposition({ ...spec, widgets: [demoHost] }, resolver).slotsByHost.get(demoHost.id);
+  assert(demoSlots, 'analysis resolved the demo host');
   const demoMarkup = renderToStaticMarkup(
-    createElement(SlotHost, { hostWidgetId: demoHost.id, slots: resolveSlots(demoHost, schema, bindings) }),
+    createElement(SlotHost, { hostWidgetId: demoHost.id, slots: demoSlots }),
   );
   assert(demoMarkup.includes('data-envelope="demo"'), 'a demo host stamps its envelope on every slot');
   assert(demoMarkup.includes('data-stroke-pattern="dashed"'), 'envelope reaches markup through the theme token channel, not colour alone');
@@ -113,7 +129,9 @@ export function runSlotCompositionConformance(): { allPassed: boolean; logs: str
 
   // ── AC4: a required slot that is unfilled renders a caption ────────
   const partialBindings = bindings.filter((binding) => binding.slotId !== 'servers');
-  const partialSlots = resolveSlots(host, schema, partialBindings);
+  const partialAnalysis = analyzeComposition({ ...spec, composition: partialBindings }, resolver);
+  const partialSlots = partialAnalysis.slotsByHost.get(host.id);
+  assert(partialSlots, 'analysis resolved the partially bound host');
   const partialMarkup = renderToStaticMarkup(
     createElement(SlotHost, { hostWidgetId: host.id, slots: partialSlots }),
   );
@@ -122,7 +140,26 @@ export function runSlotCompositionConformance(): { allPassed: boolean; logs: str
   assert(partialMarkup.includes('data-caption="missing"'), 'degraded slot renders a caption');
   assert(partialMarkup.includes('&quot;servers&quot;') || partialMarkup.includes('"servers"'), 'caption names the missing slot');
   equal(countOccurrences(partialMarkup, 'data-status="filled"'), 3, 'remaining slots still render filled');
+
+  // ── AC4/V9 drift guard: report and placeholder are the SAME resolution ──
+  // The V9 message must quote the caption of the exact `ResolvedSlot` object the renderer
+  // was given, and that caption must appear in the markup. If the report ever re-derived
+  // its own slot list, these three assertions would have to disagree.
+  const degraded = partialSlots.find((slot) => slot.slotId === 'servers');
+  assert(degraded && degraded.status === 'degraded-missing', 'servers is the degraded slot in the analysis');
+  const partialV9 = partialAnalysis.violations.filter((violation) => violation.rule === 'V9');
+  equal(partialV9.length, 1, 'the report has exactly one V9 for the one degraded slot');
+  equal(partialV9[0]!.slotId, degraded.slotId, 'the V9 names the slot the renderer degraded');
+  assert(
+    partialV9[0]!.message.startsWith(degraded.caption),
+    'the V9 message is built from the rendered slot\'s caption, not a parallel literal',
+  );
+  assert(
+    partialMarkup.includes(escapeText(degraded.caption)),
+    'the placeholder renders that same caption string',
+  );
   logs.push('AC4: unfilled required slot renders a named caption instead of nothing');
+  logs.push('AC4/V9: report and placeholder derive from one resolveSlots result (same caption object)');
 
   // ── §6: renderer slots are wired into RendererSlotHost, not inert markup ──
   const atlas = instance('atlas-1', 'AtlasTopologyCanvas', 'InspectorPanel');
@@ -140,12 +177,13 @@ export function runSlotCompositionConformance(): { allPassed: boolean; logs: str
     bind('atlas-1', 'nodes', nodeOccupant),
     bind('atlas-1', 'edges', edgeOccupant),
   ];
-  const atlasSlots = resolveSlots(atlas, atlasSchema, atlasBindings);
-  equal(
-    validateComposition({ ...spec, id: 'surface-atlas', widgets: [atlas], composition: atlasBindings }, resolver).length,
-    0,
-    'atlas renderer composition is valid',
+  const atlasAnalysis = analyzeComposition(
+    { ...spec, id: 'surface-atlas', widgets: [atlas], composition: atlasBindings },
+    resolver,
   );
+  equal(atlasAnalysis.violations.length, 0, 'atlas renderer composition is valid');
+  const atlasSlots = atlasAnalysis.slotsByHost.get(atlas.id);
+  assert(atlasSlots, 'analysis resolved the atlas host');
 
   const wiredMarkup = renderToStaticMarkup(
     createElement(SlotHost, {
@@ -226,11 +264,17 @@ export function runSlotCompositionConformance(): { allPassed: boolean; logs: str
     'catalog spec validates against the absorbed catalog (no pinned-host registration needed)',
   );
 
-  // The absorbed relic itself renders its four host sections.
+  // The absorbed relic itself renders its four host sections. The ids it emits are compared
+  // against its OWN schema, so markup and schema detect drift — a hardcoded count would keep
+  // passing if the relic rendered four sections for the wrong slots.
   const relicMarkup = renderToStaticMarkup(createElement(relic.render, {}));
-  equal(countOccurrences(relicMarkup, 'data-slot='), 4, 'absorbed relic renders four slot sections');
-  assert(relicMarkup.includes('data-slot="systems"'), 'relic markup carries the systems slot');
-  assert(relicMarkup.includes('data-slot="servers"'), 'relic markup carries the servers slot');
+  const schemaSlotIds = relic.composition.slots.map((slot) => slot.id);
+  equal(
+    renderedSlotIds(relicMarkup).join(','),
+    schemaSlotIds.join(','),
+    'relic markup emits exactly the slots its CompositionSchema declares, in order',
+  );
+  equal(renderedSlotIds(relicMarkup).length, schemaSlotIds.length, 'no extra or missing slot sections');
   assert(relicMarkup.includes('data-host="ServiceDomainAndRuntimeCatalog"'), 'relic markup is stamped as the catalog host');
   logs.push('Tier 5 entry: relic-svc-runtime-catalog absorbed with composition; four slots render from the absorbed schema');
 

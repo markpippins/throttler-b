@@ -11,6 +11,7 @@ import type { CapabilityId } from "./designIR.js";
 import type { CompositionRule, SlotBinding } from "./composition.js";
 import {
   EPISTEMIC_CLAIMS,
+  analyzeComposition,
   claimStrength,
   hardViolations,
   hasComposition,
@@ -318,7 +319,30 @@ export function runCompositionConformance(): { allPassed: boolean; logs: string[
     nestedGaps.join(","),
     "a nested host's V9 report is also exactly its resolution gaps",
   );
+  // Single-pass derivation: `analyzeComposition` returns the resolution it reported from.
+  // Every V9 message must open with the caption of the very slot object in `slotsByHost`,
+  // which is the array a renderer mounts — so the report cannot describe a different slot
+  // set than the one that renders, even for an unbound host.
+  // Note: the spec must declare SOME composition — §8 short-circuits a surface with none —
+  // while leaving this host unbound, which is the case V9 exists for.
+  const unboundAnalysis = analyzeComposition(surface([host, unboundAtlas], catalogBindings), resolve);
+  const unboundSlots = unboundAnalysis.slotsByHost.get("atlas-unbound");
+  ok(unboundSlots !== undefined, "analysis exposes the resolution for a host with no bindings");
+  equal(unboundSlots!.length, 3, "analysis resolved every declared atlas slot (nodes, edges, overlay)");
+  const unboundV9 = unboundAnalysis.violations.filter((violation) => violation.rule === "V9");
+  equal(unboundV9.length, 2, "analysis reports one V9 per degraded slot");
+  for (const violation of unboundV9) {
+    const slot = unboundSlots!.find((candidate) => candidate.slotId === violation.slotId);
+    ok(slot !== undefined && slot.status === "degraded-missing", `V9 slot ${String(violation.slotId)} exists as degraded in the same resolution`);
+    ok(slot.caption !== undefined && violation.message.startsWith(slot.caption), `V9 message for ${String(violation.slotId)} quotes that slot's caption`);
+  }
+  equal(
+    unboundAnalysis.slotsByHost.get("atlas-unbound")!.map((slot) => slot.slotId).join(","),
+    ATLAS_TOPOLOGY_CANVAS.composition!.slots.map((slot) => slot.id).join(","),
+    "the reported resolution covers the schema in declaration order",
+  );
   logs.push("V9: unbound and nested hosts report unfilled required slots without rejecting");
+  logs.push("V9: a single analyzeComposition pass supplies both the report and the rendered slots");
 
   // ── V8: renderer compatibility ─────────────────────────────────────
   const canvasHost = instance("atlas-1", "AtlasTopologyCanvas", "InspectorPanel");
