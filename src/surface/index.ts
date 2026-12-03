@@ -10,6 +10,7 @@ export * from './core/actionInterpreter';
 export * from './core/containerScope';
 export * from './relics/AegisStateMachineRelic';
 export * from './relics/UmlDiagramRelic';
+export * from './relics/HierarchyNavigator';
 export * from './compiler/generativeCompiler';
 export * from './components/GenerativeResponseViewer';
 export * from './components/ViewSpecStudioView';

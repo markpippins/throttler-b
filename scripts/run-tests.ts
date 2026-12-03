@@ -56,6 +56,7 @@ import { runRendererHostConformance as uiRendererHost } from '../widgets/surface
 import { runSlotCompositionConformance as uiSlotComposition } from '../src/surface/tests/slotComposition.test.js';
 import { runCanvas2dAdapterConformance } from '../src/surface/tests/canvas2dAdapter.test.js';
 import { runAggregatePlatformVisualizerConformance } from '../src/surface/tests/aggregatePlatformVisualizer.test.js';
+import { runHierarchyNavigatorConformance } from '../src/surface/tests/hierarchyNavigator.test.js';
 import { runSlotGuardConformance as pcSlotGuards } from '../typescript/projection-core/src/runtime/slotGuards.test.js';
 import { runSlotGuardConformance as uiSlotGuards } from '../widgets/surface-ui/src/core/runtime/slotGuards.test.js';
 import { runSlotGuardSurfaceConformance } from '../src/surface/tests/slotGuards.test.js';
@@ -102,6 +103,7 @@ const SUITES: ReadonlyArray<{ name: string; run: Runnable }> = [
   { name: 'surface/slot-composition', run: uiSlotComposition },
   { name: 'surface/canvas2d-adapter', run: runCanvas2dAdapterConformance },
   { name: 'surface/aggregate-platform-visualizer', run: runAggregatePlatformVisualizerConformance },
+  { name: 'surface/hierarchy-navigator', run: runHierarchyNavigatorConformance },
   { name: 'surface/slot-guards', run: runSlotGuardSurfaceConformance },
   { name: 'projection-core/slot-guards', run: pcSlotGuards },
   { name: 'surface-ui/slot-guards', run: uiSlotGuards },
