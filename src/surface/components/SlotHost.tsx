@@ -17,6 +17,10 @@ import { globalThemeRegistry, type StateTokenTreatment, type ThemeDefinition } f
  * `RendererSlotBridge` into a `RendererSlotHost` (§6) — a ReactNode cannot live inside a
  * Three.js frame loop, so the adapter gets the container and the slot's state token.
  *
+ * A `refused` slot (guard pass, runtime/slotGuards.ts) renders the refusal treatment and
+ * never its occupant: the occupant list is empty by construction, and the refusal names the
+ * guard and reason so the decision is auditable from the markup.
+ *
  * Two rendering obligations are non-negotiable here:
  *   - a required slot with no occupant renders its named caption, never nothing (§7.2);
  *   - the envelope treatment comes from the theme's state tokens, so the claim is carried on
@@ -102,7 +106,13 @@ export const SlotHost: React.FC<SlotHostProps> = ({
       data-theme-id={theme.id}
     >
       {slots.map((slot) => {
-        const treatment = treatmentFor(slot, theme.stateTokens);
+        // A guard refusal is an overlay on the slot's own claim (F-1): the claim channel
+        // stays what it was — a refused demo panel is still demo — while the TREATMENT
+        // channel becomes the blocking refusal token.
+        const refused = slot.status === 'refused';
+        const treatment = refused
+          ? theme.stateTokens.refusal
+          : treatmentFor(slot, theme.stateTokens);
         const density = slot.descriptor.layoutHint?.density;
         const isRendererSlot = slot.descriptor.kind === 'renderer';
 
@@ -115,6 +125,9 @@ export const SlotHost: React.FC<SlotHostProps> = ({
             data-envelope={slot.effectiveEnvelope ?? 'none'}
             data-doc-anchor={slot.descriptor.docAnchor ?? ''}
             data-stroke-pattern={treatment?.strokePattern ?? 'none'}
+            data-refusal={refused ? 'true' : 'false'}
+            data-refusal-guard={slot.refusalGuardId ?? ''}
+            data-refusal-reason={slot.refusalReason ?? ''}
             data-density={density ?? 'default'}
             className={`flex flex-col gap-1.5 rounded-lg border border-border/60 bg-surface/60 p-2 ${
               treatment?.border ?? ''
@@ -134,7 +147,15 @@ export const SlotHost: React.FC<SlotHostProps> = ({
               )}
             </header>
 
-            {slot.status === 'degraded-missing' ? (
+            {refused ? (
+              <p
+                data-caption="refused"
+                className={`rounded border-2 px-2 py-1.5 text-xs ${treatment?.badgeClass ?? ''}`}
+              >
+                {treatment?.glyph ?? '🛑'} Refused by guard "{slot.refusalGuardId}":{' '}
+                {slot.refusalReason}
+              </p>
+            ) : slot.status === 'degraded-missing' ? (
               <p
                 data-caption="missing"
                 className="rounded border border-dashed border-amber-500/60 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-600 dark:text-amber-300"
