@@ -1,5 +1,5 @@
 import React from 'react';
-import { WidgetCatalog } from '@nexus/projection-core';
+import { SERVICEDOMAIN_RUNTIME_CATALOG, WidgetCatalog } from '@nexus/projection-core';
 import type { CapabilityId } from '@nexus/projection-core';
 import type { AbsorbedWidget, OntologicalSpaceNode, RelicArchetype } from './types';
 import {
@@ -13,6 +13,7 @@ import {
   AgentRecordTelemetryRelic,
   CrossReferenceLatticeRelic,
   OpenQuestionDeliberationRelic,
+  ServiceDomainAndRuntimeCatalogRelic,
 } from './relics/HarvestedRelics';
 
 class WidgetAbsorptionRegistry {
@@ -235,6 +236,38 @@ class WidgetAbsorptionRegistry {
       render: (props) => React.createElement(OpenQuestionDeliberationRelic, props),
       defaultProps: {},
     });
+
+    // 11. Service Domain & Runtime Catalog — Tier 5 entry (record d43a8d6d §10).
+    // First composition-carrying relic: the host's four table slots come from the pinned
+    // `SERVICEDOMAIN_RUNTIME_CATALOG` schema, and `absorb()` below populates
+    // `WidgetDefinition.composition` so the projection catalog resolves it as a host.
+    // The other ten relics remain leaves (no `composition`).
+    this.absorb({
+      id: 'relic-svc-runtime-catalog',
+      name: 'Service Domain & Runtime Catalog',
+      description:
+        'Composite host over the Systems/Services/Servers/Deployments tables (barbie). The first Tier 5 absorption: slot contracts are declared by the pinned composition schema, not by React children.',
+      archetype: 'react-component',
+      componentName: 'ServiceDomainAndRuntimeCatalog',
+      tags: ['catalog', 'systems', 'services', 'servers', 'deployments', 'composition', 'host'],
+      inputs: [
+        { name: 'systems', type: 'CatalogRow[]' },
+        { name: 'services', type: 'CatalogRow[]' },
+        { name: 'servers', type: 'CatalogRow[]' },
+        { name: 'deployments', type: 'CatalogRow[]' },
+      ],
+      endpoints: [
+        { raw: 'GET /api/catalog/systems', method: 'GET', signature: '/api/catalog/systems' },
+        { raw: 'GET /api/catalog/services', method: 'GET', signature: '/api/catalog/services' },
+        { raw: 'GET /api/catalog/servers', method: 'GET', signature: '/api/catalog/servers' },
+        { raw: 'GET /api/catalog/deployments', method: 'GET', signature: '/api/catalog/deployments' },
+      ],
+      capabilities: ['EntityCollection' as CapabilityId],
+      composition: SERVICEDOMAIN_RUNTIME_CATALOG.composition,
+      code: `export default function ServiceDomainAndRuntimeCatalog({ systems, services, servers, deployments }) { /* host over four slots (systems/services/servers/deployments) */ }`,
+      render: (props) => React.createElement(ServiceDomainAndRuntimeCatalogRelic, props),
+      defaultProps: {},
+    });
   }
 
   public absorb(widget: AbsorbedWidget): void {
@@ -254,6 +287,8 @@ class WidgetAbsorptionRegistry {
             : widget.archetype === 'interactive-tool'
             ? 'main'
             : 'sidebar',
+        // §10: relic-level `composition` becomes the projection-core host schema.
+        ...(widget.composition ? { composition: widget.composition } : {}),
       });
     }
   }

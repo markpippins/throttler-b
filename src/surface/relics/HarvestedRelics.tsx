@@ -681,3 +681,76 @@ export const OpenQuestionDeliberationRelic: React.FC<OpenQuestionDeliberationPro
     </div>
   );
 };
+
+// 11. Service Domain & Runtime Catalog (Tier 5 entry — first composition-carrying relic)
+// barbie SystemsTable / ServicesTable / ServersTable / DeploymentsTable behind one host.
+// The host renders one table per slot declared by SERVICEDOMAIN_RUNTIME_CATALOG.composition;
+// each section carries data-slot so the surface tests assert the 4 slots without a browser.
+export interface CatalogRow {
+  name: string;
+  detail?: string;
+  status?: 'optimal' | 'low' | 'critical';
+}
+
+export interface ServiceDomainAndRuntimeCatalogProps {
+  systems?: CatalogRow[];
+  services?: CatalogRow[];
+  servers?: CatalogRow[];
+  deployments?: CatalogRow[];
+}
+
+function CatalogTable({ title, rows, slotId }: { title: string; rows: CatalogRow[]; slotId: string }) {
+  return (
+    <section data-slot={slotId} className="w-full rounded-lg border border-border/60 bg-surface/80 p-2 font-mono text-xs shadow-xs">
+      <h3 className="pb-1.5 text-[10px] uppercase text-muted-foreground">{title}</h3>
+      <table className="w-full text-left">
+        <tbody className="divide-y divide-border/20">
+          {rows.map((row) => (
+            <tr key={row.name}>
+              <td className="py-1.5 pl-1 font-semibold text-primary">{row.name}</td>
+              <td className="py-1.5 text-muted-foreground text-[11px]">{row.detail ?? ''}</td>
+              <td className="py-1.5 pr-1 text-right">
+                <span
+                  className={`inline-block px-1.5 py-0.5 rounded text-[9px] uppercase font-bold ${
+                    row.status === 'critical'
+                      ? 'bg-rose-500/15 text-rose-500 border border-rose-500/30'
+                      : row.status === 'low'
+                        ? 'bg-amber-500/15 text-amber-500 border border-amber-500/30'
+                        : 'bg-emerald-500/15 text-emerald-500 border border-emerald-500/30'
+                  }`}
+                >
+                  {row.status ?? 'optimal'}
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+export const ServiceDomainAndRuntimeCatalogRelic: React.FC<ServiceDomainAndRuntimeCatalogProps> = ({
+  systems = [
+    { name: 'throttler-core', detail: 'domain', status: 'optimal' },
+    { name: 'throttler-ui', detail: 'domain', status: 'optimal' },
+  ],
+  services = [
+    { name: 'nebula', detail: 'record service', status: 'optimal' },
+    { name: 'assembly', detail: 'scheduling service', status: 'low' },
+  ],
+  servers = [
+    { name: 'srv-alpha', detail: 'runtime host', status: 'optimal' },
+    { name: 'srv-beta', detail: 'runtime host', status: 'critical' },
+  ],
+  deployments = [
+    { name: 'catalog-2026.11', detail: 'last deployment', status: 'optimal' },
+  ],
+}) => (
+  <div data-host="ServiceDomainAndRuntimeCatalog" className="w-full flex flex-col gap-2">
+    <CatalogTable title="Systems" slotId="systems" rows={systems} />
+    <CatalogTable title="Services" slotId="services" rows={services} />
+    <CatalogTable title="Servers" slotId="servers" rows={servers} />
+    <CatalogTable title="Deployments" slotId="deployments" rows={deployments} />
+  </div>
+);

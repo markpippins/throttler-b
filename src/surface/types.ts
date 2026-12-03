@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import type { CapabilityId, DesignIR, ViewSpec } from '@nexus/projection-core';
+import type { CapabilityId, CompositionSchema, DesignIR, ViewSpec } from '@nexus/projection-core';
 
 export type RelicArchetype =
   | 'react-component'
@@ -30,6 +30,11 @@ export interface AbsorbedWidget {
   inputs: RelicInput[];
   endpoints: RelicEndpoint[];
   capabilities: CapabilityId[];
+  /**
+   * Declared host slots (record d43a8d6d §10). Absent = leaf widget; when present,
+   * `absorb()` populates `WidgetDefinition.composition` so the relic is a usable host.
+   */
+  composition?: CompositionSchema;
   code: string;
   render: (props: Record<string, unknown>) => ReactNode;
   defaultProps?: Record<string, unknown>;

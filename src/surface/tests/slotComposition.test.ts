@@ -30,6 +30,7 @@ import {
 } from '../../../typescript/projection-core/src/index';
 import { SlotHost } from '../components/SlotHost';
 import { AUTHORITATIVE_THEMES } from '../core/themeRegistry';
+import { widgetAbsorptionService } from '../widgetAbsorption';
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -188,6 +189,58 @@ export function runSlotCompositionConformance(): { allPassed: boolean; logs: str
     'projection-core EpistemicClaim must match ThemeRegistry StateTokenKey',
   );
   logs.push('A2: EpistemicClaim parity with ThemeRegistry state tokens holds');
+
+  // ── Tier 5 entry: ServiceDomainAndRuntimeCatalog is the first composition-carrying relic ──
+  // §10: `AbsorbedWidget.composition` is what `absorb()` uses to populate
+  // `WidgetDefinition.composition` — so the absorbed copy must carry the same four slots
+  // as the pinned schema and must validate through the absorbed catalog, not just a test catalog.
+  const relic = widgetAbsorptionService.getWidgetById('relic-svc-runtime-catalog');
+  assert(relic, 'ServiceDomainAndRuntimeCatalog relic is absorbed');
+  assert(relic.composition, 'absorbed relic carries a CompositionSchema');
+  equal(
+    relic.composition.slots.map((s) => s.id).join(','),
+    'systems,services,servers,deployments',
+    'absorbed relic declares the four catalog slots in schema order',
+  );
+  equal(
+    relic.composition.slots.map((s) => s.id).join(','),
+    SERVICEDOMAIN_RUNTIME_CATALOG.composition!.slots.map((s) => s.id).join(','),
+    'absorbed relic schema matches the pinned host schema',
+  );
+  equal(relic.capabilities.join(','), 'EntityCollection', 'catalog relic implements EntityCollection');
+
+  const absorbedDef = widgetAbsorptionService.getProjectionCatalog().getWidget('ServiceDomainAndRuntimeCatalog');
+  assert(absorbedDef, 'absorbed catalog resolves in the projection WidgetCatalog');
+  assert(absorbedDef.composition, 'absorb() populated WidgetDefinition.composition (not just the relic)');
+  equal(
+    absorbedDef.composition.slots.length,
+    4,
+    'absorbed WidgetDefinition carries all four slots',
+  );
+
+  const absorbedResolver = (widgetType: string) =>
+    widgetAbsorptionService.getProjectionCatalog().getWidget(widgetType);
+  equal(
+    validateComposition(spec, absorbedResolver).length,
+    0,
+    'catalog spec validates against the absorbed catalog (no pinned-host registration needed)',
+  );
+
+  // The absorbed relic itself renders its four host sections.
+  const relicMarkup = renderToStaticMarkup(createElement(relic.render, {}));
+  equal(countOccurrences(relicMarkup, 'data-slot='), 4, 'absorbed relic renders four slot sections');
+  assert(relicMarkup.includes('data-slot="systems"'), 'relic markup carries the systems slot');
+  assert(relicMarkup.includes('data-slot="servers"'), 'relic markup carries the servers slot');
+  assert(relicMarkup.includes('data-host="ServiceDomainAndRuntimeCatalog"'), 'relic markup is stamped as the catalog host');
+  logs.push('Tier 5 entry: relic-svc-runtime-catalog absorbed with composition; four slots render from the absorbed schema');
+
+  // The other ten relics stay leaves: only one absorbed widget carries a schema.
+  const carriers = widgetAbsorptionService
+    .getHarvestedWidgets()
+    .filter((w) => w.composition !== undefined);
+  equal(carriers.length, 1, 'exactly one composition-carrying relic');
+  equal(carriers[0]!.id, 'relic-svc-runtime-catalog', 'the carrier is ServiceDomainAndRuntimeCatalog');
+  logs.push('Tier 5 entry: all ten prior relics remain leaves; catalog is the sole composition carrier');
 
   return { allPassed: true, logs };
 }
