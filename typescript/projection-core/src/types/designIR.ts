@@ -56,6 +56,14 @@ export interface ConstraintSet {
   layoutBias?: LayoutBias;
   widgetVariant?: string;
   density?: DensitySetting;
+  /**
+   * Pinned composition host (record d43a8d6d Q1/Q3, compile-time graph). Names a pinned
+   * `WidgetCatalog` id whose `WidgetDefinition.composition` declares host slots. When set,
+   * the compiler retypes this role's selected instance to the pinned host and emits one
+   * occupant per declared slot into `ViewSpec.composition` — hosts are assembled from pinned
+   * schemas only, never invented at generation time. Omitted = flat surface, unchanged.
+   */
+  compositionHost?: string;
 }
 
 export interface RoleSpec {

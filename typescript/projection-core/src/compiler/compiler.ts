@@ -26,6 +26,9 @@ import {
 import { ResolvedCapability, CapabilityContract } from "../types/capabilities";
 import { selectWidgetDeterministically, CANONICAL_WIDGET_CATALOG } from "./widgetSelector";
 import { suggestAdapterStub } from "./adapterHeuristics";
+import type { WidgetDefinition } from "../widget/catalog";
+import { PINNED_HOST_DEFINITIONS } from "../widget/hostDefinitions";
+import type { SlotBinding } from "../types/composition";
 
 function sanitizeId(str: string): string {
   return str
@@ -237,6 +240,156 @@ export function selectWidgets(
   }
 
   return instances;
+}
+
+/**
+ * Phase 3c: Composition Synthesis (record d43a8d6d Q1/Q3, compile-time pinned graph).
+ *
+ * When a role declares `constraints.compositionHost` naming a PINNED host definition,
+ * the compiler retypes that role's selected instance to the pinned host and emits one
+ * occupant per declared slot into `ViewSpec.composition`:
+ *   - occupants are leaf widgets resolved through the same deterministic selector;
+ *   - each occupant gets its OWN `AdapterBinding` (hosts own layout, not payload — §7.4);
+ *   - non-React slots get a `RendererRef` (V8) — a serializable pointer, never functions;
+ *   - occupants receive NO `LayoutNode`: the region axis places root widgets only.
+ *
+ * Hosts come from `PINNED_HOST_DEFINITIONS` by default and can be overridden for tests.
+ * Unknown hosts, hosts without a `CompositionSchema`, and hosts whose implemented
+ * capabilities exclude the role's capability fail fast: generation may only assemble
+ * pinned, reviewable schemas, never invent slot graphs (Q3). Input widgets are copied
+ * on write — the caller's array (e.g. the incremental compiler's cache) is never mutated.
+ * Every slot — required, optional, `many` — is emitted with exactly one occupant, so a
+ * pinned generation is complete by construction; an optional slot left unfilled by a
+ * hand-authored spec remains valid but is not what generation produces.
+ */
+export interface SynthesizedComposition {
+  /** Root instances; hosted roles are retyped to their pinned host id. */
+  widgets: WidgetInstance[];
+  /** Slot bindings in declaration order; empty = flat surface (no `composition` key). */
+  bindings: SlotBinding[];
+  /** Per-occupant adapter bindings (§7.4); occupants never share the host's adapter. */
+  occupantAdapters: AdapterBinding[];
+}
+
+export function synthesizeComposition(
+  widgets: WidgetInstance[],
+  roles: Record<string, RoleSpec>,
+  options: {
+    hosts?: readonly WidgetDefinition[];
+    density?: DensitySetting;
+    context?: SurfaceContextSpec;
+  } = {},
+): SynthesizedComposition {
+  const hosts = options.hosts ?? PINNED_HOST_DEFINITIONS;
+  const density = options.density ?? "normal";
+  const bindings: SlotBinding[] = [];
+  const occupantAdapters: AdapterBinding[] = [];
+
+  const result = widgets.map((instance) => {
+    const roleName = instance.role;
+    const roleSpec = roleName ? roles[roleName] : undefined;
+    const hostId = roleSpec?.constraints?.compositionHost;
+    if (!roleName || !roleSpec || !hostId) return instance;
+
+    const host = hosts.find((candidate) => candidate.id === hostId);
+    if (!host) {
+      throw new Error(
+        `[DesignIR Compiler] Role "${roleName}" requests unknown composition host "${hostId}" (pinned hosts only)`,
+      );
+    }
+    if (!host.composition) {
+      throw new Error(
+        `[DesignIR Compiler] Role "${roleName}" requests composition host "${hostId}" which declares no CompositionSchema`,
+      );
+    }
+    if (!host.implements.includes(roleSpec.capability.id)) {
+      throw new Error(
+        `[DesignIR Compiler] Role "${roleName}" capability ${roleSpec.capability.id} is not implemented by composition host "${hostId}" [${host.implements.join(", ")}]`,
+      );
+    }
+
+    const hostInstance: WidgetInstance = {
+      ...instance,
+      widget: {
+        ...instance.widget,
+        id: host.id,
+        type: host.id,
+        contract: roleSpec.capability.id,
+        props: {
+          ...instance.widget.props,
+          ...(host.variants?.[0] ? { variant: host.variants[0] } : {}),
+          compositionHost: host.id,
+        },
+      },
+    };
+
+    for (const [index, slot] of host.composition.slots.entries()) {
+      const occupantCapability =
+        slot.accepts === "*" ? (host.implements[0] as CapabilityId) : slot.accepts[0];
+      if (!occupantCapability) {
+        throw new Error(
+          `[DesignIR Compiler] Host "${hostId}" slot "${slot.id}" declares an empty accepts list`,
+        );
+      }
+      const occupantRole: RoleSpec = {
+        capability: { id: occupantCapability },
+        priority: "secondary",
+        density,
+        constraints: { density },
+      };
+      const { selected } = selectWidgetDeterministically(
+        slot.id,
+        occupantRole,
+        density,
+        options.context,
+        CANONICAL_WIDGET_CATALOG,
+      );
+
+      const occupantId = `widget-${sanitizeId(roleName)}-${sanitizeId(slot.id)}`;
+      const adapterId = `adapter-${sanitizeId(roleName)}-${sanitizeId(slot.id)}-${sanitizeId(occupantCapability)}`;
+      const rendererKind = slot.rendererKind ?? "react";
+      const occupant: WidgetInstance = {
+        id: occupantId,
+        contract: createContractStub(occupantCapability),
+        widget: {
+          id: selected.id,
+          type: selected.id,
+          contract: selected.capabilityId,
+          props: {
+            variant: selected.variant,
+            catalogVariant: selected.variant,
+            density,
+            priority: "secondary",
+          },
+        },
+        ...(rendererKind !== "react" ? { renderer: { adapterId, kind: rendererKind } } : {}),
+      };
+
+      bindings.push({
+        hostWidgetId: instance.id,
+        slotId: slot.id,
+        occupant,
+        order: index,
+        adapterBindingId: adapterId,
+      });
+      occupantAdapters.push({
+        widgetId: occupantId,
+        adapterId,
+        outputContract: occupantCapability,
+        stub: suggestAdapterStub(
+          occupantCapability,
+          occupantRole,
+          [],
+          density,
+          options.context,
+        ),
+      });
+    }
+
+    return hostInstance;
+  });
+
+  return { widgets: result, bindings, occupantAdapters };
 }
 
 /**
@@ -487,15 +640,17 @@ export function compileSurfaceSpec(
 
   const caps = resolveCapabilities(surface.roles);
   const density = surface.density || "normal";
-  const widgets = selectWidgets(caps, surface.roles, density, effectiveContext);
-  const layout = synthesizeLayout(widgets, surface.hierarchy, surface.roles, density);
-  const adapters = bindAdapters(
-    widgets,
-    surface.roles,
-    surface.interactions,
+  const selected = selectWidgets(caps, surface.roles, density, effectiveContext);
+  const composition = synthesizeComposition(selected, surface.roles, {
     density,
-    effectiveContext,
-  );
+    context: effectiveContext,
+  });
+  const widgets = composition.widgets;
+  const layout = synthesizeLayout(widgets, surface.hierarchy, surface.roles, density);
+  const adapters = [
+    ...bindAdapters(widgets, surface.roles, surface.interactions, density, effectiveContext),
+    ...composition.occupantAdapters,
+  ];
   const events = synthesizeEventRouting(surface.interactions, widgets);
   const fixtures = synthesizeFixtures(caps);
 
@@ -509,6 +664,7 @@ export function compileSurfaceSpec(
     adapters,
     events,
     fixtures,
+    ...(composition.bindings.length > 0 ? { composition: composition.bindings } : {}),
     context: {
       surfaceType: effectiveContext.surfaceType || "dashboard",
       timeSensitivity: effectiveContext.timeSensitivity || "nearRealTime",
@@ -543,9 +699,14 @@ export function compileDesignIR(ir: DesignIR): MultiSurfaceViewSpec {
     const context = ir.context;
 
     const caps = resolveCapabilities(roles);
-    const widgets = selectWidgets(caps, roles, density, context);
+    const selected = selectWidgets(caps, roles, density, context);
+    const composition = synthesizeComposition(selected, roles, { density, context });
+    const widgets = composition.widgets;
     const layout = synthesizeLayout(widgets, hierarchy, roles, density);
-    const adapters = bindAdapters(widgets, roles, interactions, density, context);
+    const adapters = [
+      ...bindAdapters(widgets, roles, interactions, density, context),
+      ...composition.occupantAdapters,
+    ];
     const events = synthesizeEventRouting(interactions, widgets);
     const fixtures = synthesizeFixtures(caps);
 
@@ -559,6 +720,7 @@ export function compileDesignIR(ir: DesignIR): MultiSurfaceViewSpec {
       adapters,
       events,
       fixtures,
+      ...(composition.bindings.length > 0 ? { composition: composition.bindings } : {}),
       context: context
         ? {
             surfaceType: context.surfaceType || "dashboard",

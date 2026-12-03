@@ -35,6 +35,7 @@ import {
 import { runWitnessedRunConformance as pcWitnessedRun } from '../typescript/projection-core/src/runtime/witnessedRun.test.js';
 import { runContractCatalogConformance as pcContractCatalog } from '../typescript/projection-core/src/widget/contractCatalog.test.js';
 import { runCompositionConformance as pcComposition } from '../typescript/projection-core/src/types/composition.test.js';
+import { runCompositionEmissionConformance as pcCompositionEmission } from '../typescript/projection-core/src/compiler/synthesizeComposition.test.js';
 import { runRendererHostConformance as pcRendererHost } from '../typescript/projection-core/src/runtime/rendererHost.test.js';
 import { runRegistryConformance as uiRegistryConformance } from '../widgets/surface-ui/src/core/runtime/doctrineLookup.registry.test.js';
 import { runDoctrineLookupConformance as uiDoctrineLookup } from '../widgets/surface-ui/src/core/runtime/doctrineLookup.test.js';
@@ -70,6 +71,7 @@ const SUITES: ReadonlyArray<{ name: string; run: Runnable }> = [
   { name: 'projection-core/witnessed-run', run: pcWitnessedRun },
   { name: 'projection-core/contract-catalog', run: pcContractCatalog },
   { name: 'projection-core/composition', run: pcComposition },
+  { name: 'projection-core/composition-emission', run: pcCompositionEmission },
   { name: 'projection-core/renderer-host', run: pcRendererHost },
   { name: 'surface/slot-composition', run: uiSlotComposition },
   { name: 'surface-ui/registry', run: uiRegistryConformance },
