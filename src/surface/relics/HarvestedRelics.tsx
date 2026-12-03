@@ -22,6 +22,10 @@ import {
   WorkRequestReducerBoard,
   type WorkRequestReducerBoardProps,
 } from './WorkRequestReducerBoard';
+import {
+  GestaltPressureTables,
+  type GestaltPressureTablesProps,
+} from './GestaltPressureTables';
 
 // 1. Sparkline Relic
 export interface SparklineProps {
@@ -934,3 +938,16 @@ export type WorkRequestReducerBoardRelicProps = WorkRequestReducerBoardProps;
 export const WorkRequestReducerBoardRelic: React.FC<WorkRequestReducerBoardRelicProps> = (
   props,
 ) => <WorkRequestReducerBoard {...props} />;
+
+/**
+ * Gestalt pressure tables as a relic (Tier 5 #2, read-only port).
+ *
+ * Named `GestaltPressureTablesRelic` per the established wrapper convention.
+ * Plain relic: no `CompositionSchema`, no `SlotHost` slots, props-only data
+ * from `sampleGestaltPressure()` until a live pressure feed is named.
+ */
+export type GestaltPressureTablesRelicProps = GestaltPressureTablesProps;
+
+export const GestaltPressureTablesRelic: React.FC<GestaltPressureTablesRelicProps> = (props) => (
+  <GestaltPressureTables {...props} />
+);

@@ -16,10 +16,12 @@ import {
   ServiceDomainAndRuntimeCatalogRelic,
   AggregatePlatformVisualizerRelic,
   WorkRequestReducerBoardRelic,
+  GestaltPressureTablesRelic,
 } from './relics/HarvestedRelics';
 import { samplePlatformDomains } from './relics/data-views/types';
 import { HierarchyNavigator, type HierarchyNavigatorProps } from './relics/HierarchyNavigator';
 import { sampleWorkRequests } from './relics/WorkRequestReducerBoard';
+import { sampleGestaltPressure } from './relics/GestaltPressureTables';
 import { Scd4DocumentInspector, type Scd4DocumentInspectorProps } from './relics/Scd4DocumentInspector';
 import {
   platformHierarchyFixture,
@@ -381,6 +383,31 @@ class WidgetAbsorptionRegistry {
       code: `export default function WorkRequestReducerBoard({ requests, selection }) { /* seven canonical status columns */ }`,
       render: (props) => React.createElement(WorkRequestReducerBoardRelic, props),
       defaultProps: { requests: sampleWorkRequests() },
+    });
+
+    // 16. Gestalt Pressure Tables — Tier 5 #2 (confirmed subset, read-only port).
+    // Plain relic, never a host: no `composition` is passed, so `absorb` registers
+    // no slot host. Data comes from props (fixture), so `endpoints` stays empty.
+    this.absorb({
+      id: 'relic-gestalt-pressure-tables',
+      name: 'Gestalt Pressure Tables',
+      description:
+        'Read-only port of the three operational-pressure tables (Ballerina packages/services, Jenkins jobs, SonarQube quality gates) with one shared cross-source selection; fixture-first, no live feed.',
+      archetype: 'react-component',
+      componentName: 'GestaltPressureTables',
+      tags: ['pressure', 'ballerina', 'jenkins', 'sonarqube', 'tables', 'read-only'],
+      inputs: [
+        { name: 'pressure', type: 'GestaltPressure' },
+        { name: 'selection', type: 'PressureSelection | null' },
+        { name: 'expandedId', type: 'string | null' },
+        { name: 'envelope', type: "'live' | 'degraded' | 'refusal' | 'unknown' | 'demo'" },
+        { name: 'title', type: 'string' },
+      ],
+      endpoints: [],
+      capabilities: ['EntityCollection' as CapabilityId],
+      code: `export default function GestaltPressureTables({ pressure, selection, expandedId }) { /* ballerina / jenkins / sonarqube pressure */ }`,
+      render: (props) => React.createElement(GestaltPressureTablesRelic, props),
+      defaultProps: { pressure: sampleGestaltPressure() },
     });
   }
 

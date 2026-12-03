@@ -60,6 +60,7 @@ import { runHierarchyNavigatorConformance } from '../src/surface/tests/hierarchy
 import { runScd4DocumentInspectorConformance } from '../src/surface/tests/scd4DocumentInspector.test.js';
 import { runSurfaceRelicReachabilityConformance } from '../src/surface/tests/surfaceRelicReachability.test.js';
 import { runWorkRequestReducerBoardConformance } from '../src/surface/tests/workRequestReducerBoard.test.js';
+import { runGestaltPressureTablesConformance } from '../src/surface/tests/gestaltPressureTables.test.js';
 import { runSurfaceShellDomConformance } from '../src/surface/tests/surfaceShellDom.test.js';
 import { runSlotGuardConformance as pcSlotGuards } from '../typescript/projection-core/src/runtime/slotGuards.test.js';
 import { runSlotGuardConformance as uiSlotGuards } from '../widgets/surface-ui/src/core/runtime/slotGuards.test.js';
@@ -110,6 +111,7 @@ const SUITES: ReadonlyArray<{ name: string; run: Runnable }> = [
   { name: 'surface/hierarchy-navigator', run: runHierarchyNavigatorConformance },
   { name: 'surface/scd4-document-inspector', run: runScd4DocumentInspectorConformance },
   { name: 'surface/wr-reducer-board', run: runWorkRequestReducerBoardConformance },
+  { name: 'surface/gestalt-pressure-tables', run: runGestaltPressureTablesConformance },
   { name: 'surface/relic-reachability', run: runSurfaceRelicReachabilityConformance },
   { name: 'surface/shell-dom', run: runSurfaceShellDomConformance },
   { name: 'surface/slot-guards', run: runSlotGuardSurfaceConformance },
