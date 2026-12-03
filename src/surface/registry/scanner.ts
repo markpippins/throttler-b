@@ -22,6 +22,12 @@ import {
   CrossReferenceLatticeRelic,
   OpenQuestionDeliberationRelic,
 } from '../relics/HarvestedRelics';
+import { HierarchyNavigator, type HierarchyNavigatorProps } from '../relics/HierarchyNavigator';
+import { Scd4DocumentInspector, type Scd4DocumentInspectorProps } from '../relics/Scd4DocumentInspector';
+import {
+  platformHierarchyFixture,
+  surfaceSystemDocumentFixture,
+} from '../fixtures/relicMountFixtures';
 
 /**
  * Known subfolders under widgets/ along with their configuration and default metadata.
@@ -206,6 +212,7 @@ export function parseComponentMetadataFromSource(
  * Catalog of canonical widgets in widgets/surface-ui.
  */
 function scanSurfaceUiWidgets(): WidgetManifestEntry[] {
+  const hierarchy = platformHierarchyFixture();
   const widgets: WidgetManifestEntry[] = [
     // 1. Sparkline
     {
@@ -556,6 +563,75 @@ function scanSurfaceUiWidgets(): WidgetManifestEntry[] {
       component: OpenQuestionDeliberationRelic,
       render: (props) => React.createElement(OpenQuestionDeliberationRelic, props),
       defaultProps: {},
+    },
+
+    // 11. Systems Hierarchy Navigator — reachability slice (follow-up #1, record 853550e1).
+    // Registered over the platform fixture; no API is named because none is wired.
+    {
+      id: 'surface-ui:HierarchyNavigator',
+      name: 'Systems Hierarchy Navigator',
+      componentName: 'HierarchyNavigator',
+      exportName: 'HierarchyNavigator',
+      subfolder: 'surface-ui',
+      sourcePath: 'src/surface/relics/HierarchyNavigator.tsx',
+      archetype: 'interactive-tool',
+      category: 'UI',
+      description:
+        'Read-only System → Subsystem navigation over the platform fixture, with status badges, counts and controlled selection.',
+      capabilities: ['EntityCollection' as CapabilityId],
+      tags: ['hierarchy', 'navigator', 'systems', 'subsystems', 'tree'],
+      inputs: [
+        { name: 'systems', type: 'HierarchySystem[]', required: false, description: 'Systems tree in caller order' },
+        { name: 'expandedIds', type: 'ReadonlySet<string>', required: false, description: 'Controlled expansion set' },
+      ],
+      endpoints: [],
+      projectionConfig: {
+        defaultDensity: 'normal',
+        defaultLayout: 'sidebar',
+        capabilities: ['EntityCollection' as CapabilityId],
+        variants: ['collapsed', 'expanded'],
+        events: ['select', 'toggle'],
+      },
+      code: `export default function HierarchyNavigator({ systems, expandedIds }) { /* system → subsystem → feature tree */ }`,
+      component: HierarchyNavigator,
+      render: (props) =>
+        React.createElement(HierarchyNavigator, props as HierarchyNavigatorProps),
+      defaultProps: { systems: hierarchy.systems, expandedIds: hierarchy.expandedIds },
+    },
+
+    // 12. System Document Inspector — reachability slice (follow-up #1, record 853550e1).
+    // Only the Readme tab has a source (labelled mount fixture); disk/API document
+    // tabs and harvest context have none, so no endpoint is declared.
+    {
+      id: 'surface-ui:Scd4DocumentInspector',
+      name: 'System Document Inspector',
+      componentName: 'Scd4DocumentInspector',
+      exportName: 'Scd4DocumentInspector',
+      subfolder: 'surface-ui',
+      sourcePath: 'src/surface/relics/Scd4DocumentInspector.tsx',
+      archetype: 'react-component',
+      category: 'UI',
+      description:
+        'Read-only seven-tab system documentation inspector: artifacts table, deterministic markdown, source badges and uniform read-only markers.',
+      capabilities: ['InspectorPanel' as CapabilityId],
+      tags: ['documentation', 'inspector', 'tabs', 'markdown', 'read-only'],
+      inputs: [
+        { name: 'document', type: 'Scd4SystemDocument', required: false, description: 'System summary, tabs and artifacts' },
+        { name: 'themeId', type: 'ThemeId', required: false, defaultValue: 'theme-dark' },
+      ],
+      endpoints: [],
+      projectionConfig: {
+        defaultDensity: 'normal',
+        defaultLayout: 'main',
+        capabilities: ['InspectorPanel' as CapabilityId],
+        variants: ['full', 'compact'],
+        events: ['tab_change'],
+      },
+      code: `export default function Scd4DocumentInspector({ document }) { /* fixed seven-tab documentation strip */ }`,
+      component: Scd4DocumentInspector,
+      render: (props) =>
+        React.createElement(Scd4DocumentInspector, props as Scd4DocumentInspectorProps),
+      defaultProps: { document: surfaceSystemDocumentFixture() },
     },
   ];
 

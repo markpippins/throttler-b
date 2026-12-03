@@ -13,8 +13,9 @@ import {
   Terminal,
   Cpu,
   Workflow,
+  X,
 } from 'lucide-react';
-import type { AbsorbedWidget, RelicArchetype, SurfaceRecomposedTab } from './types';
+import type { RelicArchetype, SurfaceRecomposedTab } from './types';
 import { widgetAbsorptionService } from './widgetAbsorption';
 import { RelicArchetypesGrid } from './components/RelicArchetypesGrid';
 import { RelicCard } from './components/RelicCard';
@@ -47,6 +48,9 @@ interface SurfaceRecomposedViewProps {
   onNavigate?: (path: string[]) => void;
   governanceDirector?: GovernedDirector | null;
   vfsNodeCount?: number;
+  /** Controlled selected relic id (Relic Inventory detail). Omit to let the view own it. */
+  selectedRelicId?: string | null;
+  onSelectRelic?: (id: string | null) => void;
 }
 
 /**
@@ -66,6 +70,8 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
   onNavigate,
   governanceDirector,
   vfsNodeCount = 42,
+  selectedRelicId: controlledRelicId,
+  onSelectRelic,
 }) => {
   const [internalTab, setInternalTab] = useState<SurfaceRecomposedTab>('unified-toolspace');
   const activeTab = controlledTab || internalTab;
@@ -97,8 +103,20 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
   const [selectedArchetype, setSelectedArchetype] = useState<RelicArchetype | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showOperator, setShowOperator] = useState(false);
-  const [selectedWidget, setSelectedWidget] = useState<AbsorbedWidget | null>(null);
+  const [internalRelicId, setInternalRelicId] = useState<string | null>(null);
   const [activeThemeId, setActiveThemeId] = useState<string>(() => globalThemeRegistry.getActiveThemeId());
+
+  // Selected relic: controlled when the caller supplies an id, otherwise local.
+  // The inventory is the absorption service, the same catalog the cards render from.
+  const selectedRelicId = controlledRelicId !== undefined ? controlledRelicId : internalRelicId;
+  const selectedWidget = selectedRelicId
+    ? widgetAbsorptionService.getWidgetById(selectedRelicId) ?? null
+    : null;
+
+  const selectRelic = (id: string | null) => {
+    setInternalRelicId(id);
+    onSelectRelic?.(id);
+  };
 
   // All harvested widgets from absorption service
   const allWidgets = useMemo(() => widgetAbsorptionService.getHarvestedWidgets(), []);
@@ -545,7 +563,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                       Harvested Surface Relics Catalog
                     </h1>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      10 interactive UI relics absorbed from <code className="text-primary font-mono font-semibold">widgets/surface-ui</code>, running inside Throttler with live telemetry bindings.
+                      {allWidgets.length} interactive UI relics absorbed from <code className="text-primary font-mono font-semibold">widgets/surface-ui</code>, running inside Throttler with live telemetry bindings.
                     </p>
                   </div>
 
@@ -569,13 +587,54 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                   onSelectType={setSelectedArchetype}
                 />
 
+                {/* Selected relic detail — renders the relic itself, not just its card */}
+                {selectedWidget && (
+                  <section
+                    data-selected-relic={selectedWidget.id}
+                    data-relic-binding="fixture"
+                    aria-label={`${selectedWidget.name} detail`}
+                    className="rounded-xl border border-primary/40 bg-surface/90 overflow-hidden"
+                  >
+                    <header className="flex items-center justify-between gap-2 border-b border-border/60 bg-surface/60 px-4 py-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-[10px] uppercase tracking-wide text-primary">
+                          Selected relic
+                        </span>
+                        <h2 className="text-sm font-semibold text-foreground">
+                          {selectedWidget.name}
+                        </h2>
+                        <span className="font-mono text-[10px] text-muted-foreground">
+                          {selectedWidget.componentName}
+                        </span>
+                        <span
+                          title="Rendered from a deterministic mount fixture; no live feed is wired"
+                          className="rounded border border-border/60 px-1.5 py-0.2 font-mono text-[10px] text-muted-foreground"
+                        >
+                          fixture inputs
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => selectRelic(null)}
+                        aria-label="Close relic detail"
+                        className="rounded p-1 text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </header>
+                    <div data-selected-relic-body="true" className="p-4 bg-background/40">
+                      {selectedWidget.render(selectedWidget.defaultProps ?? {})}
+                    </div>
+                  </section>
+                )}
+
                 {/* Relic Cards Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                   {filteredWidgets.map((widget) => (
                     <RelicCard
                       key={widget.id}
                       widget={widget}
-                      onSelect={(w) => setSelectedWidget(w)}
+                      onSelect={(w) => selectRelic(w.id)}
                     />
                   ))}
                 </div>
