@@ -16,7 +16,9 @@
  * may still override the directory — e.g. to point at the upstream corpus at
  * `python/governance-envelope/replay_fixtures` in the parent nexus repository.
  * If a corpus is genuinely absent, the suite reports SKIP rather than being
- * passed off as green or as a failure.
+ * passed off as green or as a failure. If the directory exists but is missing
+ * any of F01–F07, the replay suites FAIL: a partially vendored corpus would
+ * otherwise run a subset and misreport it as complete coverage.
  *
  * `typescript/projection-core/src` and `widgets/surface-ui/src/core` are
  * byte-identical copies (reconciled 2026-12-03; projection-core is canonical),
@@ -58,10 +60,22 @@ type Runnable = () => unknown | Promise<unknown>;
 const REPLAY_FIXTURES_DIR = process.env.REPLAY_FIXTURES_DIR ?? 'tests/fixtures/replay';
 const replayCorpusAvailable = existsSync(REPLAY_FIXTURES_DIR);
 
+/** The vendored corpus is all-or-nothing: a partially present corpus must fail, not pass. */
+const EXPECTED_REPLAY_FIXTURES = ['F01', 'F02', 'F03', 'F04', 'F05', 'F06', 'F07'] as const;
+
 async function loadReplayDocuments(): Promise<ReplayFixtureDocument[]> {
   const names = (await readdir(REPLAY_FIXTURES_DIR))
     .filter((name) => /^F0[1-7]_.*\.json$/.test(name))
     .sort();
+  const missing = EXPECTED_REPLAY_FIXTURES.filter(
+    (id) => !names.some((name) => name.startsWith(`${id}_`)),
+  );
+  if (missing.length > 0) {
+    throw new Error(
+      `incomplete replay corpus at ${REPLAY_FIXTURES_DIR}: missing ${missing.join(', ')} ` +
+        `(${names.length}/${EXPECTED_REPLAY_FIXTURES.length} present)`,
+    );
+  }
   return Promise.all(
     names.map(async (name) =>
       JSON.parse(await readFile(join(REPLAY_FIXTURES_DIR, name), 'utf8')) as ReplayFixtureDocument,
