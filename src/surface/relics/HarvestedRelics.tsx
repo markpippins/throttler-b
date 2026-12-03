@@ -18,6 +18,10 @@ import {
   AggregatePlatformVisualizer,
   type AggregatePlatformVisualizerProps,
 } from './AggregatePlatformVisualizer';
+import {
+  WorkRequestReducerBoard,
+  type WorkRequestReducerBoardProps,
+} from './WorkRequestReducerBoard';
 
 // 1. Sparkline Relic
 export interface SparklineProps {
@@ -917,3 +921,16 @@ export type AggregatePlatformVisualizerRelicProps = AggregatePlatformVisualizerP
 export const AggregatePlatformVisualizerRelic: React.FC<
   AggregatePlatformVisualizerRelicProps
 > = (props) => <AggregatePlatformVisualizer {...props} />;
+
+/**
+ * WorkRequest reducer board as a relic (Tier 5 #4, fixture-first).
+ *
+ * Named `WorkRequestReducerBoardRelic` per the established wrapper convention.
+ * Plain relic: no `CompositionSchema`, no `SlotHost` slots, props-only data
+ * from `sampleWorkRequests()` (fixture-first until a live DCO port exists).
+ */
+export type WorkRequestReducerBoardRelicProps = WorkRequestReducerBoardProps;
+
+export const WorkRequestReducerBoardRelic: React.FC<WorkRequestReducerBoardRelicProps> = (
+  props,
+) => <WorkRequestReducerBoard {...props} />;

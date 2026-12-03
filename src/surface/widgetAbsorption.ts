@@ -15,9 +15,11 @@ import {
   OpenQuestionDeliberationRelic,
   ServiceDomainAndRuntimeCatalogRelic,
   AggregatePlatformVisualizerRelic,
+  WorkRequestReducerBoardRelic,
 } from './relics/HarvestedRelics';
 import { samplePlatformDomains } from './relics/data-views/types';
 import { HierarchyNavigator, type HierarchyNavigatorProps } from './relics/HierarchyNavigator';
+import { sampleWorkRequests } from './relics/WorkRequestReducerBoard';
 import { Scd4DocumentInspector, type Scd4DocumentInspectorProps } from './relics/Scd4DocumentInspector';
 import {
   platformHierarchyFixture,
@@ -354,6 +356,31 @@ class WidgetAbsorptionRegistry {
       code: `export default function AggregatePlatformVisualizer({ domains, selection, onSelectionChange }) { /* four domain tables, local cross-filter */ }`,
       render: (props) => React.createElement(AggregatePlatformVisualizerRelic, props),
       defaultProps: { domains: samplePlatformDomains() },
+    });
+
+    // 15. WorkRequest Reducer Board — Tier 5 #4 (fixture-first).
+    // Plain relic, never a host: no `composition` is passed, so `absorb` registers
+    // no slot host (see its conformance suite). Data comes from props (fixture),
+    // so `endpoints` stays empty rather than naming an unwired DCO feed.
+    this.absorb({
+      id: 'relic-wr-reducer-board',
+      name: 'WorkRequest Reducer Board',
+      description:
+        'Read-only reducer board grouping work requests by the seven canonical execution states (pending|decomposed|in_progress|blocked|validating|completed|failed) with step dependencies; fixture-first, no live DCO fetch.',
+      archetype: 'interactive-tool',
+      componentName: 'WorkRequestReducerBoard',
+      tags: ['work-request', 'reducer', 'board', 'status', 'dco'],
+      inputs: [
+        { name: 'requests', type: 'WorkRequestSummary[]' },
+        { name: 'selection', type: 'string | null' },
+        { name: 'envelope', type: "'live' | 'degraded' | 'refusal' | 'unknown' | 'demo'" },
+        { name: 'title', type: 'string' },
+      ],
+      endpoints: [],
+      capabilities: ['StatusBoard' as CapabilityId],
+      code: `export default function WorkRequestReducerBoard({ requests, selection }) { /* seven canonical status columns */ }`,
+      render: (props) => React.createElement(WorkRequestReducerBoardRelic, props),
+      defaultProps: { requests: sampleWorkRequests() },
     });
   }
 
