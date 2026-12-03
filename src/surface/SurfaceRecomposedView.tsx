@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   Boxes,
   Layout,
@@ -34,6 +34,7 @@ import { UniversalNavigator, NavigationItem } from '../components/navigation/Uni
 import { UniversalContextInspector, UniversalInspectorEntity } from '../components/inspector/UniversalContextInspector';
 import { DiagramSurface, DiagramNode, DiagramEdge } from '../components/canvas/DiagramSurface';
 import { AegisStateMachineRelic } from './relics/AegisStateMachineRelic';
+import { nextScd4TabId, type Scd4TabId } from './relics/Scd4DocumentInspector';
 import { DockableTelemetryDrawer } from '../components/bottom-pane/DockableTelemetryDrawer';
 import { UnifiedContainerScope } from './core/containerScope';
 import { GenerativeResponseViewer } from './components/GenerativeResponseViewer';
@@ -60,6 +61,25 @@ interface SurfaceRecomposedViewProps {
  */
 export const SURFACE_FAMILY_REGION_ENVELOPE =
   'max-w-7xl mx-auto w-full space-y-5 animate-in fade-in-50 duration-150';
+
+/**
+ * Roving tab stop over the relic inventory entries. The seven-tab inspector
+ * strip already owns these semantics (wrap at the ends, Home/End), so the
+ * inventory reuses that helper rather than growing a second set of rules.
+ */
+export function nextRelicEntryId(
+  ids: readonly string[],
+  current: string | null,
+  key: string,
+): string {
+  const anchor = current && ids.includes(current) ? current : ids[0] ?? '';
+  const next = nextScd4TabId(
+    ids as unknown as Scd4TabId[],
+    anchor as unknown as Scd4TabId,
+    key,
+  );
+  return next as unknown as string;
+}
 
 
 export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
@@ -104,6 +124,8 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [showOperator, setShowOperator] = useState(false);
   const [internalRelicId, setInternalRelicId] = useState<string | null>(null);
+  const [rovingRelicId, setRovingRelicId] = useState<string | null>(null);
+  const relicEntryRefs = useRef(new Map<string, HTMLButtonElement>());
   const [activeThemeId, setActiveThemeId] = useState<string>(() => globalThemeRegistry.getActiveThemeId());
 
   // Selected relic: controlled when the caller supplies an id, otherwise local.
@@ -116,6 +138,12 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
   const selectRelic = (id: string | null) => {
     setInternalRelicId(id);
     onSelectRelic?.(id);
+  };
+
+  /** Selection from a card entry (pointer or keyboard) parks the roving stop there. */
+  const activateRelic = (id: string) => {
+    setRovingRelicId(id);
+    selectRelic(id);
   };
 
   // All harvested widgets from absorption service
@@ -135,6 +163,36 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
       return matchArchetype && matchSearch;
     });
   }, [allWidgets, selectedArchetype, searchQuery]);
+
+  // Roving tab stop follows the visible (filtered) entries; the first entry is
+  // the stop when the caller has not interacted yet, so SSR stays deterministic.
+  const visibleRelicIds = useMemo(() => filteredWidgets.map((widget) => widget.id), [filteredWidgets]);
+  const rovingId =
+    rovingRelicId && visibleRelicIds.includes(rovingRelicId)
+      ? rovingRelicId
+      : visibleRelicIds[0] ?? null;
+
+  const handleRelicEntryKeyDown = (
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    id: string,
+  ) => {
+    if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') {
+      event.preventDefault();
+      activateRelic(id);
+      return;
+    }
+    const rovingKey =
+      event.key === 'ArrowDown'
+        ? 'ArrowRight'
+        : event.key === 'ArrowUp'
+          ? 'ArrowLeft'
+          : event.key;
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(rovingKey)) return;
+    event.preventDefault();
+    const next = nextRelicEntryId(visibleRelicIds, id, rovingKey);
+    setRovingRelicId(next);
+    relicEntryRefs.current.get(next)?.focus();
+  };
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-background text-foreground font-sans">
@@ -634,7 +692,14 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                     <RelicCard
                       key={widget.id}
                       widget={widget}
-                      onSelect={(w) => selectRelic(w.id)}
+                      selected={selectedWidget?.id === widget.id}
+                      tabIndex={widget.id === rovingId ? 0 : -1}
+                      buttonRef={(element) => {
+                        if (element) relicEntryRefs.current.set(widget.id, element);
+                        else relicEntryRefs.current.delete(widget.id);
+                      }}
+                      onEntryKeyDown={handleRelicEntryKeyDown}
+                      onSelect={(w) => activateRelic(w.id)}
                     />
                   ))}
                 </div>

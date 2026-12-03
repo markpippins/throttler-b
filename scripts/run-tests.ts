@@ -59,6 +59,7 @@ import { runAggregatePlatformVisualizerConformance } from '../src/surface/tests/
 import { runHierarchyNavigatorConformance } from '../src/surface/tests/hierarchyNavigator.test.js';
 import { runScd4DocumentInspectorConformance } from '../src/surface/tests/scd4DocumentInspector.test.js';
 import { runSurfaceRelicReachabilityConformance } from '../src/surface/tests/surfaceRelicReachability.test.js';
+import { runSurfaceShellDomConformance } from '../src/surface/tests/surfaceShellDom.test.js';
 import { runSlotGuardConformance as pcSlotGuards } from '../typescript/projection-core/src/runtime/slotGuards.test.js';
 import { runSlotGuardConformance as uiSlotGuards } from '../widgets/surface-ui/src/core/runtime/slotGuards.test.js';
 import { runSlotGuardSurfaceConformance } from '../src/surface/tests/slotGuards.test.js';
@@ -108,6 +109,7 @@ const SUITES: ReadonlyArray<{ name: string; run: Runnable }> = [
   { name: 'surface/hierarchy-navigator', run: runHierarchyNavigatorConformance },
   { name: 'surface/scd4-document-inspector', run: runScd4DocumentInspectorConformance },
   { name: 'surface/relic-reachability', run: runSurfaceRelicReachabilityConformance },
+  { name: 'surface/shell-dom', run: runSurfaceShellDomConformance },
   { name: 'surface/slot-guards', run: runSlotGuardSurfaceConformance },
   { name: 'projection-core/slot-guards', run: pcSlotGuards },
   { name: 'surface-ui/slot-guards', run: uiSlotGuards },

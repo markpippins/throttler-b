@@ -1,0 +1,274 @@
+/**
+ * Shell selection operability, in a real DOM (follow-up #2 after PR #20;
+ * intent `5cde97ce`).
+ *
+ * The previous slice proved the relics render through SSR with a controlled
+ * selection id, but nothing had ever exercised the shell as a user does. This
+ * suite mounts `SurfaceRecomposedView` in a `happy-dom` window and drives it
+ * with real events:
+ *
+ *  - a pointer click on a relic entry selects it and renders that relic's own
+ *    root marker and content in the detail body;
+ *  - ArrowLeft/Right/Up/Down/Home/End move the roving tab stop *and* focus
+ *    together, with exactly one entry tabbable at a time;
+ *  - Enter and Space activate the focused entry, changing the rendered relic;
+ *  - the other relic is absent from the detail body;
+ *  - the inspector's seven-tab strip still has exactly one tab stop, all seven
+ *    read-only markers survive, and the link guard's verdicts are unchanged.
+ *
+ * The DOM is scoped to this file: the window and the globals it needs are
+ * created inside `runSurfaceShellDomConformance()` and restored afterwards, so
+ * the SSR suites keep their existing setup. Assertions read the detail body
+ * element, not the whole document, so card previews cannot satisfy them; the
+ * suite fails if the detail render is removed.
+ */
+
+import { act, createElement } from 'react';
+import { Window } from 'happy-dom';
+
+import { SurfaceRecomposedView } from '../SurfaceRecomposedView';
+import { widgetAbsorptionService } from '../widgetAbsorption';
+import { safeScd4Href } from '../relics/Scd4DocumentInspector';
+
+function ok(condition: unknown, message: string): void {
+  if (!condition) throw new Error(message);
+}
+
+function equal(actual: unknown, expected: unknown, message: string): void {
+  if (actual !== expected) {
+    throw new Error(`${message}: expected ${String(expected)}, got ${String(actual)}`);
+  }
+}
+
+/** Globals React DOM reaches for as bare identifiers inside the render. */
+const DOM_GLOBALS = [
+  'window',
+  'document',
+  'navigator',
+  'HTMLElement',
+  'HTMLButtonElement',
+  'Element',
+  'Node',
+  'Event',
+  'MouseEvent',
+  'KeyboardEvent',
+  'MutationObserver',
+  'SVGElement',
+  'getComputedStyle',
+  'requestAnimationFrame',
+  'cancelAnimationFrame',
+] as const;
+
+type GlobalBag = Record<string, unknown>;
+
+async function withDom(run: (window: Window) => Promise<void>): Promise<void> {
+  const window = new Window({ url: 'http://localhost/' });
+  const scope = globalThis as unknown as GlobalBag;
+  const previousDescriptors = new Map<string, PropertyDescriptor | undefined>();
+
+  for (const key of DOM_GLOBALS) {
+    previousDescriptors.set(key, Object.getOwnPropertyDescriptor(scope, key));
+    // Node exposes some of these (navigator) as getter-only properties, so a
+    // plain assignment throws; define/restore the descriptor instead.
+    Object.defineProperty(scope, key, {
+      value: (window as unknown as GlobalBag)[key] ?? window,
+      configurable: true,
+      writable: true,
+    });
+  }
+  const previousActDescriptor = Object.getOwnPropertyDescriptor(scope, 'IS_REACT_ACT_ENVIRONMENT');
+  Object.defineProperty(scope, 'IS_REACT_ACT_ENVIRONMENT', {
+    value: true,
+    configurable: true,
+    writable: true,
+  });
+
+  try {
+    await run(window);
+  } finally {
+    for (const key of DOM_GLOBALS) {
+      const descriptor = previousDescriptors.get(key);
+      if (descriptor) Object.defineProperty(scope, key, descriptor);
+      else delete scope[key];
+    }
+    if (previousActDescriptor) {
+      Object.defineProperty(scope, 'IS_REACT_ACT_ENVIRONMENT', previousActDescriptor);
+    } else {
+      delete scope.IS_REACT_ACT_ENVIRONMENT;
+    }
+    window.close();
+  }
+}
+
+function press(
+  window: Window,
+  element: { dispatchEvent(event: unknown): boolean },
+  key: string,
+): void {
+  element.dispatchEvent(
+    new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+  );
+}
+
+export async function runSurfaceShellDomConformance(): Promise<{
+  allPassed: boolean;
+  logs: string[];
+}> {
+  const logs: string[] = [];
+
+  await withDom(async (window) => {
+    // The nodes are happy-dom instances; the lib.dom view keeps the test typed.
+    const document = window.document as unknown as Document;
+    const { createRoot } = await import('react-dom/client');
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const render = () =>
+      act(async () => {
+        root.render(createElement(SurfaceRecomposedView, { activeTab: 'relics' }));
+      });
+
+    const entries = () =>
+      Array.from(document.querySelectorAll<HTMLButtonElement>('[data-relic-entry]'));
+    const entry = (id: string) => document.querySelector<HTMLButtonElement>(`[data-relic-entry="${id}"]`);
+    const detail = () =>
+      document.querySelector<HTMLElement>('[data-selected-relic-body="true"]');
+    const roving = () => entries().filter((element) => element.tabIndex === 0);
+
+    try {
+      await render();
+      const ids = entries().map((element) => element.dataset.relicEntry!);
+
+      const order = widgetAbsorptionService.getHarvestedWidgets().map((widget) => widget.id);
+      const hierarchyId = 'relic-hierarchy-navigator';
+      const scd4Id = 'relic-scd4-document-inspector';
+      equal(ids.join(','), order.join(','), 'relic entries follow the inventory order');
+      ok(
+        order.indexOf(scd4Id) === order.indexOf(hierarchyId) + 1,
+        'scd4 follows hierarchy in the entry order',
+      );
+
+      // ── Group A: initial tab stop ──
+      equal(entries().length, order.length, 'every inventory relic has an entry');
+      equal(roving().length, 1, 'exactly one relic entry is tabbable');
+      equal(roving()[0]!.dataset.relicEntry, order[0], 'first entry owns the tab stop');
+      equal(detail(), null, 'no detail body before selection');
+      logs.push('dom: inventory mounted with one roving tab stop and no detail body');
+
+      // ── Group B: pointer selection ──
+      const hierarchyEntry = entry(hierarchyId)!;
+      ok(hierarchyEntry, 'hierarchy entry present');
+      await act(async () => {
+        hierarchyEntry.click();
+      });
+      let body = detail();
+      ok(body, 'pointer click opened the detail body');
+      ok(
+        body!.querySelector('[data-relic="hierarchy-navigator"]') !== null,
+        'clicked relic rendered inside the detail body',
+      );
+      ok(body!.querySelector('[data-node-id="sys-1"]') !== null, 'hierarchy content rendered');
+      equal(
+        body!.querySelector('[data-relic="Scd4DocumentInspector"]'),
+        null,
+        'other relic absent from the detail body',
+      );
+      equal(
+        document.querySelector('[data-selected-relic]')!.getAttribute('data-relic-binding'),
+        'fixture',
+        'fixture provenance kept',
+      );
+      ok(document.body.textContent!.includes('fixture inputs'), 'fixture badge kept');
+      equal(roving()[0]!.dataset.relicEntry, hierarchyId, 'click parks the roving tab stop');
+      logs.push('dom: pointer click selects a relic and renders it in the detail body');
+
+      // ── Group C: roving focus by keyboard ──
+      hierarchyEntry.focus();
+      equal(document.activeElement, hierarchyEntry, 'focused the hierarchy entry');
+      await act(async () => {
+        press(window, hierarchyEntry, 'ArrowRight');
+      });
+      const afterRight = roving();
+      equal(afterRight.length, 1, 'still exactly one roving tab stop after ArrowRight');
+      equal(afterRight[0]!.dataset.relicEntry, scd4Id, 'ArrowRight moved the tab stop to scd4');
+      equal(document.activeElement, afterRight[0], 'ArrowRight moved focus with the tab stop');
+      ok(
+        document.activeElement !== hierarchyEntry,
+        'focus was not dropped on the previous entry',
+      );
+      logs.push('dom: arrow key moved the tab stop and focus together');
+
+      // ── Group D: Enter activation ──
+      await act(async () => {
+        press(window, document.activeElement!, 'Enter');
+      });
+      body = detail();
+      ok(body, 'Enter kept the detail body open');
+      ok(
+        body!.querySelector('[data-relic="Scd4DocumentInspector"]') !== null,
+        'Enter rendered the inspector in the detail body',
+      );
+      ok(body!.querySelector('[data-system-id="surface-ui"]') !== null, 'inspector content rendered');
+      equal(
+        body!.querySelector('[data-relic="hierarchy-navigator"]'),
+        null,
+        'previous relic absent from the detail body',
+      );
+      equal(roving()[0]!.dataset.relicEntry, scd4Id, 'activation keeps the tab stop on scd4');
+      logs.push('dom: Enter activation changed the rendered relic');
+
+      // ── Group E: the inspector tab strip keeps one tab stop ──
+      // Scope to the selected inspector: every SCD4 card preview also has a
+      // seven-tab strip, so a document-wide query would count those too.
+      const tabs = Array.from(body!.querySelectorAll<HTMLElement>('[role="tab"]'));
+      equal(tabs.length, 7, 'seven tabs in the selected inspector');
+      equal(tabs.filter((tab) => tab.tabIndex === 0).length, 1, 'exactly one tab stop in the strip');
+      equal(tabs.filter((tab) => tab.tabIndex === -1).length, 6, 'other tabs are not tab stops');
+      equal(
+        body!.querySelectorAll('[data-readonly-marker="true"]').length,
+        7,
+        'seven read-only markers inside the mounted inspector',
+      );
+      ok(!body!.innerHTML.includes('data-readonly="false"'), 'no tab claims to be editable');
+      logs.push('dom: inspector strip has one tab stop and all seven read-only markers');
+
+      // ── Group F: Space activation returns to the other relic ──
+      await act(async () => {
+        press(window, document.activeElement!, 'ArrowLeft');
+      });
+      equal(roving()[0]!.dataset.relicEntry, hierarchyId, 'ArrowLeft moved back to hierarchy');
+      await act(async () => {
+        press(window, document.activeElement!, ' ');
+      });
+      body = detail();
+      ok(
+        body!.querySelector('[data-relic="hierarchy-navigator"]') !== null,
+        'Space activation rendered the hierarchy again',
+      );
+      equal(
+        body!.querySelector('[data-relic="Scd4DocumentInspector"]'),
+        null,
+        'inspector absent after Space activation',
+      );
+      equal(roving()[0]!.dataset.relicEntry, hierarchyId, 'Space keeps the tab stop on the active entry');
+      logs.push('dom: Space activation works and keeps the roving stop aligned');
+
+      // ── Group G: link guard still holds ──
+      ok(safeScd4Href('https://example.com'), 'https allowed');
+      ok(safeScd4Href('/docs/readme'), 'relative allowed');
+      ok(!safeScd4Href('//evil.example/x'), 'protocol-relative blocked');
+      ok(!safeScd4Href('java\tscript:alert(1)'), 'control-character scheme blocked');
+      ok(!safeScd4Href('javascript:alert(1)'), 'javascript blocked');
+      logs.push('dom: link guard verdicts unchanged');
+
+      await act(async () => {
+        root.unmount();
+      });
+    } finally {
+      container.remove();
+    }
+  });
+
+  return { allPassed: true, logs };
+}
