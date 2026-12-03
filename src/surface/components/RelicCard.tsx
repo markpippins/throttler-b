@@ -5,9 +5,22 @@ import type { AbsorbedWidget } from '../types';
 interface RelicCardProps {
   widget: AbsorbedWidget;
   onSelect?: (widget: AbsorbedWidget) => void;
+  /** Selection state, surfaced on the entry button. */
+  selected?: boolean;
+  /** Roving tab stop: exactly one card entry in the inventory carries 0. */
+  tabIndex?: number;
+  buttonRef?: (element: HTMLButtonElement | null) => void;
+  onEntryKeyDown?: (event: React.KeyboardEvent<HTMLButtonElement>, widgetId: string) => void;
 }
 
-export const RelicCard: React.FC<RelicCardProps> = ({ widget, onSelect }) => {
+export const RelicCard: React.FC<RelicCardProps> = ({
+  widget,
+  onSelect,
+  selected = false,
+  tabIndex = 0,
+  buttonRef,
+  onEntryKeyDown,
+}) => {
   const [showCode, setShowCode] = useState(false);
   const endpoint = widget.endpoints[0];
 
@@ -99,8 +112,18 @@ export const RelicCard: React.FC<RelicCardProps> = ({ widget, onSelect }) => {
 
           {onSelect && (
             <button
+              ref={buttonRef}
+              type="button"
+              tabIndex={tabIndex}
+              data-relic-entry={widget.id}
+              data-selected={selected ? 'true' : undefined}
+              data-roving={tabIndex === 0 ? 'true' : 'false'}
+              aria-current={selected ? 'true' : undefined}
+              onKeyDown={
+                onEntryKeyDown ? (event) => onEntryKeyDown(event, widget.id) : undefined
+              }
               onClick={() => onSelect(widget)}
-              className="flex items-center gap-1 font-mono text-[11px] font-semibold text-primary hover:underline"
+              className="flex items-center gap-1 rounded font-mono text-[11px] font-semibold text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/60"
             >
               <span>Inspect Relic</span>
               <Play className="w-2.5 h-2.5 fill-primary" />
