@@ -66,6 +66,13 @@ const RELICS = [
     relicMarker: 'data-relic="AggregatePlatformVisualizer"',
     uniqueMarker: 'data-row-id="sys-1"',
   },
+  {
+    inventoryId: 'relic-wr-reducer-board',
+    manifestId: 'surface-ui:WorkRequestReducerBoard',
+    componentName: 'WorkRequestReducerBoard',
+    relicMarker: 'data-relic="WorkRequestReducerBoard"',
+    uniqueMarker: 'data-column="pending"',
+  },
 ] as const;
 
 function renderShell(
@@ -126,7 +133,7 @@ export function runSurfaceRelicReachabilityConformance(): { allPassed: boolean; 
       BarrelScd4DocumentInspector,
       'manifest registers the barrel-exported Scd4DocumentInspector',
     );
-    ok(manifest.stats.totalWidgets >= 13, 'manifest widget count includes the new entries');
+    ok(manifest.stats.totalWidgets >= 14, 'manifest widget count includes the new entries');
     logs.push('manifest: both relics registered, indexed, and bound to the barrel exports');
   }
 

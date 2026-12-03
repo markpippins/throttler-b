@@ -26,6 +26,8 @@ import {
 import type { AggregatePlatformVisualizerRelicProps } from '../relics/HarvestedRelics';
 import { samplePlatformDomains } from '../relics/data-views/types';
 import { HierarchyNavigator, type HierarchyNavigatorProps } from '../relics/HierarchyNavigator';
+import { WorkRequestReducerBoardRelic, type WorkRequestReducerBoardRelicProps } from '../relics/HarvestedRelics';
+import { sampleWorkRequests } from '../relics/WorkRequestReducerBoard';
 import { Scd4DocumentInspector, type Scd4DocumentInspectorProps } from '../relics/Scd4DocumentInspector';
 import {
   platformHierarchyFixture,
@@ -677,6 +679,46 @@ function scanSurfaceUiWidgets(): WidgetManifestEntry[] {
           props as AggregatePlatformVisualizerRelicProps,
         ),
       defaultProps: { domains: samplePlatformDomains() },
+    },
+    // 14. WorkRequest Reducer Board — Tier 5 #4 (fixture-first).
+    // Registered as a plain relic, never a host: no CompositionSchema, no SlotHost
+    // slots (see its conformance suite). Data comes from props (fixture sample),
+    // so no endpoint is declared.
+    {
+      id: 'surface-ui:WorkRequestReducerBoard',
+      name: 'WorkRequest Reducer Board',
+      componentName: 'WorkRequestReducerBoard',
+      exportName: 'WorkRequestReducerBoardRelic',
+      subfolder: 'surface-ui',
+      sourcePath: 'src/surface/relics/WorkRequestReducerBoard.tsx',
+      archetype: 'interactive-tool',
+      category: 'Data',
+      description:
+        'Read-only reducer board grouping work requests by the seven canonical execution states with step progress; fixture-first, no live DCO fetch.',
+      capabilities: ['StatusBoard' as CapabilityId],
+      tags: ['work-request', 'reducer', 'board', 'status', 'dco'],
+      inputs: [
+        { name: 'requests', type: 'WorkRequestSummary[]', required: false, description: 'The work requests to reduce' },
+        { name: 'selection', type: 'string | null', required: false, description: 'Controlled selection; omit for no selection' },
+        { name: 'envelope', type: "'live' | 'degraded' | 'refusal' | 'unknown' | 'demo'", required: false, defaultValue: 'demo' },
+        { name: 'title', type: 'string', required: false, defaultValue: 'WorkRequest Reducer Board' },
+      ],
+      endpoints: [],
+      projectionConfig: {
+        defaultDensity: 'normal',
+        defaultLayout: 'main',
+        capabilities: ['StatusBoard' as CapabilityId],
+        variants: ['default', 'compact'],
+        events: ['select', 'clear_filter'],
+      },
+      code: `export default function WorkRequestReducerBoard({ requests, selection }) { /* seven canonical status columns */ }`,
+      component: WorkRequestReducerBoardRelic,
+      render: (props) =>
+        React.createElement(
+          WorkRequestReducerBoardRelic,
+          props as WorkRequestReducerBoardRelicProps,
+        ),
+      defaultProps: { requests: sampleWorkRequests() },
     },
   ];
 
