@@ -59,6 +59,13 @@ const RELICS = [
     relicMarker: 'data-relic="Scd4DocumentInspector"',
     uniqueMarker: 'data-system-id="surface-ui"',
   },
+  {
+    inventoryId: 'relic-aggregate-platform-visualizer',
+    manifestId: 'surface-ui:AggregatePlatformVisualizer',
+    componentName: 'AggregatePlatformVisualizer',
+    relicMarker: 'data-relic="AggregatePlatformVisualizer"',
+    uniqueMarker: 'data-row-id="sys-1"',
+  },
 ] as const;
 
 function renderShell(
@@ -119,7 +126,7 @@ export function runSurfaceRelicReachabilityConformance(): { allPassed: boolean; 
       BarrelScd4DocumentInspector,
       'manifest registers the barrel-exported Scd4DocumentInspector',
     );
-    ok(manifest.stats.totalWidgets >= 12, 'manifest widget count includes the new entries');
+    ok(manifest.stats.totalWidgets >= 13, 'manifest widget count includes the new entries');
     logs.push('manifest: both relics registered, indexed, and bound to the barrel exports');
   }
 

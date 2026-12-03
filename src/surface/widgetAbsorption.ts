@@ -14,7 +14,9 @@ import {
   CrossReferenceLatticeRelic,
   OpenQuestionDeliberationRelic,
   ServiceDomainAndRuntimeCatalogRelic,
+  AggregatePlatformVisualizerRelic,
 } from './relics/HarvestedRelics';
+import { samplePlatformDomains } from './relics/data-views/types';
 import { HierarchyNavigator, type HierarchyNavigatorProps } from './relics/HierarchyNavigator';
 import { Scd4DocumentInspector, type Scd4DocumentInspectorProps } from './relics/Scd4DocumentInspector';
 import {
@@ -326,6 +328,32 @@ class WidgetAbsorptionRegistry {
       defaultProps: {
         document: surfaceSystemDocumentFixture(),
       },
+    });
+
+    // 14. Aggregate Platform Visualizer — hygiene slice (deferral close-out).
+    // Plain relic, never a host: no `composition` is passed, so `absorb` registers
+    // no slot host (see its conformance suite). Data comes from props (sample
+    // domains), so `endpoints` stays empty rather than naming an unwired feed.
+    this.absorb({
+      id: 'relic-aggregate-platform-visualizer',
+      name: 'Aggregate Platform Visualizer',
+      description:
+        'Read-only aggregate over the four platform domains (systems, services, servers, deployments) with cross-filter selection owned locally; complements the runtime catalog host without competing for slots.',
+      archetype: 'react-component',
+      componentName: 'AggregatePlatformVisualizer',
+      tags: ['aggregate', 'platform', 'domains', 'tables', 'cross-filter'],
+      inputs: [
+        { name: 'domains', type: 'PlatformDomains' },
+        { name: 'selection', type: 'EntitySelection | null' },
+        { name: 'onSelectionChange', type: '(selection: EntitySelection | null) => void' },
+        { name: 'envelope', type: "'live' | 'degraded' | 'refusal' | 'unknown' | 'demo'" },
+        { name: 'title', type: 'string' },
+      ],
+      endpoints: [],
+      capabilities: ['EntityCollection' as CapabilityId],
+      code: `export default function AggregatePlatformVisualizer({ domains, selection, onSelectionChange }) { /* four domain tables, local cross-filter */ }`,
+      render: (props) => React.createElement(AggregatePlatformVisualizerRelic, props),
+      defaultProps: { domains: samplePlatformDomains() },
     });
   }
 
