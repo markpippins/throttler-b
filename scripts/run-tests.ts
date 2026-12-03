@@ -9,11 +9,14 @@
  * Suites are listed explicitly rather than globbed, because one group needs
  * something this repository does not contain:
  *   - `doctrineLookup.pg.test.ts` needs a live PostgreSQL.
- *   - `replayVerifier.test.ts` takes a caller-supplied fixture corpus. The
- *     corpus (`F0[1-7]_*.json`) lives in the parent nexus repository at
- *     `python/governance-envelope/replay_fixtures`, not here. Point
- *     `REPLAY_FIXTURES_DIR` at it to run these two suites; otherwise they are
- *     reported as SKIP rather than being passed off as green or as failures.
+ *
+ * The replay-verifier corpus (`F0[1-7]_*.json`) is vendored at
+ * `tests/fixtures/replay` (architect ruling `65c0b944`), so the two replay
+ * suites run as a real gate instead of reporting SKIP. `REPLAY_FIXTURES_DIR`
+ * may still override the directory — e.g. to point at the upstream corpus at
+ * `python/governance-envelope/replay_fixtures` in the parent nexus repository.
+ * If a corpus is genuinely absent, the suite reports SKIP rather than being
+ * passed off as green or as a failure.
  *
  * `typescript/projection-core/src` and `widgets/surface-ui/src/core` are
  * byte-identical copies (reconciled 2026-12-03; projection-core is canonical),
@@ -52,8 +55,7 @@ import { runSlotCompositionConformance as uiSlotComposition } from '../src/surfa
 
 type Runnable = () => unknown | Promise<unknown>;
 
-const REPLAY_FIXTURES_DIR =
-  process.env.REPLAY_FIXTURES_DIR ?? 'python/governance-envelope/replay_fixtures';
+const REPLAY_FIXTURES_DIR = process.env.REPLAY_FIXTURES_DIR ?? 'tests/fixtures/replay';
 const replayCorpusAvailable = existsSync(REPLAY_FIXTURES_DIR);
 
 async function loadReplayDocuments(): Promise<ReplayFixtureDocument[]> {
@@ -135,7 +137,7 @@ async function main(): Promise<void> {
     skipped = 2;
     console.log(
       `  SKIP  projection-core/replay-verifier, surface-ui/replay-verifier — ` +
-        `no fixture corpus at ${REPLAY_FIXTURES_DIR} (set REPLAY_FIXTURES_DIR to enable)`,
+        `no fixture corpus at ${REPLAY_FIXTURES_DIR} (vendored F0[1-7]_*.json missing; set REPLAY_FIXTURES_DIR to override)`,
     );
   }
 
