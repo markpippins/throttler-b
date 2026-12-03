@@ -9,11 +9,16 @@
  * Suites are listed explicitly rather than globbed, because one group needs
  * something this repository does not contain:
  *   - `doctrineLookup.pg.test.ts` needs a live PostgreSQL.
- *   - `replayVerifier.test.ts` takes a caller-supplied fixture corpus. The
- *     corpus (`F0[1-7]_*.json`) lives in the parent nexus repository at
- *     `python/governance-envelope/replay_fixtures`, not here. Point
- *     `REPLAY_FIXTURES_DIR` at it to run these two suites; otherwise they are
- *     reported as SKIP rather than being passed off as green or as failures.
+ *
+ * The replay-verifier corpus (`F0[1-7]_*.json`) is vendored at
+ * `tests/fixtures/replay` (architect ruling `65c0b944`), so the two replay
+ * suites run as a real gate instead of reporting SKIP. `REPLAY_FIXTURES_DIR`
+ * may still override the directory — e.g. to point at the upstream corpus at
+ * `python/governance-envelope/replay_fixtures` in the parent nexus repository.
+ * If a corpus is genuinely absent, the suite reports SKIP rather than being
+ * passed off as green or as a failure. If the directory exists but is missing
+ * any of F01–F07, the replay suites FAIL: a partially vendored corpus would
+ * otherwise run a subset and misreport it as complete coverage.
  *
  * `typescript/projection-core/src` and `widgets/surface-ui/src/core` are
  * byte-identical copies (reconciled 2026-12-03; projection-core is canonical),
@@ -52,14 +57,25 @@ import { runSlotCompositionConformance as uiSlotComposition } from '../src/surfa
 
 type Runnable = () => unknown | Promise<unknown>;
 
-const REPLAY_FIXTURES_DIR =
-  process.env.REPLAY_FIXTURES_DIR ?? 'python/governance-envelope/replay_fixtures';
+const REPLAY_FIXTURES_DIR = process.env.REPLAY_FIXTURES_DIR ?? 'tests/fixtures/replay';
 const replayCorpusAvailable = existsSync(REPLAY_FIXTURES_DIR);
+
+/** The vendored corpus is all-or-nothing: a partially present corpus must fail, not pass. */
+const EXPECTED_REPLAY_FIXTURES = ['F01', 'F02', 'F03', 'F04', 'F05', 'F06', 'F07'] as const;
 
 async function loadReplayDocuments(): Promise<ReplayFixtureDocument[]> {
   const names = (await readdir(REPLAY_FIXTURES_DIR))
     .filter((name) => /^F0[1-7]_.*\.json$/.test(name))
     .sort();
+  const missing = EXPECTED_REPLAY_FIXTURES.filter(
+    (id) => !names.some((name) => name.startsWith(`${id}_`)),
+  );
+  if (missing.length > 0) {
+    throw new Error(
+      `incomplete replay corpus at ${REPLAY_FIXTURES_DIR}: missing ${missing.join(', ')} ` +
+        `(${names.length}/${EXPECTED_REPLAY_FIXTURES.length} present)`,
+    );
+  }
   return Promise.all(
     names.map(async (name) =>
       JSON.parse(await readFile(join(REPLAY_FIXTURES_DIR, name), 'utf8')) as ReplayFixtureDocument,
@@ -135,7 +151,7 @@ async function main(): Promise<void> {
     skipped = 2;
     console.log(
       `  SKIP  projection-core/replay-verifier, surface-ui/replay-verifier — ` +
-        `no fixture corpus at ${REPLAY_FIXTURES_DIR} (set REPLAY_FIXTURES_DIR to enable)`,
+        `no fixture corpus at ${REPLAY_FIXTURES_DIR} (vendored F0[1-7]_*.json missing; set REPLAY_FIXTURES_DIR to override)`,
     );
   }
 
