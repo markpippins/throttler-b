@@ -118,9 +118,60 @@ export const ATLAS_TOPOLOGY_CANVAS: WidgetDefinition = {
   },
 };
 
+
+/**
+ * atlas-ui `DiagramSurface` through a canvas2d adapter (canvas slice).
+ * Same mixed-kind shape as ATLAS_TOPOLOGY_CANVAS, but the nodes/edges
+ * slots consume an imperative `canvas2d` adapter instead of `webgl`;
+ * the overlay stays React. Do not rewrite Atlas to canvas2d: existing
+ * webgl bindings would become V8 violations (lifecycle note dff46259 §4,
+ * as corrected by the implementer).
+ */
+export const DIAGRAM_SURFACE_CANVAS2D: WidgetDefinition = {
+  id: "DiagramSurfaceCanvas2d",
+  name: "Diagram Surface (Canvas2d)",
+  implements: ["InspectorPanel"],
+  variants: ["design-hierarchy", "operational-domain", "host-placement"],
+  defaultDensity: "spacious",
+  defaultLayout: "main",
+  composition: {
+    maxDepth: 3,
+    slots: [
+      {
+        id: "nodes",
+        kind: "renderer",
+        accepts: "*",
+        cardinality: "many",
+        required: true,
+        rendererKind: "canvas2d",
+        docAnchor: "diagram.nodes",
+      },
+      {
+        id: "edges",
+        kind: "renderer",
+        accepts: "*",
+        cardinality: "many",
+        required: true,
+        rendererKind: "canvas2d",
+        docAnchor: "diagram.edges",
+      },
+      {
+        id: "overlay",
+        kind: "content",
+        accepts: "*",
+        cardinality: "optional",
+        required: false,
+        rendererKind: "react",
+        docAnchor: "diagram.overlay",
+      },
+    ],
+  },
+};
+
 export const PINNED_HOST_DEFINITIONS: readonly WidgetDefinition[] = [
   SERVICEDOMAIN_RUNTIME_CATALOG,
   ATLAS_TOPOLOGY_CANVAS,
+  DIAGRAM_SURFACE_CANVAS2D,
 ];
 
 /** Registers the pinned hosts into a catalog instance (opt-in; does not touch defaults). */
