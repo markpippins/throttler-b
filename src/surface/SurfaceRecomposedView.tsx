@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import {
   Boxes,
   Layout,
@@ -126,6 +126,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
   const [internalRelicId, setInternalRelicId] = useState<string | null>(null);
   const [rovingRelicId, setRovingRelicId] = useState<string | null>(null);
   const relicEntryRefs = useRef(new Map<string, HTMLButtonElement>());
+  const lastFocusedEntryRef = useRef<HTMLButtonElement | null>(null);
   const [activeThemeId, setActiveThemeId] = useState<string>(() => globalThemeRegistry.getActiveThemeId());
 
   // Selected relic: controlled when the caller supplies an id, otherwise local.
@@ -171,6 +172,20 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
     rovingRelicId && visibleRelicIds.includes(rovingRelicId)
       ? rovingRelicId
       : visibleRelicIds[0] ?? null;
+
+  // Filtering can remove the entry that held focus; the browser then drops focus
+  // to <body> and orphans the keyboard user. Restore it on the recalculated
+  // roving entry, but only when focus was actually lost to <body> — never steal
+  // it from a filter/search/tab control the user moved to.
+  useEffect(() => {
+    const last = lastFocusedEntryRef.current;
+    if (!last || last.isConnected) return;
+    const active = typeof document === 'undefined' ? null : document.activeElement;
+    // Restore only when focus is gone: dropped to body, or left on the detached node.
+    if (active && active !== document.body && active.isConnected) return;
+    if (!rovingId) return;
+    relicEntryRefs.current.get(rovingId)?.focus();
+  }, [visibleRelicIds, rovingId]);
 
   const handleRelicEntryKeyDown = (
     event: React.KeyboardEvent<HTMLButtonElement>,
@@ -699,6 +714,9 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                         else relicEntryRefs.current.delete(widget.id);
                       }}
                       onEntryKeyDown={handleRelicEntryKeyDown}
+                      onEntryFocus={(element) => {
+                        lastFocusedEntryRef.current = element;
+                      }}
                       onSelect={(w) => activateRelic(w.id)}
                     />
                   ))}

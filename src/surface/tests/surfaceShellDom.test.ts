@@ -251,7 +251,94 @@ export async function runSurfaceShellDomConformance(): Promise<{
       equal(roving()[0]!.dataset.relicEntry, hierarchyId, 'Space keeps the tab stop on the active entry');
       logs.push('dom: Space activation works and keeps the roving stop aligned');
 
-      // ── Group G: link guard still holds ──
+      // ── Group G: filtering keeps focus in the strip and the strip operable ──
+      const dataVisFilter = document.querySelector<HTMLButtonElement>(
+        '[data-archetype-filter="data-vis"]',
+      );
+      ok(dataVisFilter, 'data-vis filter present');
+      equal(document.activeElement, entry(hierarchyId), 'hierarchy entry holds focus before filtering');
+
+      flushSync(() => {
+        dataVisFilter!.click();
+      });
+      // Focus restoration runs in a passive effect after the filtered commit.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+      const filteredIds = entries().map((element) => element.dataset.relicEntry!);
+      equal(
+        filteredIds.join(','),
+        'relic-sparkline,relic-cpf-readiness',
+        'filter shows only the data-vis relics',
+      );
+      ok(
+        document.activeElement !== null &&
+          document.activeElement !== document.body &&
+          document.contains(document.activeElement),
+        'focus stayed inside the document instead of falling to body',
+      );
+      ok(
+        document.activeElement!.matches('[data-relic-entry]'),
+        'focus landed on a relic entry',
+      );
+      equal(roving().length, 1, 'exactly one tab stop among visible entries after filtering');
+      equal(document.activeElement, roving()[0], 'focus sits on the roving entry');
+      equal(
+        roving()[0]!.dataset.relicEntry,
+        filteredIds[0],
+        'park rule: first visible entry takes the stop and focus',
+      );
+      logs.push('dom: filtering while focused keeps focus on the first visible entry, one tab stop');
+
+      flushSync(() => {
+        press(window, document.activeElement!, 'ArrowRight');
+      });
+      equal(document.activeElement, roving()[0], 'arrow moves focus with the tab stop after filtering');
+      equal(
+        roving()[0]!.dataset.relicEntry,
+        'relic-cpf-readiness',
+        'arrow moved to the second visible entry',
+      );
+
+      flushSync(() => {
+        press(window, document.activeElement!, 'Enter');
+      });
+      body = detail();
+      ok(body, 'Enter kept the detail body open after filtering');
+      equal(
+        document.querySelector('[data-selected-relic]')!.getAttribute('data-selected-relic'),
+        'relic-cpf-readiness',
+        'Enter selected the focused filtered relic',
+      );
+      ok(body!.innerHTML.includes('Promotable Velocity'), 'CPF dial content rendered');
+      equal(
+        body!.querySelector('[data-relic="hierarchy-navigator"]'),
+        null,
+        'hierarchy absent from the detail body after filtered activation',
+      );
+
+      flushSync(() => {
+        press(window, document.activeElement!, 'ArrowLeft');
+      });
+      flushSync(() => {
+        press(window, document.activeElement!, ' ');
+      });
+      body = detail();
+      equal(
+        document.querySelector('[data-selected-relic]')!.getAttribute('data-selected-relic'),
+        'relic-sparkline',
+        'Space selected the adjacent filtered relic',
+      );
+      ok(!body!.innerHTML.includes('Promotable Velocity'), 'CPF content absent after Space selection');
+      ok(body!.innerHTML.includes('<svg'), 'sparkline content rendered');
+      logs.push('dom: arrow + Enter/Space still switch the rendered relic after filtering');
+
+      // Restore the full inventory for the remaining checks.
+      flushSync(() => {
+        document.querySelector<HTMLButtonElement>('[data-archetype-filter="all"]')!.click();
+      });
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+      // ── Group H: link guard still holds ──
       ok(safeScd4Href('https://example.com'), 'https allowed');
       ok(safeScd4Href('/docs/readme'), 'relative allowed');
       ok(!safeScd4Href('//evil.example/x'), 'protocol-relative blocked');
