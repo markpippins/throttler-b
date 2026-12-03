@@ -23,7 +23,7 @@
  * suite fails if the detail render is removed.
  */
 
-import { act, createElement } from 'react';
+import { createElement } from 'react';
 import { Window } from 'happy-dom';
 
 import { SurfaceRecomposedView } from '../SurfaceRecomposedView';
@@ -76,25 +76,18 @@ async function withDom(run: (window: Window) => Promise<void>): Promise<void> {
       writable: true,
     });
   }
-  const previousActDescriptor = Object.getOwnPropertyDescriptor(scope, 'IS_REACT_ACT_ENVIRONMENT');
-  Object.defineProperty(scope, 'IS_REACT_ACT_ENVIRONMENT', {
-    value: true,
-    configurable: true,
-    writable: true,
-  });
-
   try {
     await run(window);
   } finally {
+    // React's development scheduler queues a macrotask that reads `window`;
+    // let it drain while the globals are still installed, then restore.
+    for (let tick = 0; tick < 3; tick += 1) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
     for (const key of DOM_GLOBALS) {
       const descriptor = previousDescriptors.get(key);
       if (descriptor) Object.defineProperty(scope, key, descriptor);
       else delete scope[key];
-    }
-    if (previousActDescriptor) {
-      Object.defineProperty(scope, 'IS_REACT_ACT_ENVIRONMENT', previousActDescriptor);
-    } else {
-      delete scope.IS_REACT_ACT_ENVIRONMENT;
     }
     window.close();
   }
@@ -120,14 +113,18 @@ export async function runSurfaceShellDomConformance(): Promise<{
     // The nodes are happy-dom instances; the lib.dom view keeps the test typed.
     const document = window.document as unknown as Document;
     const { createRoot } = await import('react-dom/client');
+    // `flushSync` rather than React's `act`: act is exported only from the
+    // development build, and this suite must also pass under NODE_ENV=production.
+    const { flushSync } = await import('react-dom');
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
 
-    const render = () =>
-      act(async () => {
+    const render = () => {
+      flushSync(() => {
         root.render(createElement(SurfaceRecomposedView, { activeTab: 'relics' }));
       });
+    };
 
     const entries = () =>
       Array.from(document.querySelectorAll<HTMLButtonElement>('[data-relic-entry]'));
@@ -137,7 +134,7 @@ export async function runSurfaceShellDomConformance(): Promise<{
     const roving = () => entries().filter((element) => element.tabIndex === 0);
 
     try {
-      await render();
+      render();
       const ids = entries().map((element) => element.dataset.relicEntry!);
 
       const order = widgetAbsorptionService.getHarvestedWidgets().map((widget) => widget.id);
@@ -159,7 +156,7 @@ export async function runSurfaceShellDomConformance(): Promise<{
       // ── Group B: pointer selection ──
       const hierarchyEntry = entry(hierarchyId)!;
       ok(hierarchyEntry, 'hierarchy entry present');
-      await act(async () => {
+      flushSync(() => {
         hierarchyEntry.click();
       });
       let body = detail();
@@ -186,7 +183,7 @@ export async function runSurfaceShellDomConformance(): Promise<{
       // ── Group C: roving focus by keyboard ──
       hierarchyEntry.focus();
       equal(document.activeElement, hierarchyEntry, 'focused the hierarchy entry');
-      await act(async () => {
+      flushSync(() => {
         press(window, hierarchyEntry, 'ArrowRight');
       });
       const afterRight = roving();
@@ -200,7 +197,7 @@ export async function runSurfaceShellDomConformance(): Promise<{
       logs.push('dom: arrow key moved the tab stop and focus together');
 
       // ── Group D: Enter activation ──
-      await act(async () => {
+      flushSync(() => {
         press(window, document.activeElement!, 'Enter');
       });
       body = detail();
@@ -234,11 +231,11 @@ export async function runSurfaceShellDomConformance(): Promise<{
       logs.push('dom: inspector strip has one tab stop and all seven read-only markers');
 
       // ── Group F: Space activation returns to the other relic ──
-      await act(async () => {
+      flushSync(() => {
         press(window, document.activeElement!, 'ArrowLeft');
       });
       equal(roving()[0]!.dataset.relicEntry, hierarchyId, 'ArrowLeft moved back to hierarchy');
-      await act(async () => {
+      flushSync(() => {
         press(window, document.activeElement!, ' ');
       });
       body = detail();
@@ -262,7 +259,7 @@ export async function runSurfaceShellDomConformance(): Promise<{
       ok(!safeScd4Href('javascript:alert(1)'), 'javascript blocked');
       logs.push('dom: link guard verdicts unchanged');
 
-      await act(async () => {
+      flushSync(() => {
         root.unmount();
       });
     } finally {
