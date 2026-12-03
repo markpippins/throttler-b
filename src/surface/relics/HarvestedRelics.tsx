@@ -1,5 +1,20 @@
 import React, { useState } from 'react';
 
+import {
+  analyzeComposition,
+  registerPinnedHosts,
+  SERVICEDOMAIN_RUNTIME_CATALOG,
+  WidgetCatalog,
+  type CapabilityContract,
+  type CompositionDefinitionResolver,
+  type CompositionSchema,
+  type EpistemicClaim,
+  type SlotBinding,
+  type ViewSpec,
+  type WidgetInstance,
+} from '@nexus/projection-core';
+import { SlotHost } from '../components/SlotHost';
+
 // 1. Sparkline Relic
 export interface SparklineProps {
   data?: number[];
@@ -697,12 +712,116 @@ export interface ServiceDomainAndRuntimeCatalogProps {
   services?: CatalogRow[];
   servers?: CatalogRow[];
   deployments?: CatalogRow[];
+  /**
+   * Catalog the host definition (and therefore its `CompositionSchema`) is resolved from.
+   * Defaults to the pinned definitions, so callers that pass nothing get the declared
+   * contract and never a parallel JSX layout. The absorbed catalog
+   * (`widgetAbsorptionService.getProjectionCatalog()`) resolves to the same schema, and a
+   * test may supply an alternate definition to prove ordering/required-ness are read from
+   * the contract rather than baked into the render.
+   */
+  catalog?: WidgetCatalog;
+  /**
+   * Provenance claim per slot id, carried onto the occupant instance so V7 monotonicity and
+   * the theme's state-token treatment apply (§7.1/§7.4). Omitted = no claim asserted.
+   */
+  envelopes?: Partial<Record<string, EpistemicClaim>>;
 }
 
-function CatalogTable({ title, rows, slotId }: { title: string; rows: CatalogRow[]; slotId: string }) {
+/** Pinned hosts plus the default catalog: the resolver composition validation needs. */
+const CATALOG_DEFINITIONS = registerPinnedHosts(new WidgetCatalog());
+
+/**
+ * The host's declared contract, read from the catalog that defines it. A relic that cannot
+ * resolve its own definition fails loudly: falling back to a JSX layout is the drift this
+ * contract exists to prevent.
+ */
+function catalogSchema(catalog: WidgetCatalog): CompositionSchema {
+  const schema = catalog.getWidget('ServiceDomainAndRuntimeCatalog')?.composition;
+  if (!schema) {
+    throw new Error(
+      'ServiceDomainAndRuntimeCatalog has no CompositionSchema in the supplied catalog; ' +
+        'the relic will not render a layout that bypasses its slot contract',
+    );
+  }
+  return schema;
+}
+
+/** Instance id of the host this relic renders (its slots are resolved against it). */
+const CATALOG_HOST_INSTANCE_ID = 'svc-runtime-catalog';
+
+/**
+ * Builds the composed surface this relic renders: one host instance, one occupant per FILLED
+ * declared slot, and nothing for a slot with no rows. Slots are read from `schema` in
+ * declaration order, so an unfilled required slot reaches `SlotHost` as `degraded-missing`
+ * (named caption) instead of vanishing from the markup (§7.2).
+ */
+function buildCatalogSurface(
+  hostId: string,
+  schema: CompositionSchema,
+  rowsBySlot: Readonly<Record<string, CatalogRow[] | undefined>>,
+  envelopes: Readonly<Partial<Record<string, EpistemicClaim>>>,
+): { spec: ViewSpec; rowsByOccupant: Map<string, CatalogRow[]> } {
+  const host: WidgetInstance = {
+    id: hostId,
+    contract: {} as CapabilityContract,
+    widget: {
+      id: 'ServiceDomainAndRuntimeCatalog',
+      type: 'ServiceDomainAndRuntimeCatalog',
+      props: {},
+      contract: 'EntityCollection',
+    },
+  };
+
+  const widgets: WidgetInstance[] = [host];
+  const composition: SlotBinding[] = [];
+  const rowsByOccupant = new Map<string, CatalogRow[]>();
+
+  for (const descriptor of schema.slots) {
+    const rows = rowsBySlot[descriptor.id];
+    if (!rows || rows.length === 0) continue;
+
+    const occupantId = `${hostId}/${descriptor.id}`;
+    const occupant: WidgetInstance = {
+      id: occupantId,
+      contract: {} as CapabilityContract,
+      widget: {
+        id: `catalog-${descriptor.id}`,
+        type: 'DataTable',
+        props: {},
+        contract: 'EntityCollection',
+      },
+    };
+    const envelope = envelopes[descriptor.id];
+    if (envelope) occupant.envelope = envelope;
+
+    widgets.push(occupant);
+    rowsByOccupant.set(occupantId, rows);
+    composition.push({
+      hostWidgetId: hostId,
+      slotId: descriptor.id,
+      occupant,
+      order: descriptor.layoutHint?.order ?? 0,
+    });
+  }
+
+  return {
+    spec: {
+      id: `catalog-surface-${hostId}`,
+      layout: { nodes: [] },
+      widgets,
+      adapters: [],
+      events: [],
+      composition,
+    },
+    rowsByOccupant,
+  };
+}
+
+/** Rows for one occupant. The slot heading comes from `SlotHost`; the table owns its data. */
+function CatalogTable({ rows }: { rows: CatalogRow[] }) {
   return (
-    <section data-slot={slotId} className="w-full rounded-lg border border-border/60 bg-surface/80 p-2 font-mono text-xs shadow-xs">
-      <h3 className="pb-1.5 text-[10px] uppercase text-muted-foreground">{title}</h3>
+    <section className="w-full rounded-lg border border-border/60 bg-surface/80 p-2 font-mono text-xs shadow-xs">
       <table className="w-full text-left">
         <tbody className="divide-y divide-border/20">
           {rows.map((row) => (
@@ -746,11 +865,37 @@ export const ServiceDomainAndRuntimeCatalogRelic: React.FC<ServiceDomainAndRunti
   deployments = [
     { name: 'catalog-2026.11', detail: 'last deployment', status: 'optimal' },
   ],
-}) => (
-  <div data-host="ServiceDomainAndRuntimeCatalog" className="w-full flex flex-col gap-2">
-    <CatalogTable title="Systems" slotId="systems" rows={systems} />
-    <CatalogTable title="Services" slotId="services" rows={services} />
-    <CatalogTable title="Servers" slotId="servers" rows={servers} />
-    <CatalogTable title="Deployments" slotId="deployments" rows={deployments} />
-  </div>
-);
+  catalog = CATALOG_DEFINITIONS,
+  envelopes = {},
+}) => {
+  const schema = catalogSchema(catalog);
+  const { spec, rowsByOccupant } = buildCatalogSurface(
+    CATALOG_HOST_INSTANCE_ID,
+    schema,
+    { systems, services, servers, deployments },
+    envelopes,
+  );
+  // ONE analysis: this is the same resolution V9 reports from, so a missing required slot is
+  // reported and rendered as the same `degraded-missing` slot (§7.2). It resolves through the
+  // SAME catalog, so occupants and declaration order come from one definition.
+  const resolveDefinition: CompositionDefinitionResolver = (widgetType) =>
+    catalog.getWidget(widgetType);
+  const slots =
+    analyzeComposition(spec, resolveDefinition).slotsByHost.get(CATALOG_HOST_INSTANCE_ID) ?? [];
+
+  return (
+    <div
+      data-host="ServiceDomainAndRuntimeCatalog"
+      data-slot-schema={schema.slots.map((slot) => slot.id).join(',')}
+      className="w-full flex flex-col gap-2"
+    >
+      <SlotHost
+        hostWidgetId={CATALOG_HOST_INSTANCE_ID}
+        slots={slots}
+        renderOccupant={(occupant) => (
+          <CatalogTable rows={rowsByOccupant.get(occupant.id) ?? []} />
+        )}
+      />
+    </div>
+  );
+};

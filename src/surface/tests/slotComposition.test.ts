@@ -29,6 +29,7 @@ import {
   type WidgetInstance,
 } from '../../../typescript/projection-core/src/index';
 import { SlotHost } from '../components/SlotHost';
+import { ServiceDomainAndRuntimeCatalogRelic } from '../relics/HarvestedRelics';
 import { AUTHORITATIVE_THEMES } from '../core/themeRegistry';
 import { widgetAbsorptionService } from '../widgetAbsorption';
 
@@ -277,6 +278,90 @@ export function runSlotCompositionConformance(): { allPassed: boolean; logs: str
   equal(renderedSlotIds(relicMarkup).length, schemaSlotIds.length, 'no extra or missing slot sections');
   assert(relicMarkup.includes('data-host="ServiceDomainAndRuntimeCatalog"'), 'relic markup is stamped as the catalog host');
   logs.push('Tier 5 entry: relic-svc-runtime-catalog absorbed with composition; four slots render from the absorbed schema');
+
+  // ── B: the relic renders THROUGH SlotHost, so its schema is the single source ──
+  // The absorbed schema is the contract; the render must read ordering, required-ness and
+  // provenance from it. Before this slice the four tables were hardcoded JSX, so a schema
+  // change could not reach the DOM at all and the check above could not have failed.
+  const catalogSlots = relic.composition.slots;
+  const defaultRelicMarkup = renderToStaticMarkup(createElement(ServiceDomainAndRuntimeCatalogRelic, {}));
+  assert(
+    defaultRelicMarkup.includes('data-slot-host="svc-runtime-catalog"'),
+    'relic markup is produced by the shipped SlotHost component, not a JSX layout',
+  );
+  equal(
+    defaultRelicMarkup.match(/data-slot-schema="([^"]*)"/)?.[1],
+    schemaSlotIds.join(','),
+    'relic stamps the contract it rendered against',
+  );
+  equal(countOccurrences(defaultRelicMarkup, 'data-status="filled"'), 4, 'default render fills all four slots');
+  assert(defaultRelicMarkup.includes('throttler-core'), 'systems rows still render');
+  assert(defaultRelicMarkup.includes('catalog-2026.11'), 'deployments rows still render');
+
+  // (1) Schema reorder: declaration order alone decides render order, and rows stay bound to
+  // their slot id (not to a table's position in the old JSX). The reordering happens in the
+  // HOST DEFINITION, which is the only place the schema can legitimately live.
+  const reorderedCatalog = registerPinnedHosts(new WidgetCatalog());
+  reorderedCatalog.register({
+    ...SERVICEDOMAIN_RUNTIME_CATALOG,
+    composition: { ...relic.composition, slots: [...catalogSlots].reverse() },
+  });
+  const reorderedMarkup = renderToStaticMarkup(
+    createElement(ServiceDomainAndRuntimeCatalogRelic, { catalog: reorderedCatalog }),
+  );
+  equal(
+    renderedSlotIds(reorderedMarkup).join(','),
+    'deployments,servers,services,systems',
+    'reversing the schema reverses the rendered slot order',
+  );
+  const reorderedSystems = reorderedMarkup.slice(reorderedMarkup.indexOf('data-slot="systems"'));
+  assert(reorderedSystems.includes('throttler-core'), 'systems rows follow the systems slot, not its position');
+  logs.push('B/1: schema declaration order is the render order; data stays keyed by slot id');
+
+  // (2) Missing required field: a required slot with no rows must degrade WITH its caption,
+  // while the rest of the host still renders.
+  const missingMarkup = renderToStaticMarkup(
+    createElement(ServiceDomainAndRuntimeCatalogRelic, { servers: [] }),
+  );
+  equal(countOccurrences(missingMarkup, 'data-status="degraded-missing"'), 1, 'one required slot degrades');
+  assert(missingMarkup.includes('data-caption="missing"'), 'the degraded slot renders a caption');
+  assert(
+    missingMarkup.includes('&quot;servers&quot;') || missingMarkup.includes('"servers"'),
+    'the caption names the missing required slot',
+  );
+  equal(countOccurrences(missingMarkup, 'data-status="filled"'), 3, 'the other three slots still render');
+  assert(!missingMarkup.includes('srv-alpha'), 'no stale hardcoded table stands in for the missing slot');
+  logs.push('B/2: a required slot with no rows renders the schema caption, not nothing');
+
+  // The absorbed catalog resolves the same definition, so the working copy and the absorbed
+  // copy cannot drift apart in what they render.
+  const absorbedCatalogMarkup = renderToStaticMarkup(
+    createElement(ServiceDomainAndRuntimeCatalogRelic, {
+      catalog: widgetAbsorptionService.getProjectionCatalog(),
+    }),
+  );
+  equal(
+    absorbedCatalogMarkup,
+    defaultRelicMarkup,
+    'rendering through the absorbed catalog is byte-identical to the pinned definition',
+  );
+  logs.push('B/parity: pinned and absorbed catalogs render identically');
+
+  // (3) Degraded slot: an occupant claim reaches the markup through the occupied slot, and
+  // travels a second perceptual channel (stroke pattern) rather than colour alone (EAC-4).
+  const degradedMarkup = renderToStaticMarkup(
+    createElement(ServiceDomainAndRuntimeCatalogRelic, { envelopes: { services: 'degraded' } }),
+  );
+  const servicesSection = degradedMarkup.slice(
+    degradedMarkup.indexOf('data-slot="services"'),
+    degradedMarkup.indexOf('data-slot="servers"'),
+  );
+  assert(servicesSection.includes('data-envelope="degraded"'), 'the degraded claim is stamped on the slot');
+  assert(servicesSection.includes('data-envelope-badge="degraded"'), 'the slot shows the state-token badge');
+  assert(servicesSection.includes('data-stroke-pattern="dashed"'), 'the claim carries a non-colour channel');
+  const systemsUntouched = degradedMarkup.slice(0, degradedMarkup.indexOf('data-slot="services"'));
+  assert(!systemsUntouched.includes('data-envelope="degraded"'), 'a degraded slot does not stain its siblings');
+  logs.push('B/3: a degraded occupant surfaces its claim (badge + stroke), scoped to its slot');
 
   // The other ten relics stay leaves: only one absorbed widget carries a schema.
   const carriers = widgetAbsorptionService
