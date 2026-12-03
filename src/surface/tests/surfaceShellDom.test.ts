@@ -29,6 +29,7 @@ import { Window } from 'happy-dom';
 import { SurfaceRecomposedView } from '../SurfaceRecomposedView';
 import { widgetAbsorptionService } from '../widgetAbsorption';
 import { safeScd4Href } from '../relics/Scd4DocumentInspector';
+import { floatingChatInset } from '../../utils/floatingChatInset';
 
 function ok(condition: unknown, message: string): void {
   if (!condition) throw new Error(message);
@@ -108,6 +109,15 @@ export async function runSurfaceShellDomConformance(): Promise<{
   logs: string[];
 }> {
   const logs: string[] = [];
+
+  // The floating AI chat is viewport-fixed, so the projection workspace reserves
+  // its footprint. Pin the inset to the panel's three sizes (width + 24px
+  // `right-6` + 24px gap) so the two cannot drift apart.
+  equal(floatingChatInset({ open: false, minimized: false, expanded: false }), 0, 'no inset when closed');
+  equal(floatingChatInset({ open: true, minimized: false, expanded: false }), 468, 'standard inset');
+  equal(floatingChatInset({ open: true, minimized: true, expanded: false }), 336, 'minimized inset');
+  equal(floatingChatInset({ open: true, minimized: false, expanded: true }), 688, 'expanded inset');
+  logs.push('shell: floating AI chat inset matches the panel footprint in every state');
 
   await withDom(async (window) => {
     // The nodes are happy-dom instances; the lib.dom view keeps the test typed.
