@@ -28,6 +28,7 @@ export * from "./runtime/replayVerifier";
 export * from "./runtime/witnessedRun";
 export * from "./runtime/contractAdmission";
 export * from "./runtime/rendererHost";
+export * from "./runtime/slotGuards";
 export * from "./runtime/modes";
 export * from "./runtime/lifecycle";
 export type {

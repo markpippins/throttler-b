@@ -1,7 +1,7 @@
 import { CapabilityId, PriorityLevel, HierarchySetting, DensitySetting } from "./designIR";
 import { CapabilityContract, SurfaceContextContract } from "./capabilities";
 import { hardViolations, validateComposition } from "./composition";
-import type { CompositionDefinitionResolver, EpistemicClaim, RendererRef, SlotBinding } from "./composition";
+import type { CompositionDefinitionResolver, EpistemicClaim, RendererRef, SlotBinding, SlotGuardTable } from "./composition";
 
 /**
  * ArtifactIdentity — governance provenance applied to compiled artifacts.
@@ -163,6 +163,11 @@ export interface ViewSpec extends Partial<ArtifactIdentity> {
    * before. Emitted by the compiler (Q1: compile-time graph), never assembled at runtime.
    */
   composition?: SlotBinding[];
+  /**
+   * Slot guard declarations (rank 3 composition semantics). Omitted = no guard pass, which
+   * validates exactly as before. Additive and optional: `schemaVersion` stays 1.
+   */
+  guards?: SlotGuardTable;
 }
 
 /**

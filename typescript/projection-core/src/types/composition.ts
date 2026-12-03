@@ -127,6 +127,81 @@ export interface SlotBinding {
   adapterBindingId?: string;
 }
 
+/**
+ * Guard declarations (rank 3 composition semantics, architect note `9ad6c0e4`).
+ *
+ * Declared as an external table keyed by slot id — never on `SlotDescriptor` — so
+ * `analyzeComposition` stays pure, synchronous and byte-identical. A ViewSpec without
+ * `guards` validates exactly as before (V1–V9, `schemaVersion` 1).
+ *
+ * The table is keyed by `${hostWidgetId}:${slotId}` when a slot id is reused across hosts,
+ * and by bare `slotId` otherwise; the host-qualified key wins.
+ */
+export interface SlotGuardDeclaration {
+  /** Registered guard id on the evaluator. A missing registration fails closed. */
+  id: string;
+  /** Human-readable condition, echoed into the verdict and the refusal record. */
+  condition: string;
+  /** Read-set node ids the guard depends on (declared for the caller; not enforced here). */
+  requires?: readonly string[];
+}
+
+export type SlotGuardTable = Readonly<Record<string, readonly SlotGuardDeclaration[]>>;
+
+/** A node in a pinned read-set snapshot; structurally opaque to the composition core. */
+export interface GuardReadSetNode {
+  id: string;
+  name?: string;
+  type?: string;
+}
+
+/**
+ * Pinned read-set snapshot. Mirrors the upstream `ReadSetSnapshot`
+ * (`nexus/angular/throttler-ui/src/governance/solscript/port.ts`): nodes plus a digest that
+ * the verdict must echo, so a verdict cannot be silently detached from the data it judged.
+ */
+export interface SlotReadSetSnapshot {
+  parentPath: readonly string[];
+  nodes: readonly GuardReadSetNode[];
+  digest: string;
+  capturedAt: string;
+}
+
+export interface GuardVerdict {
+  passed: boolean;
+  /** Required when `passed` is false; carried into the refusal record verbatim. */
+  reason?: string;
+  /** Must equal the snapshot digest; a mismatch is refused rather than trusted. */
+  readSetDigest: string;
+}
+
+/**
+ * The seam the package owns. `@nexus/solscript` is private and lives in another repository,
+ * so projection-core never imports it: the host binds a concrete evaluator (the upstream
+ * `SolScriptEvaluator` or a stub) and the package guarantees only deterministic, synchronous
+ * single-pass invocation.
+ */
+export interface SlotGuardEvaluator {
+  evaluate(guardId: string, condition: string, readSet: SlotReadSetSnapshot): GuardVerdict;
+  /** Optional registration probe; when present, an unregistered guard id fails closed. */
+  has?(guardId: string): boolean;
+}
+
+export interface SlotRefusal {
+  hostWidgetId: string;
+  slotId: string;
+  guardId: string;
+  reason: string;
+  readSetDigest: string;
+}
+
+export interface SlotEvaluationReport {
+  /** Slots per host, with refused slots replaced rather than mutated. */
+  slotsByHost: Map<string, ResolvedSlot[]>;
+  refusals: SlotRefusal[];
+  readSetDigest: string;
+}
+
 export const DEFAULT_MAX_COMPOSITION_DEPTH = 3;
 
 // ── Validation (§8, V1–V9) ───────────────────────────────────────────
@@ -416,7 +491,12 @@ export function validateComposition(
 
 // ── Slot resolution ──────────────────────────────────────────────────
 
-export type ResolvedSlotStatus = "filled" | "empty" | "degraded-missing";
+/**
+ * `refused` is produced only by the guard evaluation pass (`runtime/slotGuards.ts`), never by
+ * `resolveSlots`: it is a policy decision over a pinned read-set, not a missing occupant.
+ * `caption` stays optional there — a refusal names its guard and reason, not a data gap.
+ */
+export type ResolvedSlotStatus = "filled" | "empty" | "degraded-missing" | "refused";
 
 interface ResolvedSlotBase {
   slotId: string;
@@ -424,6 +504,17 @@ interface ResolvedSlotBase {
   occupants: WidgetInstance[];
   /** Weakest claim among host and occupants (§7.1). */
   effectiveEnvelope?: EpistemicClaim;
+  /**
+   * Refusal overlay (F-1). Set only on `status: "refused"` slots by the guard pass. The
+   * slot keeps its own effective claim rather than being promoted to `live`: refusal is not
+   * a weaker claim, but it is not evidence that the data is live either.
+   */
+  refusal?: boolean;
+  /** Guard that refused, and its reason — the audit trail for the policy decision. */
+  refusalGuardId?: string;
+  refusalReason?: string;
+  /** Digest of the read-set the verdict was evaluated against. */
+  refusalReadSetDigest?: string;
 }
 
 /**
