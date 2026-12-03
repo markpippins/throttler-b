@@ -12,11 +12,13 @@ import {
   FixtureOverrides,
   WorkflowRoutingTable,
 } from "../types/viewSpec";
+import type { SlotBinding } from "../types/composition";
 import {
   compileSurfaceSpec,
   deterministicHash,
   resolveCapabilities,
   selectWidgets,
+  synthesizeComposition,
   synthesizeLayout,
   bindAdapters,
   synthesizeEventRouting,
@@ -42,6 +44,7 @@ export interface GranularSurfacePatch {
   adapters?: AdapterBinding[];
   events?: EventRoute[];
   fixtures?: FixtureOverrides;
+  composition?: SlotBinding[];
 }
 
 export interface IncrementalCompilationResult {
@@ -63,6 +66,7 @@ interface PhaseCacheRecord {
   adapters: AdapterBinding[];
   events: EventRoute[];
   fixtures: FixtureOverrides;
+  composition?: SlotBinding[];
   viewSpec: ViewSpec;
 }
 
@@ -164,6 +168,7 @@ export class IncrementalDesignIRCompiler {
           adapters: viewSpec.adapters,
           events: viewSpec.events,
           fixtures: viewSpec.fixtures || {},
+          composition: viewSpec.composition,
           viewSpec,
         });
 
@@ -176,6 +181,7 @@ export class IncrementalDesignIRCompiler {
           adapters: viewSpec.adapters,
           events: viewSpec.events,
           fixtures: viewSpec.fixtures,
+          composition: viewSpec.composition,
         });
         invalidatedPhases.push(`surface:${surfaceId}:full`);
         continue;
@@ -194,20 +200,30 @@ export class IncrementalDesignIRCompiler {
       let adapters = cached.adapters;
       let events = cached.events;
       let fixtures = cached.fixtures;
+      let composition = cached.composition;
 
       let patchEmitted = false;
 
       // Phase 2, 3, 5, 7 Invalidation (Roles / Density / Context changes)
       if (rolesChanged || densityChanged || contextChanged) {
         caps = resolveCapabilities(surface.roles);
-        widgets = selectWidgets(caps, surface.roles, densityHash, effectiveContext);
-        adapters = bindAdapters(
-          widgets,
-          surface.roles,
-          surface.interactions,
-          densityHash,
-          effectiveContext,
-        );
+        const selected = selectWidgets(caps, surface.roles, densityHash, effectiveContext);
+        const synthesized = synthesizeComposition(selected, surface.roles, {
+          density: densityHash,
+          context: effectiveContext,
+        });
+        widgets = synthesized.widgets;
+        composition = synthesized.bindings.length > 0 ? synthesized.bindings : undefined;
+        adapters = [
+          ...bindAdapters(
+            widgets,
+            surface.roles,
+            surface.interactions,
+            densityHash,
+            effectiveContext,
+          ),
+          ...synthesized.occupantAdapters,
+        ];
         fixtures = synthesizeFixtures(caps);
 
         patches.push({
@@ -216,6 +232,7 @@ export class IncrementalDesignIRCompiler {
           widgets,
           adapters,
           fixtures,
+          composition,
         });
         invalidatedPhases.push(`surface:${surfaceId}:phase2_3_5_7`);
         patchEmitted = true;
@@ -270,6 +287,7 @@ export class IncrementalDesignIRCompiler {
         adapters,
         events,
         fixtures,
+        ...(composition !== undefined ? { composition } : {}),
         context: {
           surfaceType: effectiveContext.surfaceType || "dashboard",
           timeSensitivity: effectiveContext.timeSensitivity || "nearRealTime",
@@ -290,6 +308,7 @@ export class IncrementalDesignIRCompiler {
         adapters,
         events,
         fixtures,
+        composition,
         viewSpec: updatedViewSpec,
       });
 
