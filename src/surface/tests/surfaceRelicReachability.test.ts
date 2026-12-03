@@ -73,6 +73,13 @@ const RELICS = [
     relicMarker: 'data-relic="WorkRequestReducerBoard"',
     uniqueMarker: 'data-column="pending"',
   },
+  {
+    inventoryId: 'relic-gestalt-pressure-tables',
+    manifestId: 'surface-ui:GestaltPressureTables',
+    componentName: 'GestaltPressureTables',
+    relicMarker: 'data-relic="GestaltPressureTables"',
+    uniqueMarker: 'data-pressure-source="ballerina"',
+  },
 ] as const;
 
 function renderShell(
@@ -133,7 +140,7 @@ export function runSurfaceRelicReachabilityConformance(): { allPassed: boolean; 
       BarrelScd4DocumentInspector,
       'manifest registers the barrel-exported Scd4DocumentInspector',
     );
-    ok(manifest.stats.totalWidgets >= 14, 'manifest widget count includes the new entries');
+    ok(manifest.stats.totalWidgets >= 15, 'manifest widget count includes the new entries');
     logs.push('manifest: both relics registered, indexed, and bound to the barrel exports');
   }
 
