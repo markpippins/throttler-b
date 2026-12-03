@@ -15,8 +15,10 @@
  *     `REPLAY_FIXTURES_DIR` at it to run these two suites; otherwise they are
  *     reported as SKIP rather than being passed off as green or as failures.
  *
- * `typescript/projection-core` and `widgets/surface-ui` are near-duplicates of
- * each other, and both are run deliberately — they are separate copies.
+ * `typescript/projection-core/src` and `widgets/surface-ui/src/core` are
+ * byte-identical copies (reconciled 2026-12-03; projection-core is canonical),
+ * and both are run deliberately so drift fails a suite instead of shipping
+ * two vocabularies.
  */
 
 import { existsSync } from 'node:fs';
@@ -43,6 +45,9 @@ import { runLifecycleConformance as uiLifecycle } from '../widgets/surface-ui/sr
 import { runReplayConformance as uiReplay } from '../widgets/surface-ui/src/core/runtime/replayVerifier.test.js';
 import { runWitnessedRunConformance as uiWitnessedRun } from '../widgets/surface-ui/src/core/runtime/witnessedRun.test.js';
 import { runContractCatalogConformance as uiContractCatalog } from '../widgets/surface-ui/src/core/widget/contractCatalog.test.js';
+import { runCompositionConformance as uiComposition } from '../widgets/surface-ui/src/core/types/composition.test.js';
+import { runCompositionEmissionConformance as uiCompositionEmission } from '../widgets/surface-ui/src/core/compiler/synthesizeComposition.test.js';
+import { runRendererHostConformance as uiRendererHost } from '../widgets/surface-ui/src/core/runtime/rendererHost.test.js';
 import { runSlotCompositionConformance as uiSlotComposition } from '../src/surface/tests/slotComposition.test.js';
 
 type Runnable = () => unknown | Promise<unknown>;
@@ -79,6 +84,9 @@ const SUITES: ReadonlyArray<{ name: string; run: Runnable }> = [
   { name: 'surface-ui/lifecycle', run: uiLifecycle },
   { name: 'surface-ui/witnessed-run', run: uiWitnessedRun },
   { name: 'surface-ui/contract-catalog', run: uiContractCatalog },
+  { name: 'surface-ui/composition', run: uiComposition },
+  { name: 'surface-ui/composition-emission', run: uiCompositionEmission },
+  { name: 'surface-ui/renderer-host', run: uiRendererHost },
 ];
 
 const REPLAY_SUITES: ReadonlyArray<{ name: string; run: Runnable }> = replayCorpusAvailable
