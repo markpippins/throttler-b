@@ -15,6 +15,12 @@ import {
   OpenQuestionDeliberationRelic,
   ServiceDomainAndRuntimeCatalogRelic,
 } from './relics/HarvestedRelics';
+import { HierarchyNavigator, type HierarchyNavigatorProps } from './relics/HierarchyNavigator';
+import { Scd4DocumentInspector, type Scd4DocumentInspectorProps } from './relics/Scd4DocumentInspector';
+import {
+  platformHierarchyFixture,
+  surfaceSystemDocumentFixture,
+} from './fixtures/relicMountFixtures';
 
 class WidgetAbsorptionRegistry {
   private absorbedWidgets: Map<string, AbsorbedWidget> = new Map();
@@ -268,6 +274,59 @@ class WidgetAbsorptionRegistry {
       render: (props) => React.createElement(ServiceDomainAndRuntimeCatalogRelic, props),
       defaultProps: {},
     });
+
+    // 12. Systems Hierarchy Navigator — follow-up #1 reachability (record 853550e1).
+    // Props-only: no endpoint exists, so `endpoints` stays empty rather than naming a
+    // feed that is not wired. The tree comes from the platform fixture via its own
+    // `systemId` relation (see fixtures/relicMountFixtures).
+    const hierarchy = platformHierarchyFixture();
+    this.absorb({
+      id: 'relic-hierarchy-navigator',
+      name: 'Systems Hierarchy Navigator',
+      description:
+        'Read-only System → Subsystem navigation over the platform fixture, with status badges, counts and controlled selection.',
+      archetype: 'interactive-tool',
+      componentName: 'HierarchyNavigator',
+      tags: ['hierarchy', 'navigator', 'systems', 'subsystems', 'tree'],
+      inputs: [
+        { name: 'systems', type: 'HierarchySystem[]' },
+        { name: 'expandedIds', type: 'ReadonlySet<string>' },
+      ],
+      endpoints: [],
+      capabilities: ['EntityCollection' as CapabilityId],
+      code: `export default function HierarchyNavigator({ systems, expandedIds }) { /* system → subsystem → feature tree */ }`,
+      render: (props) =>
+        React.createElement(HierarchyNavigator, props as HierarchyNavigatorProps),
+      defaultProps: {
+        systems: hierarchy.systems,
+        expandedIds: hierarchy.expandedIds,
+      },
+    });
+
+    // 13. System Document Inspector — follow-up #1 reachability (record 853550e1).
+    // Props-only: only the Readme tab has a source (a labelled mount fixture);
+    // disk/API documentation and harvest context have none, so `endpoints` is empty.
+    this.absorb({
+      id: 'relic-scd4-document-inspector',
+      name: 'System Document Inspector',
+      description:
+        'Read-only seven-tab system documentation inspector: artifacts table, deterministic markdown, source badges and uniform read-only markers.',
+      archetype: 'react-component',
+      componentName: 'Scd4DocumentInspector',
+      tags: ['documentation', 'inspector', 'tabs', 'markdown', 'read-only'],
+      inputs: [
+        { name: 'document', type: 'Scd4SystemDocument' },
+        { name: 'themeId', type: 'ThemeId' },
+      ],
+      endpoints: [],
+      capabilities: ['InspectorPanel' as CapabilityId],
+      code: `export default function Scd4DocumentInspector({ document }) { /* fixed seven-tab documentation strip */ }`,
+      render: (props) =>
+        React.createElement(Scd4DocumentInspector, props as Scd4DocumentInspectorProps),
+      defaultProps: {
+        document: surfaceSystemDocumentFixture(),
+      },
+    });
   }
 
   public absorb(widget: AbsorbedWidget): void {
@@ -331,7 +390,7 @@ class WidgetAbsorptionRegistry {
         id: 'onto-relics',
         path: ['ontology', 'surface-ui', 'relics'],
         title: 'Harvested Relics Inventory',
-        description: 'Catalog of 10 absorbed UI components, data visualizers, control surfaces, and tools.',
+        description: `Catalog of ${this.absorbedWidgets.size} absorbed UI components, data visualizers, control surfaces, and tools.`,
         iconName: 'Boxes',
         category: 'inventory',
         associatedWidgetIds: Array.from(this.absorbedWidgets.keys()),
