@@ -212,7 +212,7 @@ export class IncrementalDesignIRCompiler {
           density: densityHash,
           context: effectiveContext,
         });
-        widgets = synthesized.widgets;
+        widgets = [...synthesized.widgets, ...synthesized.hostInstances];
         composition = synthesized.bindings.length > 0 ? synthesized.bindings : undefined;
         adapters = [
           ...bindAdapters(
