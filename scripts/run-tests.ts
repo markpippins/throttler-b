@@ -54,6 +54,7 @@ import { runCompositionConformance as uiComposition } from '../widgets/surface-u
 import { runCompositionEmissionConformance as uiCompositionEmission } from '../widgets/surface-ui/src/core/compiler/synthesizeComposition.test.js';
 import { runRendererHostConformance as uiRendererHost } from '../widgets/surface-ui/src/core/runtime/rendererHost.test.js';
 import { runSlotCompositionConformance as uiSlotComposition } from '../src/surface/tests/slotComposition.test.js';
+import { runCanvas2dAdapterConformance } from '../src/surface/tests/canvas2dAdapter.test.js';
 
 type Runnable = () => unknown | Promise<unknown>;
 
@@ -95,6 +96,7 @@ const SUITES: ReadonlyArray<{ name: string; run: Runnable }> = [
   { name: 'projection-core/composition-emission', run: pcCompositionEmission },
   { name: 'projection-core/renderer-host', run: pcRendererHost },
   { name: 'surface/slot-composition', run: uiSlotComposition },
+  { name: 'surface/canvas2d-adapter', run: runCanvas2dAdapterConformance },
   { name: 'surface-ui/registry', run: uiRegistryConformance },
   { name: 'surface-ui/doctrine-lookup', run: uiDoctrineLookup },
   { name: 'surface-ui/lifecycle', run: uiLifecycle },
