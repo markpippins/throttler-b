@@ -14,6 +14,10 @@ import {
   type WidgetInstance,
 } from '@nexus/projection-core';
 import { SlotHost } from '../components/SlotHost';
+import {
+  AggregatePlatformVisualizer,
+  type AggregatePlatformVisualizerProps,
+} from './AggregatePlatformVisualizer';
 
 // 1. Sparkline Relic
 export interface SparklineProps {
@@ -899,3 +903,17 @@ export const ServiceDomainAndRuntimeCatalogRelic: React.FC<ServiceDomainAndRunti
     </div>
   );
 };
+
+/**
+ * Aggregate platform visualiser as a relic (Tier 5 #7 analogue, design note `e5a8a86b`).
+ *
+ * Registered ALONGSIDE `ServiceDomainAndRuntimeCatalogRelic`, never replacing it: this
+ * relic declares no `CompositionSchema` and binds no `SlotHost` slots, so it is not a
+ * competing host. Its cross-filter selection is local (`FilterEventRoute`), and the
+ * catalog host's slots and envelope treatment are untouched.
+ */
+export type AggregatePlatformVisualizerRelicProps = AggregatePlatformVisualizerProps;
+
+export const AggregatePlatformVisualizerRelic: React.FC<
+  AggregatePlatformVisualizerRelicProps
+> = (props) => <AggregatePlatformVisualizer {...props} />;
