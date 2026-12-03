@@ -42,6 +42,11 @@ export interface Scd4DocumentTab {
   label?: string;
   content?: string;
   source?: Scd4TabSource;
+  /**
+   * Accepted for caller compatibility and ignored: the inspector provides no
+   * edit affordance, so every tab is read-only regardless of what a host
+   * claims. The resolved tab always reports `readOnly: true`.
+   */
   readOnly?: boolean;
 }
 
@@ -76,7 +81,7 @@ export interface Scd4ResolvedTab {
   label: string;
   content: string;
   source: Scd4TabSource;
-  readOnly: boolean;
+  readOnly: true;
 }
 
 export interface Scd4TabResolution {
@@ -85,18 +90,23 @@ export interface Scd4TabResolution {
   unknownIds: string[];
 }
 
+/**
+ * Every tab is read-only: the port dropped the edit/save half of the upstream
+ * component, so a per-tab editable flag would advertise an affordance that
+ * does not exist. The marker is therefore uniform across the strip.
+ */
 export const SCD4_TAB_DEFINITIONS: readonly {
   id: Scd4TabId;
   label: string;
   source: Scd4TabSource;
-  readOnly: boolean;
+  readOnly: true;
 }[] = [
   { id: 'artifacts', label: 'Artifacts', source: 'disk', readOnly: true },
-  { id: 'architecture', label: 'Architecture', source: 'disk', readOnly: false },
-  { id: 'readme', label: 'Readme', source: 'disk', readOnly: false },
-  { id: 'specification', label: 'Specification', source: 'disk', readOnly: false },
-  { id: 'reference-guide', label: 'Reference Guide', source: 'disk', readOnly: false },
-  { id: 'notes', label: 'Notes', source: 'api', readOnly: false },
+  { id: 'architecture', label: 'Architecture', source: 'disk', readOnly: true },
+  { id: 'readme', label: 'Readme', source: 'disk', readOnly: true },
+  { id: 'specification', label: 'Specification', source: 'disk', readOnly: true },
+  { id: 'reference-guide', label: 'Reference Guide', source: 'disk', readOnly: true },
+  { id: 'notes', label: 'Notes', source: 'api', readOnly: true },
   { id: 'harvest_context', label: 'Harvest Context', source: 'generated', readOnly: true },
 ];
 
@@ -139,7 +149,7 @@ export function resolveScd4Tabs(
         label: override?.label ?? definition.label,
         content: override?.content ?? '',
         source: override?.source ?? definition.source,
-        readOnly: override?.readOnly ?? definition.readOnly,
+        readOnly: true,
       };
     }),
     duplicateIds,
@@ -275,11 +285,21 @@ export function parseScd4Markdown(source: string): Scd4MarkdownBlock[] {
   return blocks;
 }
 
-/** Only http(s), mailto, fragment and relative URLs are turned into links. */
+/**
+ * Only http(s), mailto, fragment and relative URLs are turned into links.
+ *
+ * Network-path references (`//host/path`, and the backslash spellings browsers
+ * normalise to the same thing) are blocked: they look relative but resolve
+ * off-origin under the page's own scheme. ASCII controls and spaces are
+ * stripped before the scheme test because the URL parser drops them too, so
+ * `java\tscript:` must not slip past as scheme-less text.
+ */
 export function safeScd4Href(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed) return false;
-  const scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(trimmed);
+  if (/^[\\/]{2}/.test(trimmed)) return false;
+  const normalised = trimmed.replace(/[\u0000-\u0020]/g, '');
+  const scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(normalised);
   if (!scheme) return true;
   return ['http', 'https', 'mailto'].includes(scheme[1]!.toLowerCase());
 }
@@ -585,11 +605,9 @@ export const Scd4DocumentInspector: React.FC<Scd4DocumentInspectorProps> = ({
                   >
                     {SOURCE_LABEL[tab.source]}
                   </span>
-                  {tab.readOnly && (
-                    <span data-readonly-marker="true" className="px-1.5 py-0.5" style={{ color: chrome.muted }}>
-                      Read-only
-                    </span>
-                  )}
+                  <span data-readonly-marker="true" className="px-1.5 py-0.5" style={{ color: chrome.muted }}>
+                    Read-only
+                  </span>
                 </div>
 
                 <div className="p-3">

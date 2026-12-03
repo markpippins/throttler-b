@@ -11,6 +11,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import {
+  SCD4_TAB_DEFINITIONS,
   Scd4DocumentInspector,
   nextScd4TabId,
   parseScd4Markdown,
@@ -210,8 +211,29 @@ export function runScd4DocumentInspectorConformance(): { allPassed: boolean; log
     ok(!markup.includes('data-action='), 'no mutation action advertised');
     ok(!/>\s*Edit\s*</.test(markup), 'no Edit control');
     ok(!/>\s*(Save|Delete|Unlink)\s*</.test(markup), 'no Save/Delete/Unlink control');
-    ok(panel(markup, 'harvest_context').includes('data-readonly-marker="true"'), 'read-only marker');
-    logs.push('read-only: no textarea/input/select/edit/save/delete; markers present');
+    equal(
+      (markup.match(/data-readonly-marker="true"/g) ?? []).length,
+      7,
+      'every tab carries the read-only marker',
+    );
+    equal(
+      (markup.match(/data-readonly="true"/g) ?? []).length,
+      15,
+      'read-only surfaced on root, all seven tabs and all seven panels',
+    );
+    ok(!markup.includes('data-readonly="false"'), 'no tab claims to be editable');
+    equal(
+      SCD4_TAB_DEFINITIONS.filter((tab) => tab.readOnly === true).length,
+      7,
+      'every tab definition is read-only',
+    );
+    const coerced = resolveScd4Tabs([{ id: 'notes', content: 'x', readOnly: false }]);
+    equal(
+      coerced.tabs.every((tab) => tab.readOnly === true),
+      true,
+      'caller readOnly:false cannot make a display-only tab editable',
+    );
+    logs.push('read-only: no textarea/input/select/edit/save/delete; marker uniform on all tabs');
   }
 
   // ── Group F: source badges and harvest marker ──
@@ -342,6 +364,12 @@ export function runScd4DocumentInspectorConformance(): { allPassed: boolean; log
     ok(safeScd4Href('docs/readme'), 'relative allowed');
     ok(!safeScd4Href('javascript:alert(1)'), 'javascript blocked');
     ok(!safeScd4Href('data:text/html,<script>'), 'data URL blocked');
+    ok(!safeScd4Href('//evil.example/path'), 'protocol-relative blocked');
+    ok(!safeScd4Href('  //evil.example  '), 'protocol-relative blocked after trim');
+    ok(!safeScd4Href('\\\\evil.example/path'), 'backslash network path blocked');
+    ok(!safeScd4Href('/\\evil.example/path'), 'mixed-slash network path blocked');
+    ok(!safeScd4Href('java\tscript:alert(1)'), 'control-character scheme blocked');
+    ok(!safeScd4Href('java\nscript:alert(1)'), 'newline scheme blocked');
 
     const markup = render({
       document: {
@@ -350,7 +378,7 @@ export function runScd4DocumentInspectorConformance(): { allPassed: boolean; log
           {
             id: 'notes',
             content:
-              '[bad](javascript:alert(1)) [good](https://example.com) [rel](/docs) [mail](mailto:a@b.c)',
+              '[bad](javascript:alert(1)) [good](https://example.com) [rel](/docs) [mail](mailto:a@b.c) [net](//evil.example/x)',
           },
         ],
       },
@@ -358,11 +386,14 @@ export function runScd4DocumentInspectorConformance(): { allPassed: boolean; log
     });
     const notes = panel(markup, 'notes');
     ok(!notes.includes('href="javascript:'), 'no javascript href rendered');
+    ok(!notes.includes('href="//evil.example'), 'no protocol-relative href rendered');
     ok(notes.includes('data-link-blocked="true"'), 'blocked link is surfaced');
     ok(notes.includes('href="https://example.com"'), 'good link rendered');
     ok(notes.includes('href="/docs"'), 'relative link rendered');
     ok(notes.includes('href="mailto:a@b.c"'), 'mailto link rendered');
-    logs.push('links: http(s)/mailto/fragment/relative allowed; javascript/data blocked and marked');
+    logs.push(
+      'links: http(s)/mailto/fragment/relative allowed; javascript/data/protocol-relative blocked and marked',
+    );
   }
 
   return { allPassed: true, logs };
