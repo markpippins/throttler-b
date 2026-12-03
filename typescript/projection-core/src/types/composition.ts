@@ -99,6 +99,15 @@ export interface SlotDescriptor {
   layoutHint?: { density?: DensitySetting; order?: number };
   /** Documentation anchor for the slot itself. */
   docAnchor?: string;
+  /**
+   * Pinned host ids allowed to nest in this slot (record `e3204480`, architect ruling —
+   * this is the canonical nesting mechanism; a roles-keyed-by-slotId lookup is a scoped
+   * opt-in fallback only and must not become the default). The compiler emits the FIRST
+   * entry as the occupant host when the nested host's contract satisfies `accepts` and the
+   * depth cap admits it; the remaining entries are admission policy for hand-authored specs.
+   * Omitted = occupants are leaves.
+   */
+  nests?: string[];
 }
 
 export interface CompositionSchema {
@@ -370,7 +379,22 @@ export function analyzeComposition(
     }
   };
 
-  for (const widget of spec.widgets) visit(widget, 0, []);
+  /**
+   * Each host is analyzed exactly once. A nested host occupant is a full
+   * `WidgetInstance` (V2 requires every binding's host to be one), so it would be
+   * visited both as a suite-level root and through its parent binding — double-visiting
+   * double-reports V2/V9. Only widgets that no binding claims as an occupant are roots;
+   * occupants are reached recursively through their parent binding.
+   */
+  const occupantIds = new Set(
+    bindings
+      .filter((binding) => binding.occupant.id !== binding.hostWidgetId)
+      .map((binding) => binding.occupant.id),
+  );
+  for (const widget of spec.widgets) {
+    if (occupantIds.has(widget.id)) continue;
+    visit(widget, 0, []);
+  }
 
   return { violations, slotsByHost };
 }

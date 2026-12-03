@@ -22,6 +22,9 @@ import { catalogDefinitionResolver } from "../types/composition.js";
 import {
   compileDesignIR,
   compileSurfaceSpec,
+  resolveCapabilities,
+  selectWidgets,
+  synthesizeComposition,
 } from "./compiler.js";
 import { IncrementalDesignIRCompiler } from "./incrementalCompiler.js";
 import { validateViewSpec } from "../types/viewSpec.js";
@@ -314,6 +317,188 @@ export function runCompositionEmissionConformance(): { allPassed: boolean; logs:
   equal(hasComposition(thirdSpec), false, "removing compositionHost drops composition (no stale cache)");
   ok(!("composition" in thirdSpec), "no stale composition key after removal");
   logs.push("incremental compiler: cold + re-emit + removal all consistent");
+
+  // ── Nested emission via canonical `nests` (record e3204480) ──────
+  // Test hosts are injected via the `hosts` override: `compileSurfaceSpec` only
+  // ever resolves PINNED hosts (Q3), so nesting tests use `synthesizeComposition`
+  // directly on `selectWidgets` output and validate a hand-built ViewSpec.
+  const innerCatalog: WidgetDefinition = {
+    id: "InnerCatalog",
+    name: "Inner Catalog",
+    implements: ["EntityCollection"],
+    defaultDensity: "compact",
+    defaultLayout: "main",
+    composition: {
+      maxDepth: 3,
+      slots: [
+        {
+          id: "cells",
+          kind: "collection",
+          accepts: ["EntityCollection"],
+          cardinality: "one",
+          required: true,
+          rendererKind: "react",
+        },
+      ],
+    },
+  };
+  const nestingWrapper: WidgetDefinition = {
+    id: "NestingWrapper",
+    name: "Nesting Wrapper",
+    implements: ["EntityCollection"],
+    defaultDensity: "compact",
+    defaultLayout: "main",
+    composition: {
+      maxDepth: 3,
+      slots: [
+        {
+          id: "inside",
+          kind: "collection",
+          accepts: ["EntityCollection"],
+          cardinality: "one",
+          required: true,
+          rendererKind: "react",
+          nests: ["InnerCatalog"],
+        },
+      ],
+    },
+  };
+  const nestedCatalog = new WidgetCatalog();
+  registerPinnedHosts(nestedCatalog);
+  nestedCatalog.register(innerCatalog);
+  nestedCatalog.register(nestingWrapper);
+  const nestedResolve = catalogDefinitionResolver(nestedCatalog);
+  const outerRoles = {
+    outer: {
+      capability: { id: "EntityCollection" as const },
+      priority: "primary" as const,
+      constraints: { compositionHost: "NestingWrapper" },
+    },
+  };
+  const flatWidgets = selectWidgets(
+    resolveCapabilities({ outer: outerRoles.outer }),
+    { outer: outerRoles.outer },
+    "compact",
+    undefined,
+  );
+  const nested = synthesizeComposition(flatWidgets, { outer: outerRoles.outer }, {
+    hosts: [nestingWrapper, innerCatalog],
+    density: "compact",
+  });
+  const nestedSpec: ViewSpec = {
+    id: "nested-test",
+    layout: { nodes: [] },
+    widgets: [...nested.widgets, ...nested.hostInstances],
+    adapters: nested.occupantAdapters,
+    events: [],
+    composition: nested.bindings,
+  };
+  const nestedAnalysis = analyzeComposition(nestedSpec, nestedResolve);
+  equal(
+    nestedAnalysis.violations.length,
+    0,
+    `nested emission yields zero violations (got ${JSON.stringify(nestedAnalysis.violations)})`,
+  );
+  ok(validateViewSpec(nestedSpec, nestedResolve), "nested emission validates");
+  const outerBinding = nested.bindings.find((b) => b.hostWidgetId === "widget-outer")!;
+  equal(outerBinding.occupant.widget.id, "InnerCatalog", "outer occupant is the nested pinned host");
+  equal(nested.bindings.length, 2, "nested emission emits the inner host's occupant too");
+  equal(
+    nested.bindings[1]!.hostWidgetId,
+    outerBinding.occupant.id,
+    "inner binding names the occupant (nesting chains down)",
+  );
+  ok(nested.bindings[1]!.occupant.widget.id !== "InnerCatalog", "second-level occupant is a selector leaf");
+  const slots = nestedAnalysis.slotsByHost;
+  ok(slots.get("widget-outer")?.every((s) => s.status === "filled"), "outer slots filled");
+  ok(
+    slots.get(outerBinding.occupant.id)?.every((s) => s.status === "filled"),
+    "nested host slots filled (recursion resolves a second level)",
+  );
+  const innerAdapter = nested.occupantAdapters.find((a) => a.widgetId === outerBinding.occupant.id);
+  ok(innerAdapter, "nested host occupant has its own adapter binding");
+  logs.push("nests: nested host occupancy chains one level, V1–V9 clean");
+
+  // ── Depth cap: nested host with maxDepth=1 emits no children ────
+  // V6 measures the ancestor chain against each host's OWN schema cap, so the
+  // boundary is on the nested host: with maxDepth=1 it is still emitted as an
+  // occupant host but its own slots stay unfilled (optional slot ⇒ no V9).
+  const cappedCatalog = new WidgetCatalog();
+  registerPinnedHosts(cappedCatalog);
+  const cappedInner: WidgetDefinition = {
+    ...innerCatalog,
+    id: "InnerCatalogCapped",
+    composition: {
+      maxDepth: 1,
+      slots: [
+        {
+          id: "cells",
+          kind: "collection",
+          accepts: ["EntityCollection"],
+          cardinality: "optional",
+          required: false,
+          rendererKind: "react",
+        },
+      ],
+    },
+  };
+  const cappedWrapper: WidgetDefinition = {
+    ...nestingWrapper,
+    id: "NestingWrapperCapped",
+    composition: {
+      maxDepth: 3,
+      slots: [
+        {
+          id: "inside",
+          kind: "collection",
+          accepts: ["EntityCollection"],
+          cardinality: "one",
+          required: true,
+          rendererKind: "react",
+          nests: ["InnerCatalogCapped"],
+        },
+      ],
+    },
+  };
+  cappedCatalog.register(cappedInner);
+  cappedCatalog.register(cappedWrapper);
+  const cappedResolve = catalogDefinitionResolver(cappedCatalog);
+  const capped = synthesizeComposition(
+    selectWidgets(
+      resolveCapabilities({ outer: outerRoles.outer }),
+      { outer: outerRoles.outer },
+      "compact",
+      undefined,
+    ),
+    {
+      outer: {
+        capability: { id: "EntityCollection" },
+        priority: "primary" as const,
+        constraints: { compositionHost: "NestingWrapperCapped" },
+      },
+    },
+    { hosts: [cappedWrapper, cappedInner], density: "compact" },
+  );
+  equal(capped.bindings.length, 1, "maxDepth=1 nested host emits no child bindings");
+  equal(
+    capped.bindings[0]!.occupant.widget.id,
+    "InnerCatalogCapped",
+    "nested host occupant still emitted (cap bounds its children, not itself)",
+  );
+  const cappedSpec: ViewSpec = {
+    id: "capped-test",
+    layout: { nodes: [] },
+    widgets: [...capped.widgets, ...capped.hostInstances],
+    adapters: capped.occupantAdapters,
+    events: [],
+    composition: capped.bindings,
+  };
+  equal(
+    analyzeComposition(cappedSpec, cappedResolve).violations.length,
+    0,
+    "depth-capped emission is V1–V9 clean",
+  );
+  logs.push("nests: maxDepth=1 nested host emits no children (optional slot stays empty), clean");
 
   return { allPassed: true, logs };
 }

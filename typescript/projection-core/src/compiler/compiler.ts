@@ -248,7 +248,13 @@ export function selectWidgets(
  * When a role declares `constraints.compositionHost` naming a PINNED host definition,
  * the compiler retypes that role's selected instance to the pinned host and emits one
  * occupant per declared slot into `ViewSpec.composition`:
- *   - occupants are leaf widgets resolved through the same deterministic selector;
+ *   - occupants are widgets resolved through the same deterministic selector;
+ *   - NESTING (record `e3204480`, canonical mechanism): when a slot declares `nests` and
+ *     the FIRST listed pinned host's contract satisfies the slot's `accepts` (depth permitting),
+ *     that pinned host is emitted as the occupant host and emission recurses up to THAT
+ *     host's schema `maxDepth` (Q4 mirroring V6). Occupant ids nest under the parent
+ *     (`{parent}-{slot}`) so the graph is acyclic by construction (V5-clean). Unknown
+ *     `nests` ids fail fast; an inadmissible nested host leaves the selector leaf.
  *   - each occupant gets its OWN `AdapterBinding` (hosts own layout, not payload — §7.4);
  *   - non-React slots get a `RendererRef` (V8) — a serializable pointer, never functions;
  *   - occupants receive NO `LayoutNode`: the region axis places root widgets only.
@@ -265,6 +271,12 @@ export function selectWidgets(
 export interface SynthesizedComposition {
   /** Root instances; hosted roles are retyped to their pinned host id. */
   widgets: WidgetInstance[];
+  /**
+   * Nested host occupants (depth ≥ 2): they are full `WidgetInstance`s (validation's V2
+   * requires every binding's host to be one) but interior — the caller adds them to
+   * `ViewSpec.widgets`, never to `LayoutNode`s.
+   */
+  hostInstances: WidgetInstance[];
   /** Slot bindings in declaration order; empty = flat surface (no `composition` key). */
   bindings: SlotBinding[];
   /** Per-occupant adapter bindings (§7.4); occupants never share the host's adapter. */
@@ -284,6 +296,146 @@ export function synthesizeComposition(
   const density = options.density ?? "normal";
   const bindings: SlotBinding[] = [];
   const occupantAdapters: AdapterBinding[] = [];
+  const hostInstances: WidgetInstance[] = [];
+
+  const emitHost = (
+    hostInstance: WidgetInstance,
+    host: WidgetDefinition,
+    depth: number,
+  ): void => {
+    if (!host.composition) return;
+    /* Mirrors V6: occupants sit at depth+1, so a host at depth+1 beyond its own
+     * schema cap emits nothing at all — its slots stay empty (§7.2 named gaps). */
+    if (depth + 1 > (host.composition.maxDepth ?? 3)) return;
+    for (const [index, slot] of host.composition.slots.entries()) {
+      const occupantCapability =
+        slot.accepts === "*" ? (host.implements[0] as CapabilityId) : slot.accepts[0];
+      if (!occupantCapability) {
+        throw new Error(
+          `[DesignIR Compiler] Host "${host.id}" slot "${slot.id}" declares an empty accepts list`,
+        );
+      }
+      const rendererKind = slot.rendererKind ?? "react";
+      const occupantId = `${hostInstance.id}-${sanitizeId(slot.id)}`;
+      const adapterId = `adapter-${sanitizeId(hostInstance.id)}-${sanitizeId(slot.id)}-${sanitizeId(occupantCapability)}`;
+
+      /* depth = this host's depth; occupants sit one deeper. Nested emission
+       * mirrors V6 per host: occupants only fit under a host when depth+1 fits
+       * that host's own schema cap for its children. */
+      let nestedHost: WidgetDefinition | undefined;
+      if (slot.nests?.length) {
+        const [nestedId] = slot.nests;
+        const candidate = hosts.find((h) => h.id === nestedId);
+        if (!candidate) {
+          throw new Error(
+            `[DesignIR Compiler] Host "${host.id}" slot "${slot.id}" nests unknown pinned host "${nestedId}"`,
+          );
+        }
+        if (!candidate.composition) {
+          throw new Error(
+            `[DesignIR Compiler] Host "${host.id}" slot "${slot.id}" nests "${nestedId}" which declares no CompositionSchema`,
+          );
+        }
+        const nestedCapability = candidate.implements[0] as CapabilityId;
+        if (slot.accepts === "*" || slot.accepts.includes(nestedCapability)) {
+          nestedHost = candidate;
+        }
+      }
+
+      if (nestedHost) {
+        const nestedCapability = nestedHost.implements[0] as CapabilityId;
+        const occupant: WidgetInstance = {
+          id: occupantId,
+          contract: createContractStub(nestedCapability),
+          widget: {
+            id: nestedHost.id,
+            type: nestedHost.id,
+            contract: nestedCapability,
+            props: {
+              ...(nestedHost.variants?.[0] ? { variant: nestedHost.variants[0] } : {}),
+              compositionHost: nestedHost.id,
+              density,
+              priority: "secondary",
+            },
+          },
+          ...(rendererKind !== "react" ? { renderer: { adapterId, kind: rendererKind } } : {}),
+        };
+        hostInstances.push(occupant);
+        bindings.push({
+          hostWidgetId: hostInstance.id,
+          slotId: slot.id,
+          occupant,
+          order: index,
+          adapterBindingId: adapterId,
+        });
+        occupantAdapters.push({
+          widgetId: occupantId,
+          adapterId,
+          outputContract: nestedCapability,
+          stub: suggestAdapterStub(
+            nestedCapability,
+            { capability: { id: nestedCapability }, priority: "secondary", density, constraints: { density } },
+            [],
+            density,
+            options.context,
+          ),
+        });
+        emitHost(occupant, nestedHost, depth + 1);
+        continue;
+      }
+
+      const occupantRole: RoleSpec = {
+        capability: { id: occupantCapability },
+        priority: "secondary",
+        density,
+        constraints: { density },
+      };
+      const { selected } = selectWidgetDeterministically(
+        slot.id,
+        occupantRole,
+        density,
+        options.context,
+        CANONICAL_WIDGET_CATALOG,
+      );
+
+      const occupant: WidgetInstance = {
+        id: occupantId,
+        contract: createContractStub(occupantCapability),
+        widget: {
+          id: selected.id,
+          type: selected.id,
+          contract: selected.capabilityId,
+          props: {
+            variant: selected.variant,
+            catalogVariant: selected.variant,
+            density,
+            priority: "secondary",
+          },
+        },
+        ...(rendererKind !== "react" ? { renderer: { adapterId, kind: rendererKind } } : {}),
+      };
+
+      bindings.push({
+        hostWidgetId: hostInstance.id,
+        slotId: slot.id,
+        occupant,
+        order: index,
+        adapterBindingId: adapterId,
+      });
+      occupantAdapters.push({
+        widgetId: occupantId,
+        adapterId,
+        outputContract: occupantCapability,
+        stub: suggestAdapterStub(
+          occupantCapability,
+          occupantRole,
+          [],
+          density,
+          options.context,
+        ),
+      });
+    }
+  };
 
   const result = widgets.map((instance) => {
     const roleName = instance.role;
@@ -323,73 +475,11 @@ export function synthesizeComposition(
       },
     };
 
-    for (const [index, slot] of host.composition.slots.entries()) {
-      const occupantCapability =
-        slot.accepts === "*" ? (host.implements[0] as CapabilityId) : slot.accepts[0];
-      if (!occupantCapability) {
-        throw new Error(
-          `[DesignIR Compiler] Host "${hostId}" slot "${slot.id}" declares an empty accepts list`,
-        );
-      }
-      const occupantRole: RoleSpec = {
-        capability: { id: occupantCapability },
-        priority: "secondary",
-        density,
-        constraints: { density },
-      };
-      const { selected } = selectWidgetDeterministically(
-        slot.id,
-        occupantRole,
-        density,
-        options.context,
-        CANONICAL_WIDGET_CATALOG,
-      );
-
-      const occupantId = `widget-${sanitizeId(roleName)}-${sanitizeId(slot.id)}`;
-      const adapterId = `adapter-${sanitizeId(roleName)}-${sanitizeId(slot.id)}-${sanitizeId(occupantCapability)}`;
-      const rendererKind = slot.rendererKind ?? "react";
-      const occupant: WidgetInstance = {
-        id: occupantId,
-        contract: createContractStub(occupantCapability),
-        widget: {
-          id: selected.id,
-          type: selected.id,
-          contract: selected.capabilityId,
-          props: {
-            variant: selected.variant,
-            catalogVariant: selected.variant,
-            density,
-            priority: "secondary",
-          },
-        },
-        ...(rendererKind !== "react" ? { renderer: { adapterId, kind: rendererKind } } : {}),
-      };
-
-      bindings.push({
-        hostWidgetId: instance.id,
-        slotId: slot.id,
-        occupant,
-        order: index,
-        adapterBindingId: adapterId,
-      });
-      occupantAdapters.push({
-        widgetId: occupantId,
-        adapterId,
-        outputContract: occupantCapability,
-        stub: suggestAdapterStub(
-          occupantCapability,
-          occupantRole,
-          [],
-          density,
-          options.context,
-        ),
-      });
-    }
-
+    emitHost(hostInstance, host, 0);
     return hostInstance;
   });
 
-  return { widgets: result, bindings, occupantAdapters };
+  return { widgets: result, hostInstances, bindings, occupantAdapters };
 }
 
 /**
@@ -646,7 +736,8 @@ export function compileSurfaceSpec(
     context: effectiveContext,
   });
   const widgets = composition.widgets;
-  const layout = synthesizeLayout(widgets, surface.hierarchy, surface.roles, density);
+  const fullWidgets = [...widgets, ...composition.hostInstances];
+  const layout = synthesizeLayout(fullWidgets, surface.hierarchy, surface.roles, density);
   const adapters = [
     ...bindAdapters(widgets, surface.roles, surface.interactions, density, effectiveContext),
     ...composition.occupantAdapters,
@@ -660,7 +751,7 @@ export function compileSurfaceSpec(
     description: surface.description,
     surfaceId,
     layout,
-    widgets,
+    widgets: fullWidgets,
     adapters,
     events,
     fixtures,
@@ -702,7 +793,8 @@ export function compileDesignIR(ir: DesignIR): MultiSurfaceViewSpec {
     const selected = selectWidgets(caps, roles, density, context);
     const composition = synthesizeComposition(selected, roles, { density, context });
     const widgets = composition.widgets;
-    const layout = synthesizeLayout(widgets, hierarchy, roles, density);
+    const fullWidgets = [...widgets, ...composition.hostInstances];
+    const layout = synthesizeLayout(fullWidgets, hierarchy, roles, density);
     const adapters = [
       ...bindAdapters(widgets, roles, interactions, density, context),
       ...composition.occupantAdapters,
@@ -716,7 +808,7 @@ export function compileDesignIR(ir: DesignIR): MultiSurfaceViewSpec {
       description: ir.description,
       surfaceId: "main",
       layout,
-      widgets,
+      widgets: fullWidgets,
       adapters,
       events,
       fixtures,
