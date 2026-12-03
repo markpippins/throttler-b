@@ -106,6 +106,9 @@ export const RelicArchetypesGrid: React.FC<RelicArchetypesGridProps> = ({
       {/* Category selector row */}
       <div className="flex flex-wrap items-center gap-2">
         <button
+          type="button"
+          data-archetype-filter="all"
+          aria-pressed={selectedType === 'all'}
           onClick={() => onSelectType('all')}
           className={`flex items-center gap-2 px-3 py-1.5 rounded-lg font-mono text-xs font-semibold transition-all border ${
             selectedType === 'all'
@@ -126,6 +129,9 @@ export const RelicArchetypesGrid: React.FC<RelicArchetypesGridProps> = ({
           return (
             <button
               key={def.type}
+              type="button"
+              data-archetype-filter={def.type}
+              aria-pressed={isSelected}
               onClick={() => onSelectType(def.type)}
               className={`flex items-center gap-2 px-3 py-1.5 rounded-lg font-mono text-xs font-semibold transition-all border ${
                 isSelected

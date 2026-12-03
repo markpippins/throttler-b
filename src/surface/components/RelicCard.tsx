@@ -11,6 +11,8 @@ interface RelicCardProps {
   tabIndex?: number;
   buttonRef?: (element: HTMLButtonElement | null) => void;
   onEntryKeyDown?: (event: React.KeyboardEvent<HTMLButtonElement>, widgetId: string) => void;
+  /** Reports the entry that actually received DOM focus, for focus restoration. */
+  onEntryFocus?: (element: HTMLButtonElement) => void;
 }
 
 export const RelicCard: React.FC<RelicCardProps> = ({
@@ -20,6 +22,7 @@ export const RelicCard: React.FC<RelicCardProps> = ({
   tabIndex = 0,
   buttonRef,
   onEntryKeyDown,
+  onEntryFocus,
 }) => {
   const [showCode, setShowCode] = useState(false);
   const endpoint = widget.endpoints[0];
@@ -122,6 +125,7 @@ export const RelicCard: React.FC<RelicCardProps> = ({
               onKeyDown={
                 onEntryKeyDown ? (event) => onEntryKeyDown(event, widget.id) : undefined
               }
+              onFocus={onEntryFocus ? (event) => onEntryFocus(event.currentTarget) : undefined}
               onClick={() => onSelect(widget)}
               className="flex items-center gap-1 rounded font-mono text-[11px] font-semibold text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/60"
             >
