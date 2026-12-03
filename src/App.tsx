@@ -47,6 +47,7 @@ import { apiService } from './services/apiService';
 import { SurfaceRecomposedView } from './surface/SurfaceRecomposedView';
 import type { SurfaceRecomposedTab } from './surface/types';
 import { globalThemeRegistry } from './surface/core/themeRegistry';
+import { floatingChatInset } from './utils/floatingChatInset';
 
 const BOOKMARKS_STORAGE_KEY = 'file-explorer-bookmarks';
 
@@ -141,6 +142,16 @@ export const App: React.FC = () => {
   );
   const [isAIChatMinimized, setIsAIChatMinimized] = useState<boolean>(false);
   const [isAIChatExpanded, setIsAIChatExpanded] = useState<boolean>(false);
+
+  // The floating AI chat is viewport-fixed (bottom-10 right-6, z-40), so while the
+  // recomposed surface fills the centre workspace it would sit on top of the
+  // right-hand relic entries and swallow their clicks. Reserve its footprint as a
+  // right gutter in projection view so every entry stays reachable.
+  const floatingAIChatGutter = floatingChatInset({
+    open: showAIChat,
+    minimized: isAIChatMinimized,
+    expanded: isAIChatExpanded,
+  });
 
   // --- Modals & Dialogs State ---
   const [dialogServerProfiles, setDialogServerProfiles] = useState<boolean>(false);
@@ -1824,7 +1835,11 @@ export const App: React.FC = () => {
       })()}
 
       {/* 3. Center Workspace Area (Sidebar + File Explorer Panes + Detail Pane) OR Recomposed Surface UI */}
-      <div className="flex-1 flex overflow-hidden relative">
+      <div
+        className="flex-1 flex overflow-hidden relative"
+        style={isProjectionActive ? { paddingRight: floatingAIChatGutter } : undefined}
+        data-floating-chat-gutter={isProjectionActive ? floatingAIChatGutter : 0}
+      >
         {isProjectionActive ? (
           <SurfaceRecomposedView
             activeTab={
