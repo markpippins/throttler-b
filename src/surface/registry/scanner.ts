@@ -21,7 +21,10 @@ import {
   AgentRecordTelemetryRelic,
   CrossReferenceLatticeRelic,
   OpenQuestionDeliberationRelic,
+  AggregatePlatformVisualizerRelic,
 } from '../relics/HarvestedRelics';
+import type { AggregatePlatformVisualizerRelicProps } from '../relics/HarvestedRelics';
+import { samplePlatformDomains } from '../relics/data-views/types';
 import { HierarchyNavigator, type HierarchyNavigatorProps } from '../relics/HierarchyNavigator';
 import { Scd4DocumentInspector, type Scd4DocumentInspectorProps } from '../relics/Scd4DocumentInspector';
 import {
@@ -632,6 +635,48 @@ function scanSurfaceUiWidgets(): WidgetManifestEntry[] {
       render: (props) =>
         React.createElement(Scd4DocumentInspector, props as Scd4DocumentInspectorProps),
       defaultProps: { document: surfaceSystemDocumentFixture() },
+    },
+
+    // 13. Aggregate Platform Visualizer — hygiene slice (deferral close-out).
+    // Registered as a plain relic, never a host: it declares no CompositionSchema
+    // and binds no SlotHost slots (see its conformance suite). Data comes from
+    // props (sample domains), so no endpoint is declared.
+    {
+      id: 'surface-ui:AggregatePlatformVisualizer',
+      name: 'Aggregate Platform Visualizer',
+      componentName: 'AggregatePlatformVisualizer',
+      exportName: 'AggregatePlatformVisualizerRelic',
+      subfolder: 'surface-ui',
+      sourcePath: 'src/surface/relics/AggregatePlatformVisualizer.tsx',
+      archetype: 'react-component',
+      category: 'Data',
+      description:
+        'Read-only aggregate over the four platform domains (systems, services, servers, deployments) with cross-filter selection owned locally; complements the runtime catalog host without competing for slots.',
+      capabilities: ['EntityCollection' as CapabilityId],
+      tags: ['aggregate', 'platform', 'domains', 'tables', 'cross-filter'],
+      inputs: [
+        { name: 'domains', type: 'PlatformDomains', required: false, description: 'The four platform domains to aggregate' },
+        { name: 'selection', type: 'EntitySelection | null', required: false, description: 'Controlled cross-filter selection; omit to let the relic own it' },
+        { name: 'onSelectionChange', type: '(selection: EntitySelection | null) => void', required: false },
+        { name: 'envelope', type: "'live' | 'degraded' | 'refusal' | 'unknown' | 'demo'", required: false, defaultValue: 'live' },
+        { name: 'title', type: 'string', required: false, defaultValue: 'Platform Aggregate' },
+      ],
+      endpoints: [],
+      projectionConfig: {
+        defaultDensity: 'normal',
+        defaultLayout: 'main',
+        capabilities: ['EntityCollection' as CapabilityId],
+        variants: ['default', 'compact'],
+        events: ['select', 'clear_filter'],
+      },
+      code: `export default function AggregatePlatformVisualizer({ domains, selection, onSelectionChange }) { /* four domain tables, local cross-filter */ }`,
+      component: AggregatePlatformVisualizerRelic,
+      render: (props) =>
+        React.createElement(
+          AggregatePlatformVisualizerRelic,
+          props as AggregatePlatformVisualizerRelicProps,
+        ),
+      defaultProps: { domains: samplePlatformDomains() },
     },
   ];
 
