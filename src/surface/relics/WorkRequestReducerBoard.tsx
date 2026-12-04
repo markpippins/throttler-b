@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 
 /**
  * WorkRequest reducer board (Tier 5 #4, fixture-first).
@@ -131,7 +131,7 @@ export interface WorkRequestReducerBoardProps {
 
 export const WorkRequestReducerBoard: React.FC<WorkRequestReducerBoardProps> = ({
   requests,
-  selection = null,
+  selection: selectionProp,
   onSelectionChange,
   envelope = 'demo',
   title = 'WorkRequest Reducer Board',
@@ -140,9 +140,21 @@ export const WorkRequestReducerBoard: React.FC<WorkRequestReducerBoardProps> = (
   const source = requests ?? sampleWorkRequests();
   const reduction = reduceWorkRequests(source);
 
+  // Uncontrolled fallback (visual QA 2026-12-03): the catalog host renders
+  // this relic without a change handler, which used to make every click a
+  // silent no-op. When a handler is supplied the component stays controlled;
+  // when it is absent, selection is owned internally so rows respond.
+  const controlled = onSelectionChange !== undefined;
+  const [internalSelection, setInternalSelection] = useState<string | null>(selectionProp ?? null);
+  const selection = controlled ? (selectionProp ?? null) : internalSelection;
+
   const select = (id: string) => {
-    if (!onSelectionChange) return;
-    onSelectionChange(selection === id ? null : id);
+    const next = selection === id ? null : id;
+    if (controlled) {
+      onSelectionChange?.(next);
+    } else {
+      setInternalSelection(next);
+    }
   };
 
   return (
@@ -171,7 +183,7 @@ export const WorkRequestReducerBoard: React.FC<WorkRequestReducerBoardProps> = (
           No work requests to reduce.
         </p>
       ) : (
-        <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))]">
           {reduction.columns.map((column) => (
             <section
               key={column.status}
