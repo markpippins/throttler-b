@@ -8,6 +8,7 @@ export * from './core/themeRegistry';
 export * from './core/interactionContextStore';
 export * from './core/actionInterpreter';
 export * from './core/containerScope';
+export * from './core/surfaceLayoutModel';
 export * from './relics/AegisStateMachineRelic';
 export * from './relics/UmlDiagramRelic';
 export * from './relics/HierarchyNavigator';
