@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 
 /**
  * Gestalt pressure tables (Tier 5 #2, read-only port).
@@ -207,9 +207,9 @@ export interface GestaltPressureTablesProps {
 
 export const GestaltPressureTables: React.FC<GestaltPressureTablesProps> = ({
   pressure,
-  selection = null,
+  selection: selectionProp,
   onSelectionChange,
-  expandedId = null,
+  expandedId: expandedIdProp,
   onToggleExpanded,
   envelope = 'demo',
   title = 'Gestalt Pressure',
@@ -218,10 +218,35 @@ export const GestaltPressureTables: React.FC<GestaltPressureTablesProps> = ({
   const source = pressure ?? sampleGestaltPressure();
   const summary = summarisePressure(source);
 
+  // Uncontrolled fallbacks (visual QA 2026-12-03): the catalog host renders
+  // this relic without change handlers, which used to make row clicks a
+  // silent no-op. Supplied handlers keep the component controlled; absent
+  // handlers delegate to internal state so selection/expansion respond.
+  const selectionControlled = onSelectionChange !== undefined;
+  const [internalSelection, setInternalSelection] = useState<PressureSelection | null>(
+    selectionProp ?? null,
+  );
+  const selection = selectionControlled ? (selectionProp ?? null) : internalSelection;
+
+  const expandedControlled = onToggleExpanded !== undefined;
+  const [internalExpanded, setInternalExpanded] = useState<string | null>(expandedIdProp ?? null);
+  const expandedId = expandedControlled ? (expandedIdProp ?? null) : internalExpanded;
+
+  const toggleExpanded = (id: string) => {
+    if (expandedControlled) {
+      onToggleExpanded?.(id);
+    } else {
+      setInternalExpanded((current) => (current === id ? null : id));
+    }
+  };
+
   const select = (next: PressureSelection) => {
-    if (!onSelectionChange) return;
     const same = selection?.source === next.source && selection.id === next.id;
-    onSelectionChange(same ? null : next);
+    if (selectionControlled) {
+      onSelectionChange?.(same ? null : next);
+    } else {
+      setInternalSelection(same ? null : next);
+    }
   };
 
   const isSelected = (next: PressureSelection): boolean =>
@@ -301,7 +326,7 @@ export const GestaltPressureTables: React.FC<GestaltPressureTablesProps> = ({
               No Ballerina packages.
             </p>
           ) : (
-            <table className="mt-2 w-full text-left text-[11px]">
+            <div className="overflow-x-auto"><table className="mt-2 w-full text-left text-[11px]">
               <thead className="text-[10px] uppercase text-muted-foreground">
                 <tr>
                   <th className="px-1.5 py-1">Package</th>
@@ -318,7 +343,7 @@ export const GestaltPressureTables: React.FC<GestaltPressureTablesProps> = ({
                       <tr
                         data-package-id={pkg.id}
                         data-expanded={expanded ? 'true' : 'false'}
-                        onClick={() => onToggleExpanded?.(pkg.id)}
+                        onClick={() => toggleExpanded(pkg.id)}
                         className="cursor-pointer border-t border-border/40 hover:bg-surface/60"
                       >
                         <td className="px-1.5 py-1 font-mono">
@@ -355,7 +380,7 @@ export const GestaltPressureTables: React.FC<GestaltPressureTablesProps> = ({
                   );
                 })}
               </tbody>
-            </table>
+            </table></div>
           )}
         </section>
 
@@ -374,7 +399,7 @@ export const GestaltPressureTables: React.FC<GestaltPressureTablesProps> = ({
               No Jenkins jobs.
             </p>
           ) : (
-            <table className="mt-1 w-full text-left text-[11px]">
+            <div className="overflow-x-auto"><table className="mt-1 w-full text-left text-[11px]">
               <thead className="text-[10px] uppercase text-muted-foreground">
                 <tr>
                   <th className="px-1.5 py-1">Job</th>
@@ -395,7 +420,7 @@ export const GestaltPressureTables: React.FC<GestaltPressureTablesProps> = ({
                         data-selected={isSelected({ source: 'jenkins', id: job.id }) ? 'true' : 'false'}
                         onClick={() => {
                           select({ source: 'jenkins', id: job.id });
-                          onToggleExpanded?.(job.id);
+                          toggleExpanded(job.id);
                         }}
                         className="cursor-pointer border-t border-border/40 hover:bg-surface/60"
                       >
@@ -441,7 +466,7 @@ export const GestaltPressureTables: React.FC<GestaltPressureTablesProps> = ({
                   );
                 })}
               </tbody>
-            </table>
+            </table></div>
           )}
         </section>
 
@@ -460,7 +485,7 @@ export const GestaltPressureTables: React.FC<GestaltPressureTablesProps> = ({
               No SonarQube projects.
             </p>
           ) : (
-            <table className="mt-1 w-full text-left text-[11px]">
+            <div className="overflow-x-auto"><table className="mt-1 w-full text-left text-[11px]">
               <thead className="text-[10px] uppercase text-muted-foreground">
                 <tr>
                   <th className="px-1.5 py-1">Project</th>
@@ -504,7 +529,7 @@ export const GestaltPressureTables: React.FC<GestaltPressureTablesProps> = ({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
         </section>
       </div>
