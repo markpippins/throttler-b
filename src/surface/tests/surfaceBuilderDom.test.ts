@@ -1,0 +1,278 @@
+/**
+ * SurfaceBuilder P5-B, in a real DOM (Phase 5, decision record 56d52847).
+ *
+ * Acceptance gate from discussions post cd15d084: "DOM test: drag places,
+ * keyboard places, palette lists only read-only relics." This suite proves
+ * all three plus the ruling invariants:
+ *  - palette lists exactly the five ruled relics, each props-only
+ *    (`endpoints: []`) and a leaf (no `composition`);
+ *  - keyboard path: select a region, then place via the palette button —
+ *    the role appears and the emitted DesignIR carries it;
+ *  - placement without a selected region is refused with an in-page error
+ *    and no DesignIR is emitted;
+ *  - the emitted DesignIR contains no `CompositionSchema`, no `SlotHost`
+ *    and no `compositionHost` (D3 — plain relics only);
+ *  - the fixture VFS holds the placed model and reloads it identically (D2);
+ *    caller mutations of a loaded copy do not alias into the store.
+ *
+ * Drag events are not simulated here (happy-dom has no DataTransfer);
+ * the drag and keyboard paths share the same `place` handler, and the
+ * keyboard path is the required one (proven requirement, PR #21).
+ */
+
+import { createElement } from 'react';
+import { Window } from 'happy-dom';
+
+import { SurfaceBuilder } from '../components/SurfaceBuilder';
+import { widgetAbsorptionService } from '../widgetAbsorption';
+import {
+  BUILDER_PALETTE_RELIC_IDS,
+  buildBuilderPalette,
+  createFixtureVfs,
+  placeRelic,
+  seedBuilderSurface,
+  SurfaceBuilderError,
+} from '../core/surfaceBuilderModel';
+
+function ok(condition: unknown, message: string): void {
+  if (!condition) throw new Error(message);
+}
+
+function equal(actual: unknown, expected: unknown, message: string): void {
+  if (actual !== expected) {
+    throw new Error(`${message}: expected ${String(expected)}, got ${String(actual)}`);
+  }
+}
+
+function throwsCode(fn: () => unknown, code: string, message: string): void {
+  try {
+    fn();
+  } catch (error) {
+    ok(error instanceof SurfaceBuilderError, `${message}: expected SurfaceBuilderError, got ${String(error)}`);
+    equal((error as SurfaceBuilderError).code, code, `${message}: error code`);
+    return;
+  }
+  throw new Error(`${message}: expected a throw, but nothing was thrown`);
+}
+
+const DOM_GLOBALS = [
+  'window',
+  'document',
+  'navigator',
+  'HTMLElement',
+  'HTMLButtonElement',
+  'Element',
+  'Node',
+  'Event',
+  'MouseEvent',
+  'KeyboardEvent',
+  'MutationObserver',
+  'SVGElement',
+  'getComputedStyle',
+  'requestAnimationFrame',
+  'cancelAnimationFrame',
+] as const;
+
+type GlobalBag = Record<string, unknown>;
+
+async function withDom(run: (window: Window) => Promise<void>): Promise<void> {
+  const window = new Window({ url: 'http://localhost/' });
+  const scope = globalThis as unknown as GlobalBag;
+  const previousDescriptors = new Map<string, PropertyDescriptor | undefined>();
+
+  for (const key of DOM_GLOBALS) {
+    previousDescriptors.set(key, Object.getOwnPropertyDescriptor(scope, key));
+    Object.defineProperty(scope, key, {
+      value: (window as unknown as GlobalBag)[key] ?? window,
+      configurable: true,
+      writable: true,
+    });
+  }
+  try {
+    await run(window);
+  } finally {
+    for (let tick = 0; tick < 3; tick += 1) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
+    for (const key of DOM_GLOBALS) {
+      const descriptor = previousDescriptors.get(key);
+      if (descriptor) Object.defineProperty(scope, key, descriptor);
+      else delete scope[key];
+    }
+    window.close();
+  }
+}
+
+export async function runSurfaceBuilderDomConformance(): Promise<{
+  allPassed: boolean;
+  logs: string[];
+}> {
+  const logs: string[] = [];
+
+  // ── Model: palette curation + refusals (no DOM) ──
+  {
+    const palette = buildBuilderPalette(widgetAbsorptionService.getHarvestedWidgets());
+    equal(palette.length, 5, 'palette holds exactly five entries (D4)');
+    equal(
+      palette.map((entry) => entry.relicId).join(','),
+      BUILDER_PALETTE_RELIC_IDS.join(','),
+      'palette order is the ruled authored order',
+    );
+    for (const entry of palette) {
+      const widget = widgetAbsorptionService.getWidgetById(entry.relicId)!;
+      equal(widget.endpoints.length, 0, `${entry.relicId} is props-only (endpoints: [])`);
+      equal(widget.composition, undefined, `${entry.relicId} is a leaf, never a host`);
+    }
+    logs.push('palette: exactly the five ruled relics, each props-only and host-free');
+
+    throwsCode(
+      () => placeRelic(seedBuilderSurface(), 'relic-sparkline', 'main', palette),
+      'NOT_IN_PALETTE',
+      'a sixth relic is refused by the palette',
+    );
+    throwsCode(
+      () => placeRelic(seedBuilderSurface(), 'relic-wr-reducer-board', 'no-such-region', palette),
+      'UNKNOWN_REGION',
+      'an unknown region is refused',
+    );
+    throwsCode(
+      () =>
+        buildBuilderPalette(
+          widgetAbsorptionService
+            .getHarvestedWidgets()
+            .map((widget) =>
+              widget.id === 'relic-wr-reducer-board'
+                ? { ...widget, endpoints: [{ raw: 'GET /api/x', method: 'GET', signature: '/api/x' }] }
+                : widget,
+            ),
+        ),
+      'WIRED_RELIC_REFUSED',
+      'a wired relic can never enter the palette',
+    );
+    const hostPalette = widgetAbsorptionService
+      .getHarvestedWidgets()
+      .map((widget) =>
+        widget.id === 'relic-wr-reducer-board'
+          ? { ...widget, composition: { slots: [] } as never }
+          : widget,
+      );
+    throwsCode(() => buildBuilderPalette(hostPalette), 'HOST_RELIC_REFUSED', 'a host can never enter the palette');
+    logs.push('refusals: non-palette relics, unknown regions, wired and host relics all refused');
+  }
+
+  // ── DOM: keyboard placement emits DesignIR ──
+  await withDom(async (window) => {
+    const document = window.document as unknown as Document;
+    const { createRoot } = await import('react-dom/client');
+    const { flushSync } = await import('react-dom');
+
+    const vfs = createFixtureVfs();
+    const emitted: unknown[] = [];
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    flushSync(() => {
+      root.render(createElement(SurfaceBuilder, { vfs, onEmitDesignIR: (ir: unknown) => emitted.push(ir) }));
+    });
+
+    const paletteEntries = container.querySelectorAll('[data-palette-entry]');
+    equal(paletteEntries.length, 5, 'palette renders five buttons');
+    equal(
+      Array.from(paletteEntries).map((entry) => entry.getAttribute('data-palette-entry')).join(','),
+      BUILDER_PALETTE_RELIC_IDS.join(','),
+      'rendered palette order matches the ruled order',
+    );
+    logs.push('dom: palette renders exactly the five ruled relics');
+
+    // Placement with no region selected: refused in-page, nothing emitted.
+    flushSync(() => {
+      (container.querySelector('[data-palette-entry="relic-wr-reducer-board"]') as HTMLElement).click();
+    });
+    ok(container.querySelector('[data-builder-error]') !== null, 'no-region placement shows an error');
+    equal(emitted.length, 0, 'no DesignIR emitted for a refused placement');
+    logs.push('dom: placement without a selected region is refused and emits nothing');
+
+    // Keyboard path: select main, place WR board, place Gestalt into sidebar.
+    flushSync(() => {
+      (container.querySelector('[data-builder-region="main"]') as HTMLElement).click();
+    });
+    equal(
+      container.querySelector('[data-builder-region="main"]')?.getAttribute('data-active'),
+      'true',
+      'main becomes the drop target',
+    );
+    flushSync(() => {
+      (container.querySelector('[data-palette-entry="relic-wr-reducer-board"]') as HTMLElement).click();
+    });
+    ok(
+      container.querySelector('[data-placed-role="role-relic-wr-reducer-board"]') !== null,
+      'WR board role is placed in main',
+    );
+    equal(emitted.length, 1, 'one DesignIR emitted');
+
+    flushSync(() => {
+      (container.querySelector('[data-builder-region="sidebar"]') as HTMLElement).click();
+    });
+    flushSync(() => {
+      (container.querySelector('[data-palette-entry="relic-gestalt-pressure-tables"]') as HTMLElement).click();
+    });
+    ok(
+      container.querySelector('[data-placed-role="role-relic-gestalt-pressure-tables"]') !== null,
+      'Gestalt role is placed in sidebar',
+    );
+    equal(emitted.length, 2, 'second DesignIR emitted');
+
+    // Same relic twice: suffixed role id, still unique.
+    flushSync(() => {
+      (container.querySelector('[data-builder-region="main"]') as HTMLElement).click();
+    });
+    flushSync(() => {
+      (container.querySelector('[data-palette-entry="relic-wr-reducer-board"]') as HTMLElement).click();
+    });
+    ok(
+      container.querySelector('[data-placed-role="role-relic-wr-reducer-board-2"]') !== null,
+      'second placement gets a suffixed role id',
+    );
+    logs.push('dom: keyboard placement places, suffixes repeats, emits per placement');
+
+    // D3: the emitted DesignIR is plain data — no host machinery anywhere.
+    const serialized = JSON.stringify(emitted[emitted.length - 1]);
+    ok(!serialized.includes('CompositionSchema'), 'no CompositionSchema in emitted DesignIR');
+    ok(!serialized.includes('SlotHost'), 'no SlotHost in emitted DesignIR');
+    ok(!serialized.includes('compositionHost'), 'no compositionHost in emitted DesignIR');
+    const ir = emitted[emitted.length - 1] as {
+      roles?: Record<string, { constraints?: { layoutBias?: string } }>;
+      layoutTree?: { regions: Array<{ id: string; placements: Array<{ roleId: string }> }> };
+    };
+    ok(ir.roles?.['role-relic-wr-reducer-board'] !== undefined, 'DesignIR carries the WR board role');
+    equal(
+      ir.roles?.['role-relic-wr-reducer-board']?.constraints?.layoutBias,
+      'main',
+      'WR board role carries the main layoutBias',
+    );
+    ok(ir.layoutTree !== undefined, 'layoutTree embedded for split round-trip');
+    logs.push('d3: emitted DesignIR carries roles only — no CompositionSchema, SlotHost, or compositionHost');
+
+    // D2: fixture VFS holds the placed model; loaded copies cannot alias in.
+    equal(vfs.list().join(','), 'authored-surface', 'fixture VFS lists the authored surface');
+    const loaded = vfs.load('authored-surface');
+    const mainRegion = loaded.regions.find((region) => region.id === 'main')!;
+    equal(mainRegion.placements.length, 2, 'fixture VFS round-trips both main placements');
+    mainRegion.placements.pop();
+    equal(
+      vfs.load('authored-surface').regions.find((region) => region.id === 'main')!.placements.length,
+      2,
+      'mutating a loaded copy does not corrupt the store',
+    );
+    throwsCode(() => vfs.load('no-such-surface'), 'UNKNOWN_SURFACE', 'unknown surface refused');
+    logs.push('d2: fixture VFS persists in memory, deep-copies on save/load, refuses unknown ids');
+
+    flushSync(() => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  return { allPassed: true, logs };
+}

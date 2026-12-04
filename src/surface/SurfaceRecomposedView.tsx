@@ -22,6 +22,7 @@ import { RelicCard } from './components/RelicCard';
 import { GovernanceWorkbenchView } from './components/GovernanceWorkbenchView';
 import { OperatorPersonaPanel } from './components/OperatorPersonaPanel';
 import { ViewSpecStudioView } from './components/ViewSpecStudioView';
+import { SurfaceBuilder } from './components/SurfaceBuilder';
 import { WidgetRegistryView } from './WidgetRegistryView';
 import {
   GaugeRelic,
@@ -732,12 +733,16 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
 
             {/* TAB 2: VIEWSPEC SWITCHBOARD */}
             {activeTab === 'viewspec' && (
-              <ViewSpecStudioView
-                onOpenCanonicalStudio={() => {
-                  handleTabSelect('unified-toolspace');
-                  setCanvasViewMode('generative');
-                }}
-              />
+              <>
+                <ViewSpecStudioView
+                  onOpenCanonicalStudio={() => {
+                    handleTabSelect('unified-toolspace');
+                    setCanvasViewMode('generative');
+                  }}
+                />
+                {/* Phase 5 slice P5-B: palette + placement builder (deprecated studio stays for AST diffing). */}
+                <SurfaceBuilder />
+              </>
             )}
 
             {/* TAB 3: GOVERNANCE & SOLSCRIPT */}

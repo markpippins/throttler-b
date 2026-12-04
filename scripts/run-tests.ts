@@ -64,6 +64,7 @@ import { runGestaltPressureTablesConformance } from '../src/surface/tests/gestal
 import { runSurfaceShellDomConformance } from '../src/surface/tests/surfaceShellDom.test.js';
 import { runRelicInteractionDomConformance } from '../src/surface/tests/relicInteractionDom.test.js';
 import { runSurfaceLayoutModelConformance } from '../src/surface/tests/surfaceLayoutModel.test.js';
+import { runSurfaceBuilderDomConformance } from '../src/surface/tests/surfaceBuilderDom.test.js';
 import { runSlotGuardConformance as pcSlotGuards } from '../typescript/projection-core/src/runtime/slotGuards.test.js';
 import { runSlotGuardConformance as uiSlotGuards } from '../widgets/surface-ui/src/core/runtime/slotGuards.test.js';
 import { runSlotGuardSurfaceConformance } from '../src/surface/tests/slotGuards.test.js';
@@ -118,6 +119,7 @@ const SUITES: ReadonlyArray<{ name: string; run: Runnable }> = [
   { name: 'surface/shell-dom', run: runSurfaceShellDomConformance },
   { name: 'surface/relic-interaction-dom', run: runRelicInteractionDomConformance },
   { name: 'surface/layout-model', run: runSurfaceLayoutModelConformance },
+  { name: 'surface/builder-dom', run: runSurfaceBuilderDomConformance },
   { name: 'surface/slot-guards', run: runSlotGuardSurfaceConformance },
   { name: 'projection-core/slot-guards', run: pcSlotGuards },
   { name: 'surface-ui/slot-guards', run: uiSlotGuards },
