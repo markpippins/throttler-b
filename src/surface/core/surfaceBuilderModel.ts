@@ -20,13 +20,22 @@
  *   `SurfaceBuilderError` with a stable `code`.
  */
 
-import type { CapabilityId } from '@nexus/projection-core';
+import {
+  compileDesignIR,
+  validateDesignIR,
+  type CapabilityId,
+  type DensitySetting,
+  type DesignIR,
+  type PriorityLevel,
+  type Region,
+} from '@nexus/projection-core';
 import type { AbsorbedWidget } from '../types';
 import {
   createSurfaceLayoutModel,
   serializeSurfaceLayoutModel,
   deserializeSurfaceLayoutModel,
   toDesignIR,
+  validateSurfaceLayoutModel,
   type LayoutDesignIR,
   type SurfaceLayoutModel,
 } from './surfaceLayoutModel';
@@ -52,7 +61,8 @@ export type SurfaceBuilderErrorCode =
   | 'WIRED_RELIC_REFUSED'
   | 'UNKNOWN_REGION'
   | 'DUPLICATE_ROLE'
-  | 'UNKNOWN_SURFACE';
+  | 'UNKNOWN_SURFACE'
+  | 'INVALID_DESIGNIR';
 
 export class SurfaceBuilderError extends Error {
   readonly code: SurfaceBuilderErrorCode;
@@ -196,6 +206,124 @@ export function placeRelic(
 /** Emits the DesignIR document for a placed model (P5-A serialization). */
 export function builderToDesignIR(model: SurfaceLayoutModel): LayoutDesignIR {
   return toDesignIR(model);
+}
+
+/**
+ * Applies a user-edited DesignIR document back to a layout model (P5-D,
+ * DesignIR → canvas direction). Pure: the input model is never mutated.
+ *
+ * Semantics:
+ * - If the document's embedded `layoutTree` is present, structurally
+ *   valid, and actually differs from the current model, it wins — so
+ *   editing the authoring tree in the JSON editor is the lossless path
+ *   (splits included).
+ * - Otherwise the model is re-derived from the document's `roles`:
+ *   placements group by `constraints.layoutBias` in first-appearance
+ *   order, reusing the current region ids for kinds that still exist
+ *   (so submitting the emitted document unchanged reproduces the model
+ *   byte-for-byte), and falling back to `region-<kind>` for new kinds.
+ * - A document with no roles and no usable tree is refused with
+ *   `INVALID_DESIGNIR`; an invalid tree never throws a bare `Error`.
+ */
+export function applyDesignIREdit(ir: unknown, currentModel: SurfaceLayoutModel): SurfaceLayoutModel {
+  if (typeof ir !== 'object' || ir === null || Array.isArray(ir)) {
+    throw new SurfaceBuilderError(
+      'INVALID_DESIGNIR',
+      '[SurfaceBuilder] edited DesignIR must be an object',
+    );
+  }
+  const document = ir as DesignIR & { layoutTree?: unknown };
+  const tree = document.layoutTree;
+  if (tree !== undefined && validateSurfaceLayoutModel(tree).ok) {
+    const treeModel = tree as SurfaceLayoutModel;
+    if (serializeSurfaceLayoutModel(treeModel) !== serializeSurfaceLayoutModel(currentModel)) {
+      return createSurfaceLayoutModel(treeModel);
+    }
+  }
+
+  const roles = (document.roles ?? {}) as Record<
+    string,
+    { capability?: { id?: string }; priority?: PriorityLevel; density?: DensitySetting; constraints?: { layoutBias?: string } }
+  >;
+  const roleIds = Object.keys(roles);
+  if (roleIds.length === 0) {
+    throw new SurfaceBuilderError(
+      'INVALID_DESIGNIR',
+      '[SurfaceBuilder] edited DesignIR declares no roles and no usable layoutTree',
+    );
+  }
+
+  const regions: SurfaceLayoutModel['regions'] = [];
+  const byKind = new Map<string, SurfaceLayoutModel['regions'][number]>();
+  for (const roleId of roleIds) {
+    const role = roles[roleId];
+    const kind = (role.constraints?.layoutBias ?? 'main') as Region;
+    let region = byKind.get(kind);
+    if (!region) {
+      const reused = currentModel.regions.find((candidate) => candidate.kind === kind);
+      region = { id: reused?.id ?? `region-${kind}`, kind, placements: [] };
+      byKind.set(kind, region);
+      regions.push(region);
+    }
+    const capability = role.capability?.id;
+    if (typeof capability !== 'string' || capability.trim().length === 0) {
+      throw new SurfaceBuilderError(
+        'INVALID_DESIGNIR',
+        `[SurfaceBuilder] edited DesignIR role "${roleId}" has no capability id`,
+      );
+    }
+    region.placements.push({
+      roleId,
+      capability: capability as CapabilityId,
+      priority: role.priority,
+      density: role.density,
+    });
+  }
+
+  return createSurfaceLayoutModel({
+    version: 1,
+    surfaceId: typeof document.id === 'string' && document.id.length > 0 ? document.id : currentModel.surfaceId,
+    name: typeof document.name === 'string' ? document.name : currentModel.name,
+    regions,
+  });
+}
+
+/** Compile provenance for a builder surface (P5-D, canvas → compiler). */
+export interface CompiledBuilderProvenance {
+  /** Monospace provenance caption: what produced this compiled output. */
+  caption: string;
+  activeSurfaceId: string;
+  surfaceCount: number;
+  roleCount: number;
+}
+
+/**
+ * Compiles a placed model through the canonical `compileDesignIR` and
+ * returns its provenance. Compilation is deterministic, so the caption is
+ * a pure function of the model: identical placements always compile to
+ * the identical caption ("provenance survives edit" — remove a placement
+ * and the caption changes with it). Throws `SurfaceBuilderError` with
+ * `INVALID_DESIGNIR` when the emitted document fails canonical validation.
+ */
+export function compileBuilderDesignIR(model: SurfaceLayoutModel): CompiledBuilderProvenance {
+  const ir = builderToDesignIR(model);
+  const validation = validateDesignIR(ir);
+  if (!validation.ok) {
+    throw new SurfaceBuilderError(
+      'INVALID_DESIGNIR',
+      `[SurfaceBuilder] DesignIR failed canonical validation: ${(validation.errors ?? []).join('; ')}`,
+    );
+  }
+  const compiled = compileDesignIR(ir);
+  const surfaceId = ir.id ?? model.surfaceId;
+  const roleCount = Object.keys(ir.roles ?? {}).length;
+  const surfaceCount = Object.keys(compiled.surfaces).length;
+  return {
+    caption: `Provenance: compiled ${surfaceId} via compileDesignIR (activeSurface=${compiled.activeSurfaceId ?? surfaceId}, surfaces=${surfaceCount}, roles=${roleCount})`,
+    activeSurfaceId: compiled.activeSurfaceId ?? surfaceId,
+    surfaceCount,
+    roleCount,
+  };
 }
 
 /**

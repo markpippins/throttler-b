@@ -1,8 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { widgetAbsorptionService } from '../widgetAbsorption';
 import {
+  applyDesignIREdit,
   buildBuilderPalette,
   builderToDesignIR,
+  compileBuilderDesignIR,
   createFixtureVfs,
   placeRelic,
   seedBuilderSurface,
@@ -10,6 +12,12 @@ import {
   type FixtureVfs,
 } from '../core/surfaceBuilderModel';
 import type { SurfaceLayoutModel } from '../core/surfaceLayoutModel';
+import {
+  createEventWiring,
+  inputPortsForRole,
+  outputPortsForRole,
+  SurfaceEventWiringError,
+} from '../core/surfaceEventWiring';
 
 export interface SurfaceBuilderProps {
   /** Override the fixture VFS (tests). Defaults to a fresh in-memory store. */
@@ -19,7 +27,8 @@ export interface SurfaceBuilderProps {
 }
 
 /**
- * Phase 5 slice P5-B — palette + placement.
+ * Phase 5 slices P5-B + P5-C + P5-D — palette + placement + event wiring +
+ * live AST sync (decision record 56d52847, Q1–Q5 approval).
  *
  * The palette is fed from `widgetAbsorption` and curated to the five ruled
  * read-only relics (D4). Placement has two paths:
@@ -28,9 +37,18 @@ export interface SurfaceBuilderProps {
  *   insert-via-menu path, no drag dependency;
  * - drag: palette entries are draggable, regions are drop targets.
  *
+ * P5-C: connect placed roles with validated output→input edges (ports
+ * declared per capability); a valid edge publishes on the canonical
+ * `SimpleEventBus` and every delivery is attributable.
+ *
+ * P5-D: the emitted DesignIR is editable as JSON; applying a valid edit
+ * re-derives the model (roles → regions, or an edited `layoutTree`), the
+ * preview re-emits, and the model recompiles through `compileDesignIR`
+ * with its provenance caption. Roles removed by an edit prune their edges.
+ *
  * The placed model emits DesignIR nodes via `toDesignIR` and is held in
- * the fixture VFS (D2). No mount, no persistence, no event wiring, no
- * hosts — P5-C/D/E and D3 keep this a plain-relic surface.
+ * the fixture VFS (D2). No mount, no persistence, no hosts — P5-E and D3
+ * keep this a plain-relic surface.
  */
 export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({ vfs, onEmitDesignIR }) => {
   const palette = useMemo(
@@ -47,6 +65,121 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({ vfs, onEmitDesig
   const [error, setError] = useState<string | null>(null);
 
   const designIR = useMemo(() => builderToDesignIR(model), [model]);
+  const canonicalJSON = useMemo(() => JSON.stringify(designIR, null, 2), [designIR]);
+
+  // ── P5-D: live AST sync ──────────────────────────────────────────────────
+  // The textarea holds a draft (edits) over the canonical emitted JSON.
+  // Any model change (placement or applied edit) resets the draft, so the
+  // editor always shows the re-emitted document after a change lands.
+  const [draft, setDraft] = useState<string | null>(null);
+  const [astStatus, setAstStatus] = useState<string | null>(null);
+  useEffect(() => {
+    setDraft(null);
+  }, [model]);
+
+  const provenance = useMemo(() => {
+    try {
+      return compileBuilderDesignIR(model).caption;
+    } catch (caught) {
+      return `Provenance: compile failed — ${String(caught)}`;
+    }
+  }, [model]);
+
+  const applyEdit = () => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(draft ?? canonicalJSON);
+    } catch {
+      setAstStatus('Edit refused: the DesignIR JSON does not parse; the model is unchanged.');
+      return;
+    }
+    try {
+      const next = applyDesignIREdit(parsed, model);
+      setModel(next);
+      store.save(next);
+      const dropped = wiring.prune(next);
+      setAstStatus(
+        dropped.length > 0
+          ? `Applied. ${dropped.length} edge(s) pruned with removed roles: ${dropped.join(', ')}`
+          : 'Applied. The model now matches the edited DesignIR.',
+      );
+      onEmitDesignIR?.(builderToDesignIR(next));
+      setWiringTick((tick) => tick + 1);
+    } catch (caught) {
+      setAstStatus(
+        caught instanceof SurfaceBuilderError
+          ? `Edit refused: ${caught.message}`
+          : `Edit refused: ${String(caught)}`,
+      );
+    }
+  };
+
+  // ── P5-C: event wiring ────────────────────────────────────────────────────
+  const wiring = useMemo(() => createEventWiring(), []);
+  const [wiringTick, setWiringTick] = useState(0);
+  void wiringTick;
+  const [fromRole, setFromRole] = useState('');
+  const [toRole, setToRole] = useState('');
+  const [fromPort, setFromPort] = useState('');
+  const [toPort, setToPort] = useState('');
+  const [wireError, setWireError] = useState<string | null>(null);
+
+  const placedRoles = useMemo(
+    () =>
+      model.regions.flatMap((region) =>
+        region.placements.map((placement) => ({
+          roleId: placement.roleId,
+          capability: placement.capability,
+        })),
+      ),
+    [model],
+  );
+  const fromPorts = fromRole ? outputPortsForRole(model, fromRole) : [];
+  const toPorts = toRole ? inputPortsForRole(model, toRole) : [];
+
+  const pickFromRole = (roleId: string) => {
+    setFromRole(roleId);
+    setFromPort(roleId ? (outputPortsForRole(model, roleId)[0] ?? '') : '');
+  };
+  const pickToRole = (roleId: string) => {
+    setToRole(roleId);
+    setToPort(roleId ? (inputPortsForRole(model, roleId)[0] ?? '') : '');
+  };
+
+  const connect = () => {
+    if (!fromRole || !toRole) {
+      setWireError('Select a source role and a target role to connect.');
+      return;
+    }
+    if (!fromPort || !toPort) {
+      setWireError('Select an output port and an input port to connect.');
+      return;
+    }
+    try {
+      wiring.connect(model, { fromRoleId: fromRole, fromPort, toRoleId: toRole, toPort });
+      setWireError(null);
+      setWiringTick((tick) => tick + 1);
+    } catch (caught) {
+      setWireError(
+        caught instanceof SurfaceEventWiringError
+          ? caught.message
+          : `Connection failed: ${String(caught)}`,
+      );
+    }
+  };
+
+  const publish = () => {
+    if (!fromRole || !fromPort) {
+      setWireError('Select a source role (and its output port) to publish from.');
+      return;
+    }
+    wiring.publish(fromRole, fromPort, { at: fromRole });
+    setWireError(null);
+    setWiringTick((tick) => tick + 1);
+  };
+
+  const edges = wiring.edges();
+  const deliveries = wiring.deliveries();
 
   const place = (relicId: string, regionId: string | null) => {
     if (regionId === null) {
@@ -78,7 +211,8 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({ vfs, onEmitDesig
         <h2 className="text-base font-bold text-foreground">Surface Builder — palette + placement</h2>
         <p className="text-xs text-muted-foreground mt-0.5">
           Five read-only relics (D4). Select a region, then place a relic by clicking it, or
-          drag a palette entry onto a region. Plain relics only — no hosts (D3).
+          drag a palette entry onto a region. Plain relics only — no hosts (D3). Wire placed
+          roles and edit the DesignIR JSON below (P5-C / P5-D).
         </p>
       </header>
 
@@ -142,8 +276,137 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({ vfs, onEmitDesig
         </p>
       )}
 
+      <section data-event-wiring aria-label="Event wiring" className="space-y-2">
+        <h3 className="text-sm font-bold text-foreground">Event wiring — output → input edges (P5-C)</h3>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            Source role
+            <select
+              data-wire-from
+              value={fromRole}
+              onChange={(event) => pickFromRole(event.target.value)}
+              className="px-2 py-1.5 rounded-md border border-border/60 bg-surface text-foreground text-xs"
+            >
+              <option value="">Select…</option>
+              {placedRoles.map((role) => (
+                <option key={role.roleId} value={role.roleId}>{role.roleId}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            Output port
+            <select
+              data-wire-from-port
+              value={fromPort}
+              onChange={(event) => setFromPort(event.target.value)}
+              className="px-2 py-1.5 rounded-md border border-border/60 bg-surface text-foreground text-xs"
+            >
+              <option value="">Select…</option>
+              {fromPorts.map((port) => (
+                <option key={port} value={port}>{port}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            Target role
+            <select
+              data-wire-to
+              value={toRole}
+              onChange={(event) => pickToRole(event.target.value)}
+              className="px-2 py-1.5 rounded-md border border-border/60 bg-surface text-foreground text-xs"
+            >
+              <option value="">Select…</option>
+              {placedRoles.map((role) => (
+                <option key={role.roleId} value={role.roleId}>{role.roleId}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            Input port
+            <select
+              data-wire-to-port
+              value={toPort}
+              onChange={(event) => setToPort(event.target.value)}
+              className="px-2 py-1.5 rounded-md border border-border/60 bg-surface text-foreground text-xs"
+            >
+              <option value="">Select…</option>
+              {toPorts.map((port) => (
+                <option key={port} value={port}>{port}</option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            data-wire-connect
+            onClick={connect}
+            className="px-2.5 py-1.5 rounded-md bg-primary/10 border border-primary/20 text-primary text-xs font-semibold hover:bg-primary/20"
+          >
+            Connect
+          </button>
+          <button
+            type="button"
+            data-wire-publish
+            onClick={publish}
+            className="px-2.5 py-1.5 rounded-md bg-primary/10 border border-primary/20 text-primary text-xs font-semibold hover:bg-primary/20"
+          >
+            Publish from source
+          </button>
+        </div>
+        {wireError !== null && (
+          <p role="alert" data-wire-error className="text-xs font-semibold text-red-600 dark:text-red-400">
+            {wireError}
+          </p>
+        )}
+        <ul className="space-y-1">
+          {edges.map((edge) => {
+            const id = `edge-${edge.fromRoleId}:${edge.fromPort}->${edge.toRoleId}:${edge.toPort}`;
+            return (
+              <li key={id} data-wire-edge={id} className="text-xs font-mono text-foreground">
+                {edge.fromRoleId}:{edge.fromPort} → {edge.toRoleId}:{edge.toPort}
+              </li>
+            );
+          })}
+        </ul>
+        <ul className="space-y-1">
+          {deliveries.map((delivery) => (
+            <li key={delivery.seq} data-wire-delivery={delivery.seq} className="text-xs font-mono text-muted-foreground">
+              #{delivery.seq} {delivery.edgeId} delivered type={delivery.eventType} source={delivery.source}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section data-ast-sync aria-label="DesignIR JSON live sync" className="space-y-2">
+        <h3 className="text-sm font-bold text-foreground">DesignIR JSON — live AST sync (P5-D)</h3>
+        <p data-compile-provenance className="text-[11px] font-mono text-muted-foreground">
+          {provenance}
+        </p>
+        <textarea
+          data-designir-editor
+          aria-label="Edit emitted DesignIR"
+          value={draft ?? canonicalJSON}
+          onChange={(event) => setDraft(event.target.value)}
+          rows={10}
+          spellCheck={false}
+          className="w-full rounded-lg border border-border/60 bg-muted/20 p-3 text-[11px] font-mono text-foreground"
+        />
+        <button
+          type="button"
+          data-designir-apply
+          onClick={applyEdit}
+          className="px-2.5 py-1.5 rounded-md bg-primary/10 border border-primary/20 text-primary text-xs font-semibold hover:bg-primary/20"
+        >
+          Apply JSON edit
+        </button>
+        {astStatus !== null && (
+          <p role="status" data-ast-status className="text-xs font-semibold text-muted-foreground">
+            {astStatus}
+          </p>
+        )}
+      </section>
+
       <pre data-builder-designir aria-label="Emitted DesignIR" className="max-h-64 overflow-auto rounded-lg border border-border/60 bg-muted/20 p-3 text-[11px] font-mono text-foreground">
-        {JSON.stringify(designIR, null, 2)}
+        {canonicalJSON}
       </pre>
     </section>
   );
