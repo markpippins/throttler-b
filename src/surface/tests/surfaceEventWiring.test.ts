@@ -1,0 +1,270 @@
+/**
+ * SurfaceEventWiring P5-C + builder P5-D model checks (Phase 5, Q1–Q5).
+ *
+ * Acceptance gates from discussions post cd15d084:
+ * - P5-C: "Unresolved port is refused; valid edge publishes and is
+ *   attributable." Proven here against `SimpleEventBus`: a connected edge
+ *   delivers on publish, and the delivery record names the edge, source,
+ *   and target. Unknown roles, undeclared ports, self-edges, and
+ *   duplicates all throw typed errors with stable codes.
+ * - P5-D: "Round-trip identity; provenance survives edit; no dependency on
+ *   the deprecated studio." `applyDesignIREdit` reproduces the model from
+ *   the emitted document unchanged; a roles edit applies; a layoutTree
+ *   edit applies; `compileBuilderDesignIR` is deterministic and its
+ *   caption names the surface it compiled.
+ *
+ * No DOM here — that is `surfaceBuilderDom.test.ts`.
+ */
+
+import {
+  createEventWiring,
+  inputPortsForCapability,
+  outputPortsForCapability,
+  outputPortsForRole,
+  SurfaceEventWiringError,
+  validateWireEdge,
+  wireEdgeId,
+  type WireEdge,
+} from '../core/surfaceEventWiring';
+import {
+  applyDesignIREdit,
+  builderToDesignIR,
+  buildBuilderPalette,
+  compileBuilderDesignIR,
+  placeRelic,
+  seedBuilderSurface,
+  SurfaceBuilderError,
+} from '../core/surfaceBuilderModel';
+import {
+  serializeSurfaceLayoutModel,
+  type SurfaceLayoutModel,
+} from '../core/surfaceLayoutModel';
+import { widgetAbsorptionService } from '../widgetAbsorption';
+
+function ok(condition: unknown, message: string): void {
+  if (!condition) throw new Error(message);
+}
+
+function equal(actual: unknown, expected: unknown, message: string): void {
+  if (actual !== expected) {
+    throw new Error(`${message}: expected ${String(expected)}, got ${String(actual)}`);
+  }
+}
+
+function throwsWiringCode(fn: () => unknown, code: string, message: string): void {
+  try {
+    fn();
+  } catch (error) {
+    ok(error instanceof SurfaceEventWiringError, `${message}: expected SurfaceEventWiringError, got ${String(error)}`);
+    equal((error as SurfaceEventWiringError).code, code, `${message}: error code`);
+    return;
+  }
+  throw new Error(`${message}: expected a throw, but nothing was thrown`);
+}
+
+function throwsBuilderCode(fn: () => unknown, code: string, message: string): void {
+  try {
+    fn();
+  } catch (error) {
+    ok(error instanceof SurfaceBuilderError, `${message}: expected SurfaceBuilderError, got ${String(error)}`);
+    equal((error as SurfaceBuilderError).code, code, `${message}: error code`);
+    return;
+  }
+  throw new Error(`${message}: expected a throw, but nothing was thrown`);
+}
+
+function twoRoleModel(): SurfaceLayoutModel {
+  const palette = buildBuilderPalette(widgetAbsorptionService.getHarvestedWidgets());
+  let model = seedBuilderSurface();
+  model = placeRelic(model, 'relic-hierarchy-navigator', 'main', palette);
+  model = placeRelic(model, 'relic-gestalt-pressure-tables', 'sidebar', palette);
+  return model;
+}
+
+export async function runSurfaceEventWiringConformance(): Promise<{
+  allPassed: boolean;
+  logs: string[];
+}> {
+  const logs: string[] = [];
+
+  // ── Port declarations per capability ──
+  {
+    equal(outputPortsForCapability('EntityCollection' as never).join(','), 'selection', 'EntityCollection outputs selection');
+    equal(inputPortsForCapability('EntityCollection' as never).join(','), 'filter', 'EntityCollection inputs filter');
+    equal(outputPortsForCapability('InspectorPanel' as never).join(','), 'navigate', 'InspectorPanel outputs navigate');
+    equal(inputPortsForCapability('InspectorPanel' as never).join(','), 'document', 'InspectorPanel inputs document');
+    equal(outputPortsForCapability('StatusBoard' as never).join(','), 'selection', 'StatusBoard outputs selection');
+    equal(outputPortsForCapability('NoSuchCapability' as never).join(','), '', 'undeclared capability declares no ports (never guessed)');
+    const model = twoRoleModel();
+    equal(
+      outputPortsForRole(model, 'role-relic-hierarchy-navigator').join(','),
+      'selection',
+      'a placed EntityCollection role outputs selection',
+    );
+    equal(outputPortsForRole(model, 'role-absent').join(','), '', 'an unplaced role has no ports');
+    logs.push('ports: capability-declared ports resolve; undeclared capabilities and unplaced roles declare none');
+  }
+
+  // ── Validation: unknown roles, unresolved ports, self-edges, duplicates ──
+  {
+    const model = twoRoleModel();
+    const good: WireEdge = {
+      fromRoleId: 'role-relic-hierarchy-navigator',
+      fromPort: 'selection',
+      toRoleId: 'role-relic-gestalt-pressure-tables',
+      toPort: 'filter',
+    };
+    equal(validateWireEdge(model, [], good), good, 'a declared output→input edge validates');
+    equal(wireEdgeId(good), 'edge-role-relic-hierarchy-navigator:selection->role-relic-gestalt-pressure-tables:filter', 'edge id is deterministic');
+
+    throwsWiringCode(
+      () => validateWireEdge(model, [], { ...good, fromRoleId: 'role-absent' }),
+      'UNKNOWN_ROLE',
+      'an unplaced source role is refused',
+    );
+    throwsWiringCode(
+      () => validateWireEdge(model, [], { ...good, toRoleId: 'role-absent' }),
+      'UNKNOWN_ROLE',
+      'an unplaced target role is refused',
+    );
+    throwsWiringCode(
+      () => validateWireEdge(model, [], { ...good, fromPort: 'filter' }),
+      'UNRESOLVED_PORT',
+      'an input port used as an output is refused',
+    );
+    throwsWiringCode(
+      () => validateWireEdge(model, [], { ...good, toPort: 'selection' }),
+      'UNRESOLVED_PORT',
+      'an undeclared input port is refused',
+    );
+    throwsWiringCode(
+      () => validateWireEdge(model, [], { ...good, toRoleId: good.fromRoleId, toPort: 'filter' }),
+      'SELF_EDGE',
+      'a self-edge is refused',
+    );
+    throwsWiringCode(
+      () => validateWireEdge(model, [good], good),
+      'DUPLICATE_EDGE',
+      'a duplicate edge is refused',
+    );
+    logs.push('validation: unknown roles, unresolved ports, self-edges, and duplicates are all refused');
+  }
+
+  // ── Publish: a valid edge delivers, attributable ──
+  {
+    const model = twoRoleModel();
+    const wiring = createEventWiring();
+    const id = wiring.connect(model, {
+      fromRoleId: 'role-relic-hierarchy-navigator',
+      fromPort: 'selection',
+      toRoleId: 'role-relic-gestalt-pressure-tables',
+      toPort: 'filter',
+    });
+    equal(wiring.edges().length, 1, 'one edge connected');
+    const delivered = wiring.publish('role-relic-hierarchy-navigator', 'selection', { id: 'sys-1' });
+    equal(delivered, 1, 'publish delivers through the connected edge');
+    const [delivery] = wiring.deliveries();
+    equal(delivery.edgeId, id, 'delivery is attributed to its edge');
+    equal(delivery.fromRoleId, 'role-relic-hierarchy-navigator', 'delivery names the source role');
+    equal(delivery.toRoleId, 'role-relic-gestalt-pressure-tables', 'delivery names the target role');
+    equal(delivery.eventType, 'selection', 'delivery carries the event type');
+    equal(delivery.source, 'role-relic-hierarchy-navigator', 'delivery source is the publishing role');
+    equal(wiring.publish('role-relic-gestalt-pressure-tables', 'selection'), 0, 'publishing from an unwired role delivers nothing');
+    equal(wiring.deliveries().length, 1, 'delivery log is append-only and deterministic');
+    logs.push('publish: a valid edge publishes and the delivery is attributable (edge, source, target, type)');
+  }
+
+  // ── Prune: roles removed by a P5-D edit drop their edges ──
+  {
+    const wiring = createEventWiring();
+    const model = twoRoleModel();
+    wiring.connect(model, {
+      fromRoleId: 'role-relic-hierarchy-navigator',
+      fromPort: 'selection',
+      toRoleId: 'role-relic-gestalt-pressure-tables',
+      toPort: 'filter',
+    });
+    const palette = buildBuilderPalette(widgetAbsorptionService.getHarvestedWidgets());
+    const rebuilt = placeRelic(seedBuilderSurface(), 'relic-wr-reducer-board', 'main', palette);
+    const dropped = wiring.prune(rebuilt);
+    equal(dropped.length, 1, 'prune drops the edge whose roles vanished');
+    equal(wiring.edges().length, 0, 'no edges survive their roles');
+    equal(wiring.publish('role-relic-hierarchy-navigator', 'selection'), 0, 'a pruned edge no longer delivers');
+    logs.push('prune: edges for roles removed by an edit are unsubscribed and dropped');
+  }
+
+  // ── P5-D: applyDesignIREdit round-trip + roles/layoutTree edits ──
+  {
+    const model = twoRoleModel();
+    const emitted = builderToDesignIR(model);
+
+    // Round-trip identity: submitting the emitted document changes nothing.
+    const same = applyDesignIREdit(JSON.parse(JSON.stringify(emitted)), model);
+    equal(
+      serializeSurfaceLayoutModel(same),
+      serializeSurfaceLayoutModel(model),
+      'an unchanged DesignIR reproduces the model exactly',
+    );
+
+    // Roles edit: adding a role with a new layoutBias creates its region.
+    const edited = JSON.parse(JSON.stringify(emitted)) as {
+      roles: Record<string, { capability: { id: string }; constraints: { layoutBias: string } }>;
+      layoutTree: unknown;
+    };
+    edited.roles['role-relic-wr-reducer-board'] = {
+      capability: { id: 'StatusBoard' },
+      constraints: { layoutBias: 'footer' },
+    };
+    // Same layoutTree as current (unmodified) → roles drive the rebuild.
+    const applied = applyDesignIREdit(edited, model);
+    const footer = applied.regions.find((region) => region.kind === 'footer');
+    ok(footer !== undefined, 'a new layoutBias creates its region');
+    equal(footer!.id, 'region-footer', 'a new-kind region gets the canonical fallback id');
+    equal(footer!.placements[0]?.roleId, 'role-relic-wr-reducer-board', 'the added role is placed in its region');
+    equal(
+      applied.regions.find((region) => region.id === 'main')!.placements.length,
+      1,
+      'existing regions keep their ids and placements',
+    );
+
+    // layoutTree edit: an edited authoring tree wins over roles.
+    const treeEdited = JSON.parse(JSON.stringify(emitted)) as {
+      layoutTree: { regions: Array<{ id: string; placements: Array<{ roleId: string }> }> };
+    };
+    treeEdited.layoutTree.regions[0]!.placements = [];
+    const treeApplied = applyDesignIREdit(treeEdited, model);
+    equal(
+      treeApplied.regions.find((region) => region.id === 'main')!.placements.length,
+      0,
+      'an edited layoutTree is honoured verbatim',
+    );
+
+    throwsBuilderCode(() => applyDesignIREdit(null, model), 'INVALID_DESIGNIR', 'a null document is refused');
+    throwsBuilderCode(() => applyDesignIREdit({ id: 'x', roles: {} }, model), 'INVALID_DESIGNIR', 'a role-less document is refused');
+    throwsBuilderCode(
+      () => applyDesignIREdit({ id: 'x', roles: { 'role-a': { constraints: { layoutBias: 'main' } } } }, model),
+      'INVALID_DESIGNIR',
+      'a role without a capability is refused',
+    );
+    logs.push('ast sync: round-trip identity holds; roles edits and layoutTree edits apply; invalid documents are refused');
+  }
+
+  // ── P5-D: compile provenance is deterministic ──
+  {
+    const model = twoRoleModel();
+    const first = compileBuilderDesignIR(model);
+    const second = compileBuilderDesignIR(model);
+    equal(first.caption, second.caption, 'compiling the same model twice yields the identical caption');
+    ok(first.caption.includes('compiled authored-surface via compileDesignIR'), 'caption names the compiled surface');
+    equal(first.roleCount, 2, 'provenance counts the placed roles');
+    // Canonical compiler behaviour: single-surface documents compile under the
+    // "main" surface key, so the active surface is "main" (not the IR id).
+    equal(first.activeSurfaceId, 'main', 'compiled active surface follows the compiler main-key default');
+    equal(first.surfaceCount, 1, 'one compiled surface');
+    const rebuilt = applyDesignIREdit(builderToDesignIR(model), model);
+    equal(compileBuilderDesignIR(rebuilt).caption, first.caption, 'provenance survives a round-trip edit unchanged');
+    logs.push('provenance: compile caption is deterministic and survives edits');
+  }
+
+  return { allPassed: true, logs };
+}

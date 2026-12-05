@@ -268,6 +268,87 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
     throwsCode(() => vfs.load('no-such-surface'), 'UNKNOWN_SURFACE', 'unknown surface refused');
     logs.push('d2: fixture VFS persists in memory, deep-copies on save/load, refuses unknown ids');
 
+    // ── P5-C: event wiring in the DOM ──
+    const setSelect = (selector: string, value: string) => {
+      const el = container.querySelector(selector) as HTMLSelectElement;
+      const descriptor = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value');
+      descriptor?.set?.call(el, value);
+      const ChangeEvent = window.Event as unknown as new (type: string, opts?: { bubbles: boolean }) => Event;
+      el.dispatchEvent(new ChangeEvent('change', { bubbles: true }));
+    };
+    const setTextarea = (selector: string, value: string) => {
+      const el = container.querySelector(selector) as HTMLTextAreaElement;
+      const descriptor = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value');
+      descriptor?.set?.call(el, value);
+      const InputEvent = window.Event as unknown as new (type: string, opts?: { bubbles: boolean }) => Event;
+      el.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    };
+    const click = (selector: string) => {
+      (container.querySelector(selector) as HTMLElement).click();
+    };
+
+    ok(container.querySelector('[data-event-wiring]') !== null, 'wiring section renders');
+    ok(container.querySelector('[data-compile-provenance]') !== null, 'provenance caption renders');
+    ok(container.querySelector('[data-designir-editor]') !== null, 'DesignIR editor renders');
+
+    // Connect WR board (StatusBoard → selection) to Gestalt (filter).
+    flushSync(() => setSelect('[data-wire-from]', 'role-relic-wr-reducer-board'));
+    flushSync(() => setSelect('[data-wire-to]', 'role-relic-gestalt-pressure-tables'));
+    flushSync(() => click('[data-wire-connect]'));
+    const edge = container.querySelector('[data-wire-edge]');
+    ok(edge !== null, 'a valid edge renders');
+    equal(
+      edge!.getAttribute('data-wire-edge'),
+      'edge-role-relic-wr-reducer-board:selection->role-relic-gestalt-pressure-tables:filter',
+      'rendered edge id is the deterministic wire id',
+    );
+    equal(container.querySelector('[data-wire-error]'), null, 'no wiring error for a valid edge');
+
+    // A self-edge is refused in-page.
+    flushSync(() => setSelect('[data-wire-to]', 'role-relic-wr-reducer-board'));
+    flushSync(() => click('[data-wire-connect]'));
+    ok(container.querySelector('[data-wire-error]') !== null, 'a self-edge shows a wiring error');
+    equal(container.querySelectorAll('[data-wire-edge]').length, 1, 'the refused self-edge adds nothing');
+
+    // Restore target, then publish: exactly one attributable delivery.
+    flushSync(() => setSelect('[data-wire-to]', 'role-relic-gestalt-pressure-tables'));
+    flushSync(() => click('[data-wire-publish]'));
+    const delivery = container.querySelector('[data-wire-delivery]');
+    ok(delivery !== null, 'publish records a delivery');
+    ok((delivery!.textContent ?? '').includes('type=selection'), 'delivery names the event type');
+    ok((delivery!.textContent ?? '').includes('source=role-relic-wr-reducer-board'), 'delivery names the source role');
+    logs.push('p5-c dom: validated edge renders, self-edge refused, publish delivers attributably');
+
+    // ── P5-D: DesignIR JSON edit applies to the canvas ──
+    const canonical = container.querySelector('[data-builder-designir]')!.textContent ?? '';
+    const edited = JSON.parse(canonical) as {
+      roles: Record<string, { capability: { id: string }; constraints: { layoutBias: string } }>;
+    };
+    edited.roles['role-relic-hierarchy-navigator'] = {
+      capability: { id: 'EntityCollection' },
+      constraints: { layoutBias: 'main' },
+    };
+    flushSync(() => setTextarea('[data-designir-editor]', JSON.stringify(edited, null, 2)));
+    flushSync(() => click('[data-designir-apply]'));
+    ok(
+      container.querySelector('[data-placed-role="role-relic-hierarchy-navigator"]') !== null,
+      'an applied roles edit places the new role on the canvas',
+    );
+    ok((container.querySelector('[data-ast-status]')?.textContent ?? '').includes('Applied'), 'apply reports success');
+    ok(
+      (container.querySelector('[data-compile-provenance]')?.textContent ?? '').includes('compiled authored-surface'),
+      'provenance caption recompiles after the edit',
+    );
+    ok(container.querySelector('[data-wire-edge]') !== null, 'edges survive when their roles survive');
+
+    // Invalid JSON is refused and the model is untouched.
+    const placedBefore = container.querySelectorAll('[data-placed-role]').length;
+    flushSync(() => setTextarea('[data-designir-editor]', '{ not json'));
+    flushSync(() => click('[data-designir-apply]'));
+    ok((container.querySelector('[data-ast-status]')?.textContent ?? '').includes('refused'), 'invalid JSON is refused with a status');
+    equal(container.querySelectorAll('[data-placed-role]').length, placedBefore, 'a refused edit changes nothing');
+    logs.push('p5-d dom: JSON edit applies to canvas + provenance recompiles; invalid JSON refused without mutation');
+
     flushSync(() => {
       root.unmount();
     });
