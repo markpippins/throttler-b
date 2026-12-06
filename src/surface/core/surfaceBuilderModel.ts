@@ -49,6 +49,10 @@ import {
   type LayoutDesignIR,
   type SurfaceLayoutModel,
 } from './surfaceLayoutModel';
+import {
+  hostRegisteredWidgetTypes,
+  isHostRegisteredWidgetType,
+} from './hostWidgetSeam';
 
 /**
  * The five ruled palette entries (D4), in authored order. These are the
@@ -101,6 +105,12 @@ export class SurfaceBuilderError extends Error {
  * and does not follow selector scoring. The pin table is derived from
  * projection-core's public catalog + registry, so the core copies carry
  * only the implementation and its audit.
+ *
+ * P5-H adds the host widget-implementation seam (`hostWidgetSeam.ts`): a
+ * host can register an implementation and have it mount through the same
+ * runtime. Mountability therefore consults the seam, not just the core
+ * defaults; the pin table stays default-only so authored output does not
+ * depend on which host widgets happen to be registered.
  */
 export interface BuilderWidgetPin {
   capability: CapabilityId;
@@ -108,7 +118,7 @@ export interface BuilderWidgetPin {
   variant: string;
 }
 
-const HOST_REGISTERED_WIDGET_TYPES: ReadonlySet<string> = (() => {
+const DEFAULT_REGISTERED_WIDGET_TYPES: ReadonlySet<string> = (() => {
   const registry = new WidgetRegistry();
   registry.registerDefaults();
   return new Set(
@@ -118,12 +128,20 @@ const HOST_REGISTERED_WIDGET_TYPES: ReadonlySet<string> = (() => {
   );
 })();
 
-/** One deterministic pin per capability: the first registered catalog entry. */
+/**
+ * One deterministic pin per capability: the first *default* registered catalog
+ * entry. Host widgets registered through `hostWidgetSeam` are mountable but do
+ * not enter the pin table, so authored output does not depend on host load
+ * order.
+ */
 export const BUILDER_WIDGET_PINS: readonly BuilderWidgetPin[] = (() => {
   const pinnedCapabilities = new Set<CapabilityId>();
   const pins: BuilderWidgetPin[] = [];
   for (const entry of CANONICAL_WIDGET_CATALOG) {
-    if (!HOST_REGISTERED_WIDGET_TYPES.has(entry.id) || pinnedCapabilities.has(entry.capabilityId)) {
+    if (
+      !DEFAULT_REGISTERED_WIDGET_TYPES.has(entry.id) ||
+      pinnedCapabilities.has(entry.capabilityId)
+    ) {
       continue;
     }
     pinnedCapabilities.add(entry.capabilityId);
@@ -133,12 +151,12 @@ export const BUILDER_WIDGET_PINS: readonly BuilderWidgetPin[] = (() => {
 })();
 
 export function isRegisteredWidgetType(widgetType: string): boolean {
-  return HOST_REGISTERED_WIDGET_TYPES.has(widgetType);
+  return isHostRegisteredWidgetType(widgetType);
 }
 
-/** Registered runtime widget types, sorted (host-side completeness vocabulary). */
+/** Runtime widget types (core defaults plus host registrations), sorted. */
 export function registeredWidgetTypes(): string[] {
-  return [...HOST_REGISTERED_WIDGET_TYPES].sort();
+  return hostRegisteredWidgetTypes();
 }
 
 export function pinnedWidgetForCapability(capability: CapabilityId): BuilderWidgetPin | undefined {

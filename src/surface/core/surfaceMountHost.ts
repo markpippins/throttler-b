@@ -8,9 +8,12 @@
  *
  * Under decision 080eb94e option C the runtime renders its registered
  * generic widget implementations (`Data Table: …`, `Kanban Board: …`), not
- * the five relic components. Real relic rendering needs the widget-
- * implementation seam (option A), which would change the canonical core
- * pair and is deliberately not part of this slice.
+ * the five relic components. P5-H adds the host widget-implementation seam
+ * (`hostWidgetSeam.ts`): the mount passes a registry containing the core
+ * defaults plus every host registration through the runtime's additive
+ * `RuntimeOptions.widgetRegistry` option, so a host-contributed widget
+ * resolves and renders exactly like a default one — and a spec naming one
+ * is no longer refused as incomplete.
  *
  * Invariants:
  * - Only a `validateViewSpec`-clean, completeness-verified spec is mounted
@@ -24,6 +27,7 @@
 
 import { ViewSpecRuntime, type RuntimeView, type ViewSpec } from '@nexus/projection-core';
 import { SurfaceBuilderError } from './surfaceBuilderModel';
+import { createHostWidgetRegistry } from './hostWidgetSeam';
 
 export interface MountedBuilderSurface {
   specId: string;
@@ -43,7 +47,7 @@ export function mountBuilderSurfaceView(
   spec: ViewSpec,
   container: HTMLElement,
 ): MountedBuilderSurface {
-  const runtime = new ViewSpecRuntime();
+  const runtime = new ViewSpecRuntime({ widgetRegistry: createHostWidgetRegistry() });
   let view: RuntimeView;
   try {
     view = runtime.mount(spec, container);

@@ -26,7 +26,7 @@ export class ViewSpecRuntime {
   private activeViews: Map<string, RuntimeView> = new Map();
 
   constructor(options: RuntimeOptions = {}) {
-    this.widgetRegistry = new WidgetRegistry();
+    this.widgetRegistry = options.widgetRegistry ?? new WidgetRegistry();
     this.adapterRuntime = new AdapterRuntime();
     this.actionInterpreter = new DefaultActionInterpreter();
     this.options = {
