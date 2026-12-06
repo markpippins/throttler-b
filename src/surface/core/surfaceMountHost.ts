@@ -27,7 +27,7 @@
 
 import { ViewSpecRuntime, type RuntimeView, type ViewSpec } from '@nexus/projection-core';
 import { SurfaceBuilderError } from './surfaceBuilderModel';
-import { createHostWidgetRegistry } from './hostWidgetSeam';
+import { createHostWidgetRegistry, disposeHostWidgets } from './hostWidgetSeam';
 
 export interface MountedBuilderSurface {
   specId: string;
@@ -52,6 +52,7 @@ export function mountBuilderSurfaceView(
   try {
     view = runtime.mount(spec, container);
   } catch (error) {
+    disposeHostWidgets(container);
     container.innerHTML = '';
     throw new SurfaceBuilderError(
       'INCOMPLETE_MOUNT',
@@ -65,6 +66,7 @@ export function mountBuilderSurfaceView(
   const mountedWidgets = [...view.widgets.values()].filter((widget) => widget.mounted);
   const orphanNodes = [...view.layout.nodes.values()].filter((node) => node.element === undefined);
   if (!view.mounted || mountedWidgets.length !== expectedWidgets || orphanNodes.length > 0) {
+    disposeHostWidgets(container);
     runtime.destroy(spec.id);
     container.innerHTML = '';
     throw new SurfaceBuilderError(
@@ -83,6 +85,7 @@ export function mountBuilderSurfaceView(
     destroy(): void {
       if (destroyed) return;
       destroyed = true;
+      disposeHostWidgets(container);
       runtime.destroy(spec.id);
     },
   };
