@@ -6,6 +6,7 @@ import { ContractStateStore } from "./contractState";
 import { InteractionContextStoreAPI } from "./interactionContext";
 import type { ActionHandler } from "./actionInterpreter";
 import type { ViewRuntimeMode } from "./modes";
+import type { WidgetRegistry } from "./widgetRegistry";
 
 export interface RuntimeWidget {
   id: string;
@@ -91,6 +92,13 @@ export interface RuntimeOptions {
   useFixtures?: boolean;
   refreshInterval?: number;
   actionHandlers?: Record<string, ActionHandler>;
+  /**
+   * Host-contributed widget registry. When present, the runtime registers its
+   * defaults onto this registry and mounts from it, so a host can contribute
+   * implementations without changing the core registry. Absent, a fresh
+   * default registry is used exactly as before.
+   */
+  widgetRegistry?: WidgetRegistry;
   navigation?: {
     navigate: (to: string, replace?: boolean) => Promise<void>;
   };
