@@ -26,12 +26,18 @@ import { Window } from 'happy-dom';
 import { SurfaceBuilder } from '../components/SurfaceBuilder';
 import { widgetAbsorptionService } from '../widgetAbsorption';
 import {
+  assertMountableViewSpec,
   BUILDER_PALETTE_RELIC_IDS,
   buildBuilderPalette,
+  builderToDesignIR,
+  compileBuilderSurface,
   createFixtureVfs,
+  isRegisteredWidgetType,
+  pinnedWidgetForCapability,
   placeRelic,
   seedBuilderSurface,
   SurfaceBuilderError,
+  SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY,
 } from '../core/surfaceBuilderModel';
 
 function ok(condition: unknown, message: string): void {
@@ -158,6 +164,60 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
       );
     throwsCode(() => buildBuilderPalette(hostPalette), 'HOST_RELIC_REFUSED', 'a host can never enter the palette');
     logs.push('refusals: non-palette relics, unknown regions, wired and host relics all refused');
+  }
+
+  // ── P5-E: host-side pinning + mount completeness (no DOM) ──
+  {
+    const palette = buildBuilderPalette(widgetAbsorptionService.getHarvestedWidgets());
+    let model = seedBuilderSurface();
+    for (const relicId of BUILDER_PALETTE_RELIC_IDS) {
+      model = placeRelic(model, relicId, 'main', palette);
+    }
+
+    const emitted = builderToDesignIR(model);
+    for (const [roleId, role] of Object.entries(emitted.roles ?? {})) {
+      const pin = pinnedWidgetForCapability(role.capability.id);
+      ok(pin !== undefined, `${roleId}: capability "${role.capability.id}" has a host pin`);
+      equal(role.constraints?.widgetVariant, pin!.variant, `${roleId}: role carries its pinned variant`);
+    }
+    equal(
+      pinnedWidgetForCapability('EntityCollection')?.widgetType,
+      'DataTable',
+      'EntityCollection pins to the registered DataTable, never the unregistered CardGrid',
+    );
+
+    const compiled = compileBuilderSurface(model);
+    equal(compiled.viewSpec.widgets.length, BUILDER_PALETTE_RELIC_IDS.length, 'every placed role compiles to a widget');
+    for (const widget of compiled.viewSpec.widgets) {
+      ok(
+        isRegisteredWidgetType(widget.widget.type),
+        `${widget.id}: compiled type "${widget.widget.type}" is registered`,
+      );
+    }
+    ok(!compiled.provenance.widgetTypes.includes('CardGrid'), 'no compiled widget is the unregistered CardGrid');
+    equal(compiled.provenance.mountable, true, 'the completeness gate reports a mountable surface');
+
+    const unregistered = JSON.parse(JSON.stringify(compiled.viewSpec)) as typeof compiled.viewSpec;
+    unregistered.widgets[0]!.widget.type = 'CardGrid';
+    throwsCode(
+      () => assertMountableViewSpec(unregistered),
+      'INCOMPLETE_MOUNT',
+      'an unregistered compiled widget refuses the mount',
+    );
+    const orphaned = JSON.parse(JSON.stringify(compiled.viewSpec)) as typeof compiled.viewSpec;
+    orphaned.layout.nodes.push({
+      ...orphaned.layout.nodes[0]!,
+      id: 'node-orphan',
+      widgetId: 'missing-widget',
+    });
+    throwsCode(
+      () => assertMountableViewSpec(orphaned),
+      'INCOMPLETE_MOUNT',
+      'a layout node without a compiled widget refuses the mount',
+    );
+    logs.push(
+      'p5-e: authored roles pin to registered widget types; unregistered widgets and orphan layout nodes refuse the mount',
+    );
   }
 
   // ── DOM: keyboard placement emits DesignIR ──
@@ -348,6 +408,72 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
     ok((container.querySelector('[data-ast-status]')?.textContent ?? '').includes('refused'), 'invalid JSON is refused with a status');
     equal(container.querySelectorAll('[data-placed-role]').length, placedBefore, 'a refused edit changes nothing');
     logs.push('p5-d dom: JSON edit applies to canvas + provenance recompiles; invalid JSON refused without mutation');
+
+    // ── P5-E: ViewSpec JSON save/load in browser-local storage ──
+    window.localStorage.clear();
+    ok(container.querySelector('[data-mount-plan]') !== null, 'the compiled mount plan renders');
+    ok(
+      container.querySelector('[data-mount-status="complete"]') !== null,
+      'the mount plan reports completeness',
+    );
+    ok(
+      container.querySelectorAll('[data-widget-pin]').length > 0,
+      'the mount plan lists every authored role pinned to a widget type',
+    );
+    ok(container.querySelector('[data-viewspec-json]') !== null, 'the compiled ViewSpec JSON renders');
+
+    const placedBeforeSave = container.querySelectorAll('[data-placed-role]').length;
+    flushSync(() => click('[data-viewspec-save]'));
+    ok(
+      (container.querySelector('[data-viewspec-status]')?.textContent ?? '').includes('Saved'),
+      'save reports success in-page',
+    );
+    const storedRaw = window.localStorage.getItem(SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY);
+    ok(storedRaw !== null, 'save writes to browser-local storage');
+    const stored = JSON.parse(storedRaw!) as {
+      designIR?: unknown;
+      viewSpec?: { widgets?: unknown[]; layout?: { nodes?: unknown[] } };
+    };
+    ok(Array.isArray(stored.viewSpec?.widgets), 'the saved bundle carries the compiled ViewSpec JSON');
+    ok(stored.designIR !== undefined, 'the saved bundle carries the authored DesignIR');
+
+    // Mutate the canvas after the save; load must restore the saved surface.
+    flushSync(() => click('[data-builder-region="main"]'));
+    flushSync(() => click('[data-palette-entry="relic-scd4-document-inspector"]'));
+    equal(
+      container.querySelectorAll('[data-placed-role]').length,
+      placedBeforeSave + 1,
+      'a placement after the save changes the canvas',
+    );
+    flushSync(() => click('[data-viewspec-load]'));
+    equal(
+      container.querySelectorAll('[data-placed-role]').length,
+      placedBeforeSave,
+      'load restores the saved canvas from the saved DesignIR',
+    );
+    ok(
+      (container.querySelector('[data-viewspec-status]')?.textContent ?? '').includes('Loaded'),
+      'load reports success in-page',
+    );
+
+    // A saved ViewSpec that names an unregistered widget is refused, not mounted.
+    const tampered = JSON.parse(storedRaw!) as { viewSpec: { widgets: Array<{ widget: { type: string } }> } };
+    tampered.viewSpec.widgets[0]!.widget.type = 'CardGrid';
+    window.localStorage.setItem(SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY, JSON.stringify(tampered));
+    const placedBeforeTamperedLoad = container.querySelectorAll('[data-placed-role]').length;
+    flushSync(() => click('[data-viewspec-load]'));
+    ok(
+      (container.querySelector('[data-viewspec-status]')?.textContent ?? '').includes('refused'),
+      'an incomplete saved ViewSpec is refused in-page',
+    );
+    equal(
+      container.querySelectorAll('[data-placed-role]').length,
+      placedBeforeTamperedLoad,
+      'a refused load changes nothing',
+    );
+    logs.push(
+      'p5-e dom: ViewSpec JSON saves and loads from browser-local storage; an incomplete saved mount is refused without mutation',
+    );
 
     flushSync(() => {
       root.unmount();

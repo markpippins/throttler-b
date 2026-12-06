@@ -5,8 +5,13 @@
  * fed from `widgetAbsorption` and curated to the five ruled relics (D4),
  * placement appends a role to a region and emits DesignIR nodes through
  * `toDesignIR`, and the fixture VFS (D2) holds exactly one authored surface
- * in memory. No persistence, no mount, no event wiring — those are
- * P5-C/D/E and out of scope for this slice.
+ * in memory. P5-C/D add event wiring and live AST sync.
+ *
+ * P5-E stays host-side (decision 080eb94e, option C): authored roles are
+ * pinned to widget types the runtime registry can actually instantiate,
+ * every compiled widget is verified before a mount is declared complete,
+ * and the compiled ViewSpec JSON can be saved/loaded in browser-local
+ * storage. None of this changes the byte-identical canonical core pair.
  *
  * Invariants (decision record 56d52847):
  * - Plain relics only (D3): every palette entry must be a leaf — no
@@ -21,13 +26,18 @@
  */
 
 import {
+  CANONICAL_WIDGET_CATALOG,
+  WidgetRegistry,
   compileDesignIR,
   validateDesignIR,
+  validateViewSpec,
   type CapabilityId,
   type DensitySetting,
   type DesignIR,
+  type MultiSurfaceViewSpec,
   type PriorityLevel,
   type Region,
+  type ViewSpec,
 } from '@nexus/projection-core';
 import type { AbsorbedWidget } from '../types';
 import {
@@ -62,7 +72,11 @@ export type SurfaceBuilderErrorCode =
   | 'UNKNOWN_REGION'
   | 'DUPLICATE_ROLE'
   | 'UNKNOWN_SURFACE'
-  | 'INVALID_DESIGNIR';
+  | 'INVALID_DESIGNIR'
+  | 'INCOMPLETE_MOUNT'
+  | 'VIEWSPEC_NOT_FOUND'
+  | 'INVALID_VIEWSPEC'
+  | 'VIEWSPEC_DRIFT';
 
 export class SurfaceBuilderError extends Error {
   readonly code: SurfaceBuilderErrorCode;
@@ -72,6 +86,112 @@ export class SurfaceBuilderError extends Error {
     this.name = 'SurfaceBuilderError';
     this.code = code;
   }
+}
+
+/**
+ * P5-E host-side widget pinning.
+ *
+ * The canonical `compileDesignIR` scores every catalog entry for a
+ * capability, so a main-region `EntityCollection` role can select
+ * `CardGrid` — which `WidgetRegistry.registerDefaults()` does not
+ * implement. The host therefore pins each authored capability to the
+ * first catalog entry the registry can instantiate and carries that pin
+ * on the role as `constraints.widgetVariant`. The pin table is derived
+ * from projection-core's public catalog + registry, so the core copies
+ * stay untouched.
+ */
+export interface BuilderWidgetPin {
+  capability: CapabilityId;
+  widgetType: string;
+  variant: string;
+}
+
+const HOST_REGISTERED_WIDGET_TYPES: ReadonlySet<string> = (() => {
+  const registry = new WidgetRegistry();
+  registry.registerDefaults();
+  return new Set(
+    CANONICAL_WIDGET_CATALOG.filter((entry) => registry.get(entry.id) !== undefined).map(
+      (entry) => entry.id,
+    ),
+  );
+})();
+
+/** One deterministic pin per capability: the first registered catalog entry. */
+export const BUILDER_WIDGET_PINS: readonly BuilderWidgetPin[] = (() => {
+  const pinnedCapabilities = new Set<CapabilityId>();
+  const pins: BuilderWidgetPin[] = [];
+  for (const entry of CANONICAL_WIDGET_CATALOG) {
+    if (!HOST_REGISTERED_WIDGET_TYPES.has(entry.id) || pinnedCapabilities.has(entry.capabilityId)) {
+      continue;
+    }
+    pinnedCapabilities.add(entry.capabilityId);
+    pins.push({ capability: entry.capabilityId, widgetType: entry.id, variant: entry.variant });
+  }
+  return pins;
+})();
+
+export function isRegisteredWidgetType(widgetType: string): boolean {
+  return HOST_REGISTERED_WIDGET_TYPES.has(widgetType);
+}
+
+/** Registered runtime widget types, sorted (host-side completeness vocabulary). */
+export function registeredWidgetTypes(): string[] {
+  return [...HOST_REGISTERED_WIDGET_TYPES].sort();
+}
+
+export function pinnedWidgetForCapability(capability: CapabilityId): BuilderWidgetPin | undefined {
+  return BUILDER_WIDGET_PINS.find((pin) => pin.capability === capability);
+}
+
+/** What a compiled ViewSpec would not be able to instantiate. */
+export interface MountabilityReport {
+  ok: boolean;
+  missingWidgetTypes: string[];
+  orphanLayoutNodes: string[];
+}
+
+/**
+ * Checks every compiled widget against the runtime registry and every
+ * layout node against its compiled widgets. Never throws.
+ */
+export function inspectMountableViewSpec(spec: ViewSpec): MountabilityReport {
+  const missingWidgetTypes: string[] = [];
+  for (const instance of spec.widgets) {
+    const widgetType = instance.widget?.type;
+    if (typeof widgetType !== 'string' || !isRegisteredWidgetType(widgetType)) {
+      missingWidgetTypes.push(`${instance.id}:${String(widgetType)}`);
+    }
+  }
+  const widgetIds = new Set(spec.widgets.map((instance) => instance.id));
+  const orphanLayoutNodes = spec.layout.nodes
+    .filter((node) => !widgetIds.has(node.widgetId))
+    .map((node) => node.id);
+  return {
+    ok: missingWidgetTypes.length === 0 && orphanLayoutNodes.length === 0,
+    missingWidgetTypes,
+    orphanLayoutNodes,
+  };
+}
+
+/** Refuses a compiled spec that would mount with missing widgets or empty nodes. */
+export function assertMountableViewSpec(spec: ViewSpec): void {
+  const report = inspectMountableViewSpec(spec);
+  if (report.ok) return;
+  const problems: string[] = [];
+  if (report.missingWidgetTypes.length > 0) {
+    problems.push(
+      `${report.missingWidgetTypes.length} widget(s) have no registered implementation [${report.missingWidgetTypes.join(', ')}]`,
+    );
+  }
+  if (report.orphanLayoutNodes.length > 0) {
+    problems.push(
+      `${report.orphanLayoutNodes.length} layout node(s) have no compiled widget [${report.orphanLayoutNodes.join(', ')}]`,
+    );
+  }
+  throw new SurfaceBuilderError(
+    'INCOMPLETE_MOUNT',
+    `[SurfaceBuilder] refusing an incomplete mount for "${spec.id}": ${problems.join('; ')}`,
+  );
 }
 
 /** One curated palette entry: the absorbed widget plus its placed-role capability. */
@@ -203,9 +323,19 @@ export function placeRelic(
   return createSurfaceLayoutModel(next);
 }
 
-/** Emits the DesignIR document for a placed model (P5-A serialization). */
+/**
+ * Emits the DesignIR document for a placed model (P5-A serialization),
+ * with every role pinned to a registered widget variant (P5-E). The pin
+ * is additive: `toDesignIR` stays the canonical, pin-free emitter.
+ */
 export function builderToDesignIR(model: SurfaceLayoutModel): LayoutDesignIR {
-  return toDesignIR(model);
+  const ir = toDesignIR(model);
+  for (const role of Object.values(ir.roles ?? {})) {
+    const pin = pinnedWidgetForCapability(role.capability.id);
+    if (!pin) continue;
+    role.constraints = { ...(role.constraints ?? {}), widgetVariant: pin.variant };
+  }
+  return ir;
 }
 
 /**
@@ -295,17 +425,31 @@ export interface CompiledBuilderProvenance {
   activeSurfaceId: string;
   surfaceCount: number;
   roleCount: number;
+  /** Registered widget types in the active compiled surface, sorted. */
+  widgetTypes: string[];
+  /** Present only after the mount-completeness gate passed. */
+  mountable: true;
+}
+
+/** A placed model compiled exactly once, with the artifacts P5-E persists. */
+export interface CompiledBuilderSurface {
+  designIR: LayoutDesignIR;
+  multiSurface: MultiSurfaceViewSpec;
+  /** Active surface (the one the builder shows). */
+  viewSpec: ViewSpec;
+  provenance: CompiledBuilderProvenance;
 }
 
 /**
- * Compiles a placed model through the canonical `compileDesignIR` and
- * returns its provenance. Compilation is deterministic, so the caption is
- * a pure function of the model: identical placements always compile to
- * the identical caption ("provenance survives edit" — remove a placement
- * and the caption changes with it). Throws `SurfaceBuilderError` with
- * `INVALID_DESIGNIR` when the emitted document fails canonical validation.
+ * Compiles a placed model through the canonical `compileDesignIR`, verifies
+ * that every compiled widget resolves to a registered runtime implementation
+ * and that no layout node lost its widget, and returns the compiled
+ * artifacts plus provenance. Compilation is deterministic, so the caption
+ * is a pure function of the model. Throws `SurfaceBuilderError` with
+ * `INVALID_DESIGNIR` when the emitted document fails canonical validation,
+ * or `INCOMPLETE_MOUNT` when the runtime could not instantiate it.
  */
-export function compileBuilderDesignIR(model: SurfaceLayoutModel): CompiledBuilderProvenance {
+export function compileBuilderSurface(model: SurfaceLayoutModel): CompiledBuilderSurface {
   const ir = builderToDesignIR(model);
   const validation = validateDesignIR(ir);
   if (!validation.ok) {
@@ -314,16 +458,65 @@ export function compileBuilderDesignIR(model: SurfaceLayoutModel): CompiledBuild
       `[SurfaceBuilder] DesignIR failed canonical validation: ${(validation.errors ?? []).join('; ')}`,
     );
   }
-  const compiled = compileDesignIR(ir);
+  const multiSurface = compileDesignIR(ir);
   const surfaceId = ir.id ?? model.surfaceId;
+  const activeSurfaceId = multiSurface.activeSurfaceId ?? surfaceId;
+  const viewSpec =
+    multiSurface.surfaces[activeSurfaceId] ?? Object.values(multiSurface.surfaces)[0];
+  if (!viewSpec) {
+    throw new SurfaceBuilderError(
+      'INVALID_DESIGNIR',
+      `[SurfaceBuilder] compileDesignIR produced no surface for "${surfaceId}"`,
+    );
+  }
+  if (!validateViewSpec(viewSpec)) {
+    throw new SurfaceBuilderError(
+      'INVALID_DESIGNIR',
+      `[SurfaceBuilder] compileDesignIR produced an invalid ViewSpec for "${activeSurfaceId}"`,
+    );
+  }
+
+  const problems: string[] = [];
+  for (const [surfaceKey, compiled] of Object.entries(multiSurface.surfaces)) {
+    const report = inspectMountableViewSpec(compiled);
+    if (report.ok) continue;
+    const detail: string[] = [];
+    if (report.missingWidgetTypes.length > 0) {
+      detail.push(`no implementation for [${report.missingWidgetTypes.join(', ')}]`);
+    }
+    if (report.orphanLayoutNodes.length > 0) {
+      detail.push(`layout nodes without a widget [${report.orphanLayoutNodes.join(', ')}]`);
+    }
+    problems.push(`surface "${surfaceKey}" (${compiled.id}): ${detail.join('; ')}`);
+  }
+  if (problems.length > 0) {
+    throw new SurfaceBuilderError(
+      'INCOMPLETE_MOUNT',
+      `[SurfaceBuilder] refusing an incomplete mount: ${problems.join(' | ')}`,
+    );
+  }
+
   const roleCount = Object.keys(ir.roles ?? {}).length;
-  const surfaceCount = Object.keys(compiled.surfaces).length;
+  const surfaceCount = Object.keys(multiSurface.surfaces).length;
+  const widgetTypes = [...new Set(viewSpec.widgets.map((instance) => instance.widget.type))].sort();
   return {
-    caption: `Provenance: compiled ${surfaceId} via compileDesignIR (activeSurface=${compiled.activeSurfaceId ?? surfaceId}, surfaces=${surfaceCount}, roles=${roleCount})`,
-    activeSurfaceId: compiled.activeSurfaceId ?? surfaceId,
-    surfaceCount,
-    roleCount,
+    designIR: ir,
+    multiSurface,
+    viewSpec,
+    provenance: {
+      caption: `Provenance: compiled ${surfaceId} via compileDesignIR (activeSurface=${activeSurfaceId}, surfaces=${surfaceCount}, roles=${roleCount})`,
+      activeSurfaceId,
+      surfaceCount,
+      roleCount,
+      widgetTypes,
+      mountable: true,
+    },
   };
+}
+
+/** Provenance-only view of `compileBuilderSurface` (P5-D callers). */
+export function compileBuilderDesignIR(model: SurfaceLayoutModel): CompiledBuilderProvenance {
+  return compileBuilderSurface(model).provenance;
 }
 
 /**
@@ -336,6 +529,144 @@ export interface FixtureVfs {
   load(surfaceId: string): SurfaceLayoutModel;
   list(): string[];
   clear(): void;
+}
+
+/**
+ * P5-E browser-local ViewSpec persistence.
+ *
+ * A saved bundle carries the compiled `viewSpec` (the artifact the request
+ * names) plus the authored `designIR` it was compiled from, because a
+ * ViewSpec alone cannot reconstruct the authoring model. Loading verifies
+ * the saved ViewSpec is complete, restores the model from the saved
+ * DesignIR, recompiles it with the host pin, and refuses if the result has
+ * drifted from the saved artifact. The storage is injected so the model
+ * stays DOM-free and testable; the component passes `window.localStorage`.
+ */
+export const SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY = 'nexus.surface-builder.viewspec.v1';
+
+export interface BuilderViewSpecStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+export interface SavedBuilderViewSpec {
+  kind: 'nexus.surface-builder/viewspec';
+  version: 1;
+  savedAt: string;
+  designIR: LayoutDesignIR;
+  viewSpec: ViewSpec;
+  widgetTypes: string[];
+}
+
+export interface LoadedBuilderViewSpec {
+  model: SurfaceLayoutModel;
+  bundle: SavedBuilderViewSpec;
+  provenance: CompiledBuilderProvenance;
+}
+
+function parseSavedBuilderViewSpec(raw: string): SavedBuilderViewSpec {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new SurfaceBuilderError(
+      'INVALID_VIEWSPEC',
+      `[SurfaceBuilder] saved ViewSpec at "${SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY}" is not JSON`,
+    );
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new SurfaceBuilderError(
+      'INVALID_VIEWSPEC',
+      '[SurfaceBuilder] saved ViewSpec bundle must be an object',
+    );
+  }
+  const bundle = parsed as Partial<SavedBuilderViewSpec>;
+  if (bundle.kind !== 'nexus.surface-builder/viewspec' || bundle.version !== 1) {
+    throw new SurfaceBuilderError(
+      'INVALID_VIEWSPEC',
+      '[SurfaceBuilder] saved ViewSpec bundle has an unknown kind or version',
+    );
+  }
+  if (typeof bundle.designIR !== 'object' || bundle.designIR === null) {
+    throw new SurfaceBuilderError(
+      'INVALID_VIEWSPEC',
+      '[SurfaceBuilder] saved ViewSpec bundle carries no DesignIR',
+    );
+  }
+  if (bundle.viewSpec === undefined || !validateViewSpec(bundle.viewSpec)) {
+    throw new SurfaceBuilderError(
+      'INVALID_VIEWSPEC',
+      '[SurfaceBuilder] saved ViewSpec bundle carries an invalid ViewSpec',
+    );
+  }
+  if (typeof bundle.savedAt !== 'string') {
+    throw new SurfaceBuilderError(
+      'INVALID_VIEWSPEC',
+      '[SurfaceBuilder] saved ViewSpec bundle has no savedAt timestamp',
+    );
+  }
+  return bundle as SavedBuilderViewSpec;
+}
+
+/**
+ * Saves the compiled ViewSpec (and its authored DesignIR) to browser-local
+ * storage. Refuses to save an incomplete mount.
+ */
+export function saveBuilderViewSpec(
+  model: SurfaceLayoutModel,
+  storage: BuilderViewSpecStorage,
+  savedAt: string = new Date().toISOString(),
+): SavedBuilderViewSpec {
+  const compiled = compileBuilderSurface(model);
+  const bundle: SavedBuilderViewSpec = {
+    kind: 'nexus.surface-builder/viewspec',
+    version: 1,
+    savedAt,
+    designIR: compiled.designIR,
+    viewSpec: compiled.viewSpec,
+    widgetTypes: compiled.provenance.widgetTypes,
+  };
+  storage.setItem(SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY, JSON.stringify(bundle));
+  return bundle;
+}
+
+/**
+ * Loads a saved ViewSpec, verifies it is complete and still matches its
+ * saved DesignIR, and restores the authoring model. Throws
+ * `VIEWSPEC_NOT_FOUND` when nothing is saved, `INVALID_VIEWSPEC` for a
+ * malformed bundle, `INCOMPLETE_MOUNT` when the saved artifact could not
+ * mount, and `VIEWSPEC_DRIFT` when recompiling its DesignIR no longer
+ * reproduces it.
+ */
+export function loadBuilderViewSpec(
+  storage: BuilderViewSpecStorage,
+  currentModel: SurfaceLayoutModel,
+): LoadedBuilderViewSpec {
+  const raw = storage.getItem(SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY);
+  if (raw === null) {
+    throw new SurfaceBuilderError(
+      'VIEWSPEC_NOT_FOUND',
+      `[SurfaceBuilder] no saved ViewSpec at "${SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY}"`,
+    );
+  }
+  const bundle = parseSavedBuilderViewSpec(raw);
+  assertMountableViewSpec(bundle.viewSpec);
+  const validation = validateDesignIR(bundle.designIR);
+  if (!validation.ok) {
+    throw new SurfaceBuilderError(
+      'INVALID_VIEWSPEC',
+      `[SurfaceBuilder] saved DesignIR failed canonical validation: ${(validation.errors ?? []).join('; ')}`,
+    );
+  }
+  const model = applyDesignIREdit(bundle.designIR, currentModel);
+  const recompiled = compileBuilderSurface(model);
+  if (JSON.stringify(recompiled.viewSpec) !== JSON.stringify(bundle.viewSpec)) {
+    throw new SurfaceBuilderError(
+      'VIEWSPEC_DRIFT',
+      '[SurfaceBuilder] saved ViewSpec no longer matches its saved DesignIR; refusing to load',
+    );
+  }
+  return { model, bundle, provenance: recompiled.provenance };
 }
 
 export function createFixtureVfs(): FixtureVfs {
