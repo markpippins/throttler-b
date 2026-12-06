@@ -74,6 +74,24 @@ export function isDefaultWidgetType(widgetType: string): boolean {
 }
 
 /**
+ * Teardown hooks for host widget implementations that own external resources
+ * (e.g. a React root). Registered by host code, invoked by the mount path.
+ * The mount path stays free of any renderer dependency this way.
+ */
+type HostWidgetTeardown = (container?: HTMLElement) => void;
+
+const teardownHooks = new Set<HostWidgetTeardown>();
+
+export function registerHostWidgetTeardown(hook: HostWidgetTeardown): void {
+  teardownHooks.add(hook);
+}
+
+/** Runs every registered teardown hook; scoped to `container` when supplied. */
+export function disposeHostWidgets(container?: HTMLElement): void {
+  for (const hook of teardownHooks) hook(container);
+}
+
+/**
  * Registers a host widget implementation. Throws `HostWidgetSeamError` for an
  * empty id, a missing render function, a default type, or a duplicate host
  * registration — the seam fails loudly instead of silently no-oping.
