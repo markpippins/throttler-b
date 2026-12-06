@@ -9,10 +9,15 @@ import type { HealthStatus } from './data-views/types';
  * Ported from the Angular `hierarchy-nav.component` (System → Subsystem →
  * Feature). The port is deliberately read-only: expansion, selection, status
  * badges and counts survive; inline rename, add/delete, colour editing, the
- * move/reparent modal, import/export and the spawn-plan modal do not. The
- * Requirement `parentId` model (`requirement-hierarchy.state.ts`) is deferred
- * to its own slice — this relic never fetches children and never counts
- * dependencies.
+ * move/reparent modal, import/export and the spawn-plan modal do not.
+ *
+ * Parentage comes from the design's own parent references: a subsystem's
+ * `systemId` and a feature's `subsystemId` decide which node they hang under,
+ * even when they are declared inside a different container. Nodes that declare
+ * no parent (or whose declared parent is their container) keep the historical
+ * positional/array placement, so existing designs render exactly as before. A
+ * reference to an id that does not exist stays a surfaced `orphan-parent`
+ * warning and falls back to the declaration container.
  *
  * Data is props-only: no Angular `DataService`, no network I/O, no mount-time
  * effects. Selection and expansion are controlled, so SSR output is a pure
@@ -77,6 +82,7 @@ export interface HierarchyVisibleNode {
 export interface NormalisedHierarchy {
   systems: HierarchySystem[];
   duplicateIds: string[];
+  /** Parent references that point at an id that does not exist. */
   orphanIds: string[];
 }
 
@@ -88,9 +94,18 @@ const STATUS_TOKEN: Record<HealthStatus, 'live' | 'degraded' | 'refusal' | 'unkn
 };
 
 /**
- * Dedupes ids across all three levels (first occurrence wins) and records
- * parent-reference mismatches. A nested array cannot contain a true cycle;
- * duplicate ids are the observable form of that corruption.
+ * Dedupes ids across all three levels (first occurrence wins) and rebuilds the
+ * tree from declared parent references. A nested array cannot contain a true
+ * cycle; duplicate ids are the observable form of that corruption.
+ *
+ * Resolution rules, applied to every subsystem/feature in declaration order:
+ * - declared parent exists and differs from the declaration container → hang
+ *   the node under the declared parent (the parent-child structure the design
+ *   states, not where the array happened to put it);
+ * - no declared parent, or it equals the declaration container → historical
+ *   positional placement, byte-identical to the pre-parentId behaviour;
+ * - declared parent is unknown → `orphan-parent` warning, positional fallback.
+ * Sibling order within a parent follows declaration order.
  */
 export function normaliseHierarchy(
   systems: readonly HierarchySystem[] = [],
@@ -98,7 +113,11 @@ export function normaliseHierarchy(
   const seen = new Set<string>();
   const duplicateIds: string[] = [];
   const orphanIds: string[] = [];
-  const out: HierarchySystem[] = [];
+
+  // Pass 1 — dedupe and index, remembering each node's declaration container.
+  const systemRecords: HierarchySystem[] = [];
+  const subsystemRecords: Array<{ subsystem: HierarchySubsystem; containerId: string }> = [];
+  const featureRecords: Array<{ feature: HierarchyFeature; containerId: string }> = [];
 
   for (const system of systems) {
     if (!system || typeof system.id !== 'string' || system.id.length === 0) continue;
@@ -107,8 +126,8 @@ export function normaliseHierarchy(
       continue;
     }
     seen.add(system.id);
+    systemRecords.push(system);
 
-    const subsystems: HierarchySubsystem[] = [];
     for (const subsystem of system.subsystems ?? []) {
       if (!subsystem || typeof subsystem.id !== 'string' || subsystem.id.length === 0) continue;
       if (seen.has(subsystem.id)) {
@@ -116,9 +135,8 @@ export function normaliseHierarchy(
         continue;
       }
       seen.add(subsystem.id);
-      if (subsystem.systemId && subsystem.systemId !== system.id) orphanIds.push(subsystem.id);
+      subsystemRecords.push({ subsystem, containerId: system.id });
 
-      const features: HierarchyFeature[] = [];
       for (const feature of subsystem.features ?? []) {
         if (!feature || typeof feature.id !== 'string' || feature.id.length === 0) continue;
         if (seen.has(feature.id)) {
@@ -126,15 +144,48 @@ export function normaliseHierarchy(
           continue;
         }
         seen.add(feature.id);
-        if (feature.subsystemId && feature.subsystemId !== subsystem.id) orphanIds.push(feature.id);
-        features.push(feature);
+        featureRecords.push({ feature, containerId: subsystem.id });
       }
-
-      subsystems.push({ ...subsystem, features });
     }
-
-    out.push({ ...system, subsystems });
   }
+
+  const systemIds = new Set(systemRecords.map((system) => system.id));
+  const subsystemIds = new Set(subsystemRecords.map((record) => record.subsystem.id));
+
+  // Pass 2 — resolve each declared parent, warning only on unknown ids.
+  const subsystemsBySystem = new Map<string, HierarchySubsystem[]>();
+  for (const record of subsystemRecords) {
+    const declared = record.subsystem.systemId;
+    let parentId = record.containerId;
+    if (declared && declared !== record.containerId) {
+      if (systemIds.has(declared)) parentId = declared;
+      else orphanIds.push(record.subsystem.id);
+    }
+    const siblings = subsystemsBySystem.get(parentId) ?? [];
+    siblings.push(record.subsystem);
+    subsystemsBySystem.set(parentId, siblings);
+  }
+
+  const featuresBySubsystem = new Map<string, HierarchyFeature[]>();
+  for (const record of featureRecords) {
+    const declared = record.feature.subsystemId;
+    let parentId = record.containerId;
+    if (declared && declared !== record.containerId) {
+      if (subsystemIds.has(declared)) parentId = declared;
+      else orphanIds.push(record.feature.id);
+    }
+    const siblings = featuresBySubsystem.get(parentId) ?? [];
+    siblings.push(record.feature);
+    featuresBySubsystem.set(parentId, siblings);
+  }
+
+  const out: HierarchySystem[] = systemRecords.map((system) => ({
+    ...system,
+    subsystems: (subsystemsBySystem.get(system.id) ?? []).map((subsystem) => ({
+      ...subsystem,
+      features: featuresBySubsystem.get(subsystem.id) ?? [],
+    })),
+  }));
 
   return { systems: out, duplicateIds, orphanIds };
 }

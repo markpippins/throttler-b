@@ -288,6 +288,113 @@ export function runHierarchyNavigatorConformance(): { allPassed: boolean; logs: 
     logs.push('determinism: repeat SSR identical, theme and read-only are explicit props');
   }
 
+  // ── Group J: parentId-driven structure ──
+  //
+  // The design states parentage through `systemId` / `subsystemId`. Before this
+  // slice the navigator only looked at array containment and reported any
+  // mismatch as an orphan, so a node declared under one container but parented
+  // to another rendered under the wrong parent.
+  {
+    const reparented: readonly HierarchySystem[] = [
+      {
+        id: 'plat',
+        name: 'Platform',
+        subsystems: [
+          {
+            id: 'svc-a',
+            name: 'Service A',
+            systemId: 'edge',
+            features: [{ id: 'feat-a1', name: 'A1', subsystemId: 'svc-b' }],
+          },
+          { id: 'svc-b', name: 'Service B', systemId: 'edge', features: [] },
+        ],
+      },
+      { id: 'edge', name: 'Edge', subsystems: [] },
+    ];
+
+    const normalised = normaliseHierarchy(reparented);
+    const plat = normalised.systems.find((system) => system.id === 'plat')!;
+    const edge = normalised.systems.find((system) => system.id === 'edge')!;
+    equal(plat.subsystems.length, 0, 'a subsystem declared under plat but parented to edge leaves plat');
+    equal(
+      edge.subsystems.map((subsystem) => subsystem.id).join(','),
+      'svc-a,svc-b',
+      'subsystems hang under their declared parent in declaration order',
+    );
+    equal(
+      edge.subsystems.map((subsystem) => subsystem.features.map((f) => f.id).join('|')).join(','),
+      ',feat-a1',
+      'a feature follows its declared subsystem, not its container',
+    );
+    equal(normalised.orphanIds.join(','), '', 'a resolvable parent reference is not an orphan');
+
+    const expandedAllParents = new Set(['plat', 'edge', 'svc-a', 'svc-b']);
+    const markup = render({ systems: reparented, expandedIds: expandedAllParents });
+    equal(
+      nodeIds(markup).join(','),
+      'plat,edge,svc-a,svc-b,feat-a1',
+      'rendered order follows the resolved parent tree',
+    );
+    ok(nodeMarkup(markup, 'plat').includes('data-child-count="0"'), 'plat now has no children');
+    ok(nodeMarkup(markup, 'edge').includes('data-child-count="2"'), 'edge now has two children');
+    ok(
+      nodeMarkup(markup, 'svc-a').includes('data-depth="2"') &&
+        nodeMarkup(markup, 'svc-a').includes('data-child-count="0"'),
+      'a reparented subsystem renders at depth 2 under its new parent with its reparented feature gone',
+    );
+    ok(
+      nodeMarkup(markup, 'svc-b').includes('data-expanded="true"') &&
+        nodeMarkup(markup, 'svc-b').includes('data-child-count="1"'),
+      'the feature\'s declared subsystem is the one that expands and counts it',
+    );
+    ok(!nodeMarkup(markup, 'svc-a').includes('orphan-parent'), 'a resolvable reference is not flagged');
+    ok(
+      nodeMarkup(markup, 'feat-a1').includes('data-depth="3"') &&
+        markup.indexOf('data-node-id="svc-b"') < markup.indexOf('data-node-id="feat-a1"'),
+      'the feature renders beneath its resolved subsystem',
+    );
+
+    const visible = flattenHierarchy(normalised.systems, expandedAllParents);
+    equal(
+      visible.map((node) => `${node.id}:${node.parentId ?? '-'}`).join(','),
+      'plat:-,edge:-,svc-a:edge,svc-b:edge,feat-a1:svc-b',
+      'visible nodes carry the resolved parentId chain',
+    );
+    logs.push(
+      'parentId: declared systemId/subsystemId decide the tree; plat loses its children, edge gains them, features follow their subsystem',
+    );
+
+    // ── Control: the pre-parentId (positional) projection is measurably different. ──
+    // Strip every declared parent; the navigator must fall back to the old
+    // array-containment tree — and that tree must differ from the resolved one,
+    // so this group fails loudly if the parentId wiring ever stops being used.
+    const positionalSystems: readonly HierarchySystem[] = reparented.map((system) => ({
+      ...system,
+      subsystems: system.subsystems.map((subsystem) => ({
+        ...subsystem,
+        systemId: undefined,
+        features: subsystem.features.map((feature) => ({ ...feature, subsystemId: undefined })),
+      })),
+    }));
+    const positionalMarkup = render({ systems: positionalSystems, expandedIds: expandedAllParents });
+    equal(
+      nodeIds(positionalMarkup).join(','),
+      'plat,svc-a,feat-a1,svc-b,edge',
+      'control: with no parent references the historical positional tree returns',
+    );
+    ok(
+      nodeIds(positionalMarkup).join(',') !== nodeIds(markup).join(','),
+      'control: honouring parentId produces a different tree than the positional assumption',
+    );
+    ok(
+      nodeMarkup(positionalMarkup, 'plat').includes('data-child-count="2"'),
+      'control: positional placement would still claim both subsystems under plat',
+    );
+    logs.push(
+      'parentId control: stripping the references restores the positional tree, which differs from the resolved tree',
+    );
+  }
+
   // ── Group I: theme token consistency ──
   {
     for (const status of ['healthy', 'degraded', 'critical', 'unknown'] as const) {
