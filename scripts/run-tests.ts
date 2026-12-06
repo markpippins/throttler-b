@@ -44,6 +44,7 @@ import { runContractCatalogConformance as pcContractCatalog } from '../typescrip
 import { runCompositionConformance as pcComposition } from '../typescript/projection-core/src/types/composition.test.js';
 import { runCompositionEmissionConformance as pcCompositionEmission } from '../typescript/projection-core/src/compiler/synthesizeComposition.test.js';
 import { runRendererHostConformance as pcRendererHost } from '../typescript/projection-core/src/runtime/rendererHost.test.js';
+import { runWidgetRegistryConformance as pcWidgetRegistry } from '../typescript/projection-core/src/runtime/widgetRegistry.test.js';
 import { runRegistryConformance as uiRegistryConformance } from '../widgets/surface-ui/src/core/runtime/doctrineLookup.registry.test.js';
 import { runDoctrineLookupConformance as uiDoctrineLookup } from '../widgets/surface-ui/src/core/runtime/doctrineLookup.test.js';
 import { runLifecycleConformance as uiLifecycle } from '../widgets/surface-ui/src/core/runtime/lifecycle.test.js';
@@ -53,6 +54,7 @@ import { runContractCatalogConformance as uiContractCatalog } from '../widgets/s
 import { runCompositionConformance as uiComposition } from '../widgets/surface-ui/src/core/types/composition.test.js';
 import { runCompositionEmissionConformance as uiCompositionEmission } from '../widgets/surface-ui/src/core/compiler/synthesizeComposition.test.js';
 import { runRendererHostConformance as uiRendererHost } from '../widgets/surface-ui/src/core/runtime/rendererHost.test.js';
+import { runWidgetRegistryConformance as uiWidgetRegistry } from '../widgets/surface-ui/src/core/runtime/widgetRegistry.test.js';
 import { runSlotCompositionConformance as uiSlotComposition } from '../src/surface/tests/slotComposition.test.js';
 import { runCanvas2dAdapterConformance } from '../src/surface/tests/canvas2dAdapter.test.js';
 import { runAggregatePlatformVisualizerConformance } from '../src/surface/tests/aggregatePlatformVisualizer.test.js';
@@ -109,6 +111,7 @@ const SUITES: ReadonlyArray<{ name: string; run: Runnable }> = [
   { name: 'projection-core/composition', run: pcComposition },
   { name: 'projection-core/composition-emission', run: pcCompositionEmission },
   { name: 'projection-core/renderer-host', run: pcRendererHost },
+  { name: 'projection-core/widget-registry', run: pcWidgetRegistry },
   { name: 'surface/slot-composition', run: uiSlotComposition },
   { name: 'surface/canvas2d-adapter', run: runCanvas2dAdapterConformance },
   { name: 'surface/aggregate-platform-visualizer', run: runAggregatePlatformVisualizerConformance },
@@ -133,6 +136,7 @@ const SUITES: ReadonlyArray<{ name: string; run: Runnable }> = [
   { name: 'surface-ui/composition', run: uiComposition },
   { name: 'surface-ui/composition-emission', run: uiCompositionEmission },
   { name: 'surface-ui/renderer-host', run: uiRendererHost },
+  { name: 'surface-ui/widget-registry', run: uiWidgetRegistry },
 ];
 
 const REPLAY_SUITES: ReadonlyArray<{ name: string; run: Runnable }> = replayCorpusAvailable

@@ -92,13 +92,15 @@ export class SurfaceBuilderError extends Error {
  * P5-E host-side widget pinning.
  *
  * The canonical `compileDesignIR` scores every catalog entry for a
- * capability, so a main-region `EntityCollection` role can select
- * `CardGrid` — which `WidgetRegistry.registerDefaults()` does not
- * implement. The host therefore pins each authored capability to the
- * first catalog entry the registry can instantiate and carries that pin
- * on the role as `constraints.widgetVariant`. The pin table is derived
- * from projection-core's public catalog + registry, so the core copies
- * stay untouched.
+ * capability, so a main-region `EntityCollection` role can score
+ * `CardGrid` above `DataTable`. `WidgetRegistry.registerDefaults()` now
+ * implements every catalog entry (audited by `widgetRegistry.test.ts`),
+ * but the host still pins each authored capability to the first catalog
+ * entry the registry can instantiate and carries that pin on the role as
+ * `constraints.widgetVariant`: the authored surface stays deterministic
+ * and does not follow selector scoring. The pin table is derived from
+ * projection-core's public catalog + registry, so the core copies carry
+ * only the implementation and its audit.
  */
 export interface BuilderWidgetPin {
   capability: CapabilityId;
