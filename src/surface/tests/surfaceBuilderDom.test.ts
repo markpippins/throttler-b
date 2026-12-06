@@ -13,7 +13,10 @@
  *  - the emitted DesignIR contains no `CompositionSchema`, no `SlotHost`
  *    and no `compositionHost` (D3 — plain relics only);
  *  - the fixture VFS holds the placed model and reloads it identically (D2);
- *    caller mutations of a loaded copy do not alias into the store.
+ *    caller mutations of a loaded copy do not alias into the store;
+ *  - P5-F mounts the completeness-verified ViewSpec full-view through the
+ *    public `ViewSpecRuntime`, reports every compiled widget mounted, tears
+ *    down on exit, and remounts without duplicating widgets.
  *
  * Drag events are not simulated here (happy-dom has no DataTransfer);
  * the drag and keyboard paths share the same `place` handler, and the
@@ -24,6 +27,7 @@ import { createElement } from 'react';
 import { Window } from 'happy-dom';
 
 import { SurfaceBuilder } from '../components/SurfaceBuilder';
+import { mountBuilderSurfaceView } from '../core/surfaceMountHost';
 import { widgetAbsorptionService } from '../widgetAbsorption';
 import {
   assertMountableViewSpec,
@@ -473,6 +477,60 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
     );
     logs.push(
       'p5-e dom: ViewSpec JSON saves and loads from browser-local storage; an incomplete saved mount is refused without mutation',
+    );
+
+    // ── P5-F: Mount as Full View through the public ViewSpecRuntime ──
+    const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 60));
+    const expectedMountedWidgets = container.querySelectorAll('[data-placed-role]').length;
+    ok(expectedMountedWidgets > 0, 'there is a compiled surface to mount');
+    flushSync(() => click('[data-mount-view-open]'));
+    await settle();
+    const fullView = container.querySelector('[data-mount-view]');
+    ok(fullView !== null, 'mount as full view opens a full-view surface');
+    equal(fullView!.getAttribute('role'), 'dialog', 'the full view is a dialog');
+    equal(
+      fullView!.querySelectorAll('.runtime-widget-container').length,
+      expectedMountedWidgets,
+      'the full view mounts one container per compiled widget',
+    );
+    ok(
+      (fullView!.querySelector('[data-mount-view-status]')?.textContent ?? '').includes(
+        `Mounted ${expectedMountedWidgets}/${expectedMountedWidgets}`,
+      ),
+      'the mount status reports every compiled widget mounted',
+    );
+    const mountedText = fullView!.textContent ?? '';
+    ok(mountedText.includes('Data Table'), 'the mounted generic DataTable renders');
+    ok(mountedText.includes('Kanban Board'), 'the mounted generic KanbanBoard renders');
+    ok(mountedText.includes('generic runtime widgets'), 'the full view labels generic rendering (option C)');
+
+    flushSync(() => click('[data-mount-view-exit]'));
+    equal(container.querySelector('[data-mount-view]'), null, 'exit closes the full view');
+
+    flushSync(() => click('[data-mount-view-open]'));
+    await settle();
+    equal(container.querySelectorAll('[data-mount-view]').length, 1, 'remount opens exactly one full view');
+    equal(
+      container.querySelectorAll('[data-mount-view] .runtime-widget-container').length,
+      expectedMountedWidgets,
+      'remount does not duplicate widgets (destroy ran on exit)',
+    );
+    flushSync(() => click('[data-mount-view-exit]'));
+    equal(container.querySelector('[data-mount-view]'), null, 'the second exit closes cleanly');
+
+    const detached = document.createElement('div');
+    throwsCode(
+      () =>
+        mountBuilderSurfaceView(
+          tampered.viewSpec as unknown as Parameters<typeof mountBuilderSurfaceView>[0],
+          detached,
+        ),
+      'INCOMPLETE_MOUNT',
+      'runtime mount refuses a spec with an unregistered widget type',
+    );
+    equal(detached.childElementCount, 0, 'a refused mount leaves the host container empty');
+    logs.push(
+      'p5-f dom: Mount as Full View mounts the verified ViewSpec, reports complete instantiation, tears down on exit, and remounts without duplication',
     );
 
     flushSync(() => {
