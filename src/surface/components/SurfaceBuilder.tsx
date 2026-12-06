@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { widgetAbsorptionService } from '../widgetAbsorption';
 import {
   applyDesignIREdit,
@@ -15,6 +15,10 @@ import {
   type BuilderViewSpecStorage,
   type FixtureVfs,
 } from '../core/surfaceBuilderModel';
+import {
+  mountBuilderSurfaceView,
+  type MountedBuilderSurface,
+} from '../core/surfaceMountHost';
 import type { SurfaceLayoutModel } from '../core/surfaceLayoutModel';
 import {
   createEventWiring,
@@ -50,9 +54,12 @@ export interface SurfaceBuilderProps {
  * preview re-emits, and the model recompiles through `compileDesignIR`
  * with its provenance caption. Roles removed by an edit prune their edges.
  *
- * The placed model emits DesignIR nodes via `toDesignIR` and is held in
- * the fixture VFS (D2). No mount, no persistence, no hosts — P5-E and D3
- * keep this a plain-relic surface.
+ * P5-E pins every authored role to a registered widget type, verifies the
+ * compiled mount for completeness, and persists the compiled ViewSpec JSON
+ * in browser-local storage. P5-F mounts that verified spec full-view via
+ * the public `ViewSpecRuntime` (generic runtime widgets under option C).
+ * No hosts are introduced (D3); real relic rendering is a separate core
+ * seam decision (option A).
  */
 export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({ vfs, onEmitDesignIR }) => {
   const palette = useMemo(
@@ -142,6 +149,50 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({ vfs, onEmitDesig
       );
     }
   };
+
+  // ── P5-F: full-view mount through the public ViewSpecRuntime ──────────────
+  const [mountOpen, setMountOpen] = useState(false);
+  const [mountStatus, setMountStatus] = useState<string | null>(null);
+  const mountContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!mountOpen) return;
+    const spec = compiled.surface?.viewSpec;
+    const container = mountContainerRef.current;
+    if (!spec || !container) {
+      setMountStatus(
+        spec
+          ? 'Mount refused: the full-view container is unavailable.'
+          : 'Mount refused: the current model does not compile to a mountable ViewSpec.',
+      );
+      return;
+    }
+    let mounted: MountedBuilderSurface | null = null;
+    try {
+      mounted = mountBuilderSurfaceView(spec, container);
+      setMountStatus(
+        `Mounted ${mounted.widgetCount}/${spec.widgets.length} widget(s) across ${mounted.nodeCount} layout node(s).`,
+      );
+    } catch (caught) {
+      setMountStatus(
+        caught instanceof SurfaceBuilderError
+          ? `Mount refused: ${caught.message}`
+          : `Mount failed: ${String(caught)}`,
+      );
+    }
+    return () => {
+      mounted?.destroy();
+    };
+  }, [mountOpen, compiled.surface]);
+
+  useEffect(() => {
+    if (!mountOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMountOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mountOpen]);
 
   const applyEdit = () => {
     let parsed: unknown;
@@ -513,6 +564,18 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({ vfs, onEmitDesig
           >
             Load saved ViewSpec
           </button>
+          <button
+            type="button"
+            data-mount-view-open
+            disabled={!compiled.surface}
+            onClick={() => {
+              setMountStatus(null);
+              setMountOpen(true);
+            }}
+            className="px-2.5 py-1.5 rounded-md bg-primary/10 border border-primary/20 text-primary text-xs font-semibold hover:bg-primary/20 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Mount as full view
+          </button>
           <span className="text-[10px] font-mono text-muted-foreground self-center">
             key: {SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY}
           </span>
@@ -531,6 +594,47 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({ vfs, onEmitDesig
           </pre>
         </details>
       </section>
+
+      {mountOpen && (
+        <div
+          data-mount-view
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mounted ViewSpec full view"
+          className="fixed inset-0 z-[80] flex flex-col bg-[rgb(var(--color-background))] text-[rgb(var(--color-text-base))]"
+        >
+          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
+              <span className="live-dot" />
+              <strong className="text-foreground">MOUNTED VIEWSPEC</strong>
+              <span className="text-muted-foreground">
+                {compiled.surface?.viewSpec.id ?? 'none'}
+              </span>
+              <span data-mount-view-status className="text-muted-foreground">
+                {mountStatus ?? 'Mounting…'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-mono text-muted-foreground">
+                generic runtime widgets (option C)
+              </span>
+              <button
+                type="button"
+                data-mount-view-exit
+                onClick={() => setMountOpen(false)}
+                className="px-2.5 py-1.5 rounded-md bg-primary/10 border border-primary/20 text-primary text-xs font-semibold hover:bg-primary/20"
+              >
+                Exit full view
+              </button>
+            </div>
+          </header>
+          <div
+            data-mount-view-container
+            ref={mountContainerRef}
+            className="flex-1 overflow-auto p-4"
+          />
+        </div>
+      )}
 
       <pre data-builder-designir aria-label="Emitted DesignIR" className="max-h-64 overflow-auto rounded-lg border border-border/60 bg-muted/20 p-3 text-[11px] font-mono text-foreground">
         {canonicalJSON}
