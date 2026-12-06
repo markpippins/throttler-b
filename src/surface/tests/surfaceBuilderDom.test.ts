@@ -187,7 +187,7 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
     equal(
       pinnedWidgetForCapability('EntityCollection')?.widgetType,
       'DataTable',
-      'EntityCollection pins to the registered DataTable, never the unregistered CardGrid',
+      'EntityCollection pins to the first registered catalog entry, DataTable',
     );
 
     const compiled = compileBuilderSurface(model);
@@ -198,11 +198,14 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
         `${widget.id}: compiled type "${widget.widget.type}" is registered`,
       );
     }
-    ok(!compiled.provenance.widgetTypes.includes('CardGrid'), 'no compiled widget is the unregistered CardGrid');
+    ok(
+      !compiled.provenance.widgetTypes.includes('CardGrid'),
+      'EntityCollection pins away from the CardGrid variant',
+    );
     equal(compiled.provenance.mountable, true, 'the completeness gate reports a mountable surface');
 
     const unregistered = JSON.parse(JSON.stringify(compiled.viewSpec)) as typeof compiled.viewSpec;
-    unregistered.widgets[0]!.widget.type = 'CardGrid';
+    unregistered.widgets[0]!.widget.type = 'NoSuchWidgetType';
     throwsCode(
       () => assertMountableViewSpec(unregistered),
       'INCOMPLETE_MOUNT',
@@ -462,7 +465,7 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
 
     // A saved ViewSpec that names an unregistered widget is refused, not mounted.
     const tampered = JSON.parse(storedRaw!) as { viewSpec: { widgets: Array<{ widget: { type: string } }> } };
-    tampered.viewSpec.widgets[0]!.widget.type = 'CardGrid';
+    tampered.viewSpec.widgets[0]!.widget.type = 'NoSuchWidgetType';
     window.localStorage.setItem(SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY, JSON.stringify(tampered));
     const placedBeforeTamperedLoad = container.querySelectorAll('[data-placed-role]').length;
     flushSync(() => click('[data-viewspec-load]'));

@@ -54,6 +54,13 @@ export class WidgetRegistry {
       events: ["click", "select", "sort", "filter"],
     });
 
+    this.register("CardGrid", {
+      render: (props, container) => {
+        container.innerHTML = `<div class="widget card-grid">Card Grid: ${JSON.stringify(props.data)}</div>`;
+      },
+      events: ["click", "select"],
+    });
+
     this.register("KPIGrid", {
       render: (props, container) => {
         container.innerHTML = `<div class="widget kpi-grid">KPI Grid: ${JSON.stringify(props.data)}</div>`;
