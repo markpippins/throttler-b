@@ -4,11 +4,15 @@ import {
   applyDesignIREdit,
   buildBuilderPalette,
   builderToDesignIR,
-  compileBuilderDesignIR,
+  compileBuilderSurface,
   createFixtureVfs,
+  loadBuilderViewSpec,
   placeRelic,
+  saveBuilderViewSpec,
   seedBuilderSurface,
   SurfaceBuilderError,
+  SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY,
+  type BuilderViewSpecStorage,
   type FixtureVfs,
 } from '../core/surfaceBuilderModel';
 import type { SurfaceLayoutModel } from '../core/surfaceLayoutModel';
@@ -77,13 +81,67 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({ vfs, onEmitDesig
     setDraft(null);
   }, [model]);
 
-  const provenance = useMemo(() => {
+  const compiled = useMemo(() => {
     try {
-      return compileBuilderDesignIR(model).caption;
+      return { surface: compileBuilderSurface(model), error: null as string | null };
     } catch (caught) {
-      return `Provenance: compile failed — ${String(caught)}`;
+      return { surface: null, error: String(caught) };
     }
   }, [model]);
+  const provenance = compiled.surface
+    ? compiled.surface.provenance.caption
+    : `Provenance: compile failed — ${compiled.error}`;
+
+  // ── P5-E: browser-local ViewSpec save/load ───────────────────────────────
+  const [persistenceStatus, setPersistenceStatus] = useState<string | null>(null);
+  const browserStorage = (): BuilderViewSpecStorage | null =>
+    typeof window !== 'undefined' && window.localStorage ? window.localStorage : null;
+
+  const saveViewSpec = () => {
+    const storage = browserStorage();
+    if (!storage) {
+      setPersistenceStatus('Save refused: browser-local storage is unavailable.');
+      return;
+    }
+    try {
+      const bundle = saveBuilderViewSpec(model, storage);
+      setPersistenceStatus(
+        `Saved ${bundle.viewSpec.widgets.length} widget(s) and ${bundle.viewSpec.layout.nodes.length} node(s) to browser-local storage at ${bundle.savedAt}.`,
+      );
+    } catch (caught) {
+      setPersistenceStatus(
+        caught instanceof SurfaceBuilderError
+          ? `Save refused: ${caught.message}`
+          : `Save failed: ${String(caught)}`,
+      );
+    }
+  };
+
+  const loadViewSpec = () => {
+    const storage = browserStorage();
+    if (!storage) {
+      setPersistenceStatus('Load refused: browser-local storage is unavailable.');
+      return;
+    }
+    try {
+      const loaded = loadBuilderViewSpec(storage, model);
+      setModel(loaded.model);
+      store.save(loaded.model);
+      const dropped = wiring.prune(loaded.model);
+      onEmitDesignIR?.(builderToDesignIR(loaded.model));
+      setWiringTick((tick) => tick + 1);
+      setPersistenceStatus(
+        `Loaded saved ViewSpec (${loaded.bundle.viewSpec.widgets.length} widget(s), ${loaded.bundle.viewSpec.layout.nodes.length} node(s)) from ${loaded.bundle.savedAt}.` +
+          (dropped.length > 0 ? ` ${dropped.length} edge(s) pruned with removed roles.` : ''),
+      );
+    } catch (caught) {
+      setPersistenceStatus(
+        caught instanceof SurfaceBuilderError
+          ? `Load refused: ${caught.message}`
+          : `Load failed: ${String(caught)}`,
+      );
+    }
+  };
 
   const applyEdit = () => {
     let parsed: unknown;
@@ -403,6 +461,75 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({ vfs, onEmitDesig
             {astStatus}
           </p>
         )}
+      </section>
+
+      <section data-viewspec-persistence aria-label="ViewSpec JSON persistence" className="space-y-2">
+        <h3 className="text-sm font-bold text-foreground">ViewSpec JSON — browser-local save/load (P5-E)</h3>
+        <p className="text-[11px] text-muted-foreground">
+          Authored roles are pinned to registered widget types, and every compiled widget is
+          verified before the mount is declared complete. Saving writes the compiled ViewSpec and
+          its DesignIR to localStorage; loading restores the model, re-verifies every widget, and
+          refuses a load whose ViewSpec no longer matches its DesignIR.
+        </p>
+        <div data-mount-plan aria-label="Compiled mount plan" className="rounded-lg border border-border/60 bg-muted/20 p-2.5 space-y-1">
+          {compiled.surface ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                <span data-mount-status="complete" className="rounded bg-primary/15 px-2 py-0.5 font-semibold text-primary">
+                  MOUNT COMPLETE · {compiled.surface.viewSpec.widgets.length}/{compiled.surface.viewSpec.layout.nodes.length} widgets/nodes
+                </span>
+                <span className="text-muted-foreground">
+                  types: {compiled.surface.provenance.widgetTypes.join(', ') || 'none'}
+                </span>
+              </div>
+              <ul className="space-y-0.5">
+                {compiled.surface.viewSpec.widgets.map((widget) => (
+                  <li key={widget.id} data-widget-pin={`${widget.id}:${widget.widget.type}`} className="text-[11px] font-mono text-foreground">
+                    {widget.id} → {widget.widget.type} <span className="text-muted-foreground">(registered)</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p data-mount-status="incomplete" role="alert" className="text-[11px] font-mono text-red-600 dark:text-red-400">
+              MOUNT REFUSED — {compiled.error}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            data-viewspec-save
+            onClick={saveViewSpec}
+            className="px-2.5 py-1.5 rounded-md bg-primary/10 border border-primary/20 text-primary text-xs font-semibold hover:bg-primary/20"
+          >
+            Save ViewSpec JSON
+          </button>
+          <button
+            type="button"
+            data-viewspec-load
+            onClick={loadViewSpec}
+            className="px-2.5 py-1.5 rounded-md bg-primary/10 border border-primary/20 text-primary text-xs font-semibold hover:bg-primary/20"
+          >
+            Load saved ViewSpec
+          </button>
+          <span className="text-[10px] font-mono text-muted-foreground self-center">
+            key: {SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY}
+          </span>
+        </div>
+        {persistenceStatus !== null && (
+          <p role="status" data-viewspec-status className="text-xs font-semibold text-muted-foreground">
+            {persistenceStatus}
+          </p>
+        )}
+        <details>
+          <summary className="cursor-pointer text-xs font-semibold text-foreground">Compiled ViewSpec JSON</summary>
+          <pre data-viewspec-json aria-label="Compiled ViewSpec JSON" className="mt-2 max-h-64 overflow-auto rounded-lg border border-border/60 bg-muted/20 p-3 text-[11px] font-mono text-foreground">
+            {compiled.surface
+              ? JSON.stringify(compiled.surface.viewSpec, null, 2)
+              : `No mountable ViewSpec: ${compiled.error}`}
+          </pre>
+        </details>
       </section>
 
       <pre data-builder-designir aria-label="Emitted DesignIR" className="max-h-64 overflow-auto rounded-lg border border-border/60 bg-muted/20 p-3 text-[11px] font-mono text-foreground">
