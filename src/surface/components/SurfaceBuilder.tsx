@@ -19,6 +19,15 @@ import {
   mountBuilderSurfaceView,
   type MountedBuilderSurface,
 } from '../core/surfaceMountHost';
+import {
+  activeLibrarySurface,
+  deleteLibrarySurface,
+  listLibrarySurfaces,
+  renameLibrarySurface,
+  saveSurfaceToLibrary,
+  switchLibrarySurface,
+  type SurfaceLibraryEntry,
+} from '../core/surfaceLibrary';
 import type { SurfaceLayoutModel } from '../core/surfaceLayoutModel';
 import {
   createEventWiring,
@@ -37,6 +46,8 @@ export interface SurfaceBuilderProps {
 /**
  * Phase 5 slices P5-B + P5-C + P5-D — palette + placement + event wiring +
  * live AST sync (decision record 56d52847, Q1–Q5 approval).
+ * P5-J adds the named surface library (create/switch/rename/delete) on top of
+ * the unchanged P5-E single-slot bundle.
  *
  * The palette is fed from `widgetAbsorption` and curated to the five ruled
  * read-only relics (D4). Placement has two paths:
@@ -232,6 +243,144 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({ vfs, onEmitDesig
   const [fromPort, setFromPort] = useState('');
   const [toPort, setToPort] = useState('');
   const [wireError, setWireError] = useState<string | null>(null);
+
+  // ── P5-J: named surface library (host-side, on the P5-E bundle) ───────────
+  // Several authored surfaces live in browser storage under one document; each
+  // entry keeps the exact P5-E bundle, so switching re-runs the same verified
+  // restore (complete-mount gate, DesignIR validation, host pin, drift check).
+  // No library ⇒ the builder behaves exactly as it did before this slice.
+  const readLibraryEntries = (): SurfaceLibraryEntry[] => {
+    const storage = browserStorage();
+    if (!storage) return [];
+    try {
+      return listLibrarySurfaces(storage);
+    } catch {
+      return [];
+    }
+  };
+  const [libraryEntries, setLibraryEntries] = useState<SurfaceLibraryEntry[]>(readLibraryEntries);
+  const [libraryName, setLibraryName] = useState('');
+  const [libraryStatus, setLibraryStatus] = useState<string | null>(null);
+  const [activeLibraryId, setActiveLibraryId] = useState<string | null>(() => {
+    const storage = browserStorage();
+    if (!storage) return null;
+    try {
+      return activeLibrarySurface(storage)?.id ?? null;
+    } catch {
+      return null;
+    }
+  });
+
+  const describeLibraryError = (verb: string, caught: unknown): string =>
+    caught instanceof SurfaceBuilderError
+      ? `${verb} refused: ${caught.message}`
+      : `${verb} failed: ${String(caught)}`;
+
+  const refreshLibrary = (storage: BuilderViewSpecStorage): void => {
+    setLibraryEntries(listLibrarySurfaces(storage));
+    setActiveLibraryId(activeLibrarySurface(storage)?.id ?? null);
+  };
+
+  const saveLibrarySurface = () => {
+    const storage = browserStorage();
+    if (!storage) {
+      setLibraryStatus('Library save refused: browser-local storage is unavailable.');
+      return;
+    }
+    try {
+      const saved = saveSurfaceToLibrary(storage, libraryName, model);
+      refreshLibrary(storage);
+      setLibraryStatus(
+        `Saved "${saved.entry.name}" (${saved.entry.bundle.viewSpec.widgets.length} widget(s), id ${saved.entry.id}).`,
+      );
+    } catch (caught) {
+      setLibraryStatus(describeLibraryError('Library save', caught));
+    }
+  };
+
+  const openLibrarySurface = (id: string) => {
+    const storage = browserStorage();
+    if (!storage) {
+      setLibraryStatus('Library load refused: browser-local storage is unavailable.');
+      return;
+    }
+    try {
+      const loaded = switchLibrarySurface(storage, id, model);
+      setModel(loaded.model);
+      store.save(loaded.model);
+      const dropped = wiring.prune(loaded.model);
+      onEmitDesignIR?.(builderToDesignIR(loaded.model));
+      setWiringTick((tick) => tick + 1);
+      setActiveLibraryId(loaded.entry.id);
+      setLibraryEntries(listLibrarySurfaces(storage));
+      setLibraryStatus(
+        `Loaded "${loaded.entry.name}" from the surface library (${loaded.entry.bundle.viewSpec.widgets.length} widget(s)).` +
+          (dropped.length > 0 ? ` ${dropped.length} edge(s) pruned with removed roles.` : ''),
+      );
+    } catch (caught) {
+      setLibraryStatus(describeLibraryError('Library load', caught));
+    }
+  };
+
+  const renameActiveLibrarySurface = () => {
+    const storage = browserStorage();
+    if (!storage) {
+      setLibraryStatus('Library rename refused: browser-local storage is unavailable.');
+      return;
+    }
+    if (activeLibraryId === null) {
+      setLibraryStatus('Library rename refused: no surface is active.');
+      return;
+    }
+    try {
+      renameLibrarySurface(storage, activeLibraryId, libraryName);
+      refreshLibrary(storage);
+      setLibraryStatus(`Renamed the active surface to "${libraryName.trim()}".`);
+    } catch (caught) {
+      setLibraryStatus(describeLibraryError('Library rename', caught));
+    }
+  };
+
+  const removeLibrarySurface = (id: string) => {
+    const storage = browserStorage();
+    if (!storage) {
+      setLibraryStatus('Library delete refused: browser-local storage is unavailable.');
+      return;
+    }
+    try {
+      deleteLibrarySurface(storage, id);
+      refreshLibrary(storage);
+      setLibraryStatus(`Deleted surface "${id}".`);
+    } catch (caught) {
+      setLibraryStatus(describeLibraryError('Library delete', caught));
+    }
+  };
+
+  // Restore the active library surface once at startup, so a reload lands on
+  // the surface the user last had open. Empty library ⇒ the seeded model stands.
+  const libraryRestoredRef = useRef(false);
+  useEffect(() => {
+    if (libraryRestoredRef.current) return;
+    libraryRestoredRef.current = true;
+    const storage = browserStorage();
+    if (!storage || activeLibraryId === null) return;
+    try {
+      const loaded = switchLibrarySurface(storage, activeLibraryId, model);
+      setModel(loaded.model);
+      store.save(loaded.model);
+      const dropped = wiring.prune(loaded.model);
+      onEmitDesignIR?.(builderToDesignIR(loaded.model));
+      setWiringTick((tick) => tick + 1);
+      setLibraryStatus(
+        `Restored active surface "${loaded.entry.name}" from the surface library.` +
+          (dropped.length > 0 ? ` ${dropped.length} edge(s) pruned with removed roles.` : ''),
+      );
+    } catch (caught) {
+      setLibraryStatus(describeLibraryError('Library restore', caught));
+    }
+    // Runs once on mount; later switches go through openLibrarySurface.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const placedRoles = useMemo(
     () =>
@@ -510,6 +659,88 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({ vfs, onEmitDesig
         {astStatus !== null && (
           <p role="status" data-ast-status className="text-xs font-semibold text-muted-foreground">
             {astStatus}
+          </p>
+        )}
+      </section>
+
+      <section data-surface-library aria-label="Named surface library" className="space-y-2">
+        <h3 className="text-sm font-bold text-foreground">Surface library — named surfaces in browser storage (P5-J)</h3>
+        <p className="text-[11px] text-muted-foreground">
+          Each name stores its own compiled ViewSpec and DesignIR as a P5-E bundle. Saving compiles
+          the current canvas and refuses an incomplete mount; opening a name re-runs the same
+          verified restore (complete mount, DesignIR validation, host pin, drift check). The
+          single-slot save/load below still works unchanged.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            data-library-name
+            aria-label="Surface name"
+            value={libraryName}
+            onChange={(event) => setLibraryName(event.target.value)}
+            placeholder="Surface name"
+            className="rounded-md border border-border/60 bg-muted/20 px-2 py-1 text-xs text-foreground"
+          />
+          <button
+            type="button"
+            data-library-save
+            onClick={saveLibrarySurface}
+            className="px-2.5 py-1.5 rounded-md bg-primary/10 border border-primary/20 text-primary text-xs font-semibold hover:bg-primary/20"
+          >
+            Save as new surface
+          </button>
+          <button
+            type="button"
+            data-library-rename
+            disabled={activeLibraryId === null}
+            onClick={renameActiveLibrarySurface}
+            className="px-2.5 py-1.5 rounded-md bg-primary/10 border border-primary/20 text-primary text-xs font-semibold hover:bg-primary/20 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Rename active
+          </button>
+          <span data-library-active className="text-[10px] font-mono text-muted-foreground">
+            active: {activeLibraryId ?? 'none'}
+          </span>
+        </div>
+        {libraryEntries.length === 0 ? (
+          <p data-library-empty className="text-[11px] text-muted-foreground">
+            No named surfaces yet — the canvas above is the seeded default.
+          </p>
+        ) : (
+          <ul data-library-list className="space-y-1">
+            {libraryEntries.map((entry) => (
+              <li
+                key={entry.id}
+                data-library-entry={entry.id}
+                data-library-entry-name={entry.name}
+                data-library-entry-active={entry.id === activeLibraryId ? 'true' : 'false'}
+                className="flex flex-wrap items-center gap-2 rounded-md border border-border/60 bg-muted/20 px-2 py-1"
+              >
+                <button
+                  type="button"
+                  data-library-open={entry.id}
+                  onClick={() => openLibrarySurface(entry.id)}
+                  className="text-xs font-semibold text-foreground hover:text-primary"
+                >
+                  {entry.name}
+                </button>
+                <span className="text-[10px] font-mono text-muted-foreground">
+                  {entry.bundle.viewSpec.widgets.length} widget(s) · saved {entry.savedAt}
+                </span>
+                <button
+                  type="button"
+                  data-library-delete={entry.id}
+                  onClick={() => removeLibrarySurface(entry.id)}
+                  className="ml-auto text-[10px] font-semibold text-red-600 dark:text-red-400 hover:underline"
+                >
+                  Delete
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {libraryStatus !== null && (
+          <p role="status" data-library-status className="text-xs font-semibold text-muted-foreground">
+            {libraryStatus}
           </p>
         )}
       </section>
