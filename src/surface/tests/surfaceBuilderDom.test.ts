@@ -488,6 +488,7 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
     const fullView = container.querySelector('[data-mount-view]');
     ok(fullView !== null, 'mount as full view opens a full-view surface');
     equal(fullView!.getAttribute('role'), 'dialog', 'the full view is a dialog');
+    equal((fullView as HTMLElement).style.margin, '0px', 'the fixed full view neutralizes parent spacing margins');
     equal(
       fullView!.querySelectorAll('.runtime-widget-container').length,
       expectedMountedWidgets,

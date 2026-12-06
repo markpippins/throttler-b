@@ -596,11 +596,13 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({ vfs, onEmitDesig
       </section>
 
       {mountOpen && (
+        // A fixed full-view layer must not inherit the parent's `space-y-*` sibling margin.
         <div
           data-mount-view
           role="dialog"
           aria-modal="true"
           aria-label="Mounted ViewSpec full view"
+          style={{ margin: 0 }}
           className="fixed inset-0 z-[80] flex flex-col bg-[rgb(var(--color-background))] text-[rgb(var(--color-text-base))]"
         >
           <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2">
