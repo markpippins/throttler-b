@@ -80,7 +80,12 @@ export type SurfaceBuilderErrorCode =
   | 'INCOMPLETE_MOUNT'
   | 'VIEWSPEC_NOT_FOUND'
   | 'INVALID_VIEWSPEC'
-  | 'VIEWSPEC_DRIFT';
+  | 'VIEWSPEC_DRIFT'
+  | 'LIBRARY_INVALID'
+  | 'LIBRARY_NOT_FOUND'
+  | 'LIBRARY_EMPTY_NAME'
+  | 'LIBRARY_DUPLICATE_NAME'
+  | 'LIBRARY_WRITE_FAILED';
 
 export class SurfaceBuilderError extends Error {
   readonly code: SurfaceBuilderErrorCode;
@@ -669,7 +674,19 @@ export function loadBuilderViewSpec(
       `[SurfaceBuilder] no saved ViewSpec at "${SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY}"`,
     );
   }
-  const bundle = parseSavedBuilderViewSpec(raw);
+  return restoreBuilderViewSpec(parseSavedBuilderViewSpec(raw), currentModel);
+}
+
+/**
+ * Restores an already-parsed saved bundle: verifies the ViewSpec is complete,
+ * restores the model from the DesignIR, recompiles with the host pin, and
+ * refuses if the result drifted. Shared by the single-slot P5-E load and the
+ * named surface library, so both always read back through the same path.
+ */
+export function restoreBuilderViewSpec(
+  bundle: SavedBuilderViewSpec,
+  currentModel: SurfaceLayoutModel,
+): LoadedBuilderViewSpec {
   assertMountableViewSpec(bundle.viewSpec);
   const validation = validateDesignIR(bundle.designIR);
   if (!validation.ok) {
@@ -687,6 +704,11 @@ export function loadBuilderViewSpec(
     );
   }
   return { model, bundle, provenance: recompiled.provenance };
+}
+
+/** Parses an untrusted saved bundle (shared by the library reader). */
+export function parseBuilderViewSpecBundle(raw: string): SavedBuilderViewSpec {
+  return parseSavedBuilderViewSpec(raw);
 }
 
 export function createFixtureVfs(): FixtureVfs {

@@ -69,6 +69,7 @@ import { runSurfaceLayoutModelConformance } from '../src/surface/tests/surfaceLa
 import { runSurfaceBuilderDomConformance } from '../src/surface/tests/surfaceBuilderDom.test.js';
 import { runHostWidgetSeamConformance } from '../src/surface/tests/hostWidgetSeam.test.js';
 import { runRelicWidgetConformance } from '../src/surface/tests/relicWidgets.test.js';
+import { runSurfaceLibraryConformance } from '../src/surface/tests/surfaceLibrary.test.js';
 import { runSurfaceEventWiringConformance } from '../src/surface/tests/surfaceEventWiring.test.js';
 import { runSlotGuardConformance as pcSlotGuards } from '../typescript/projection-core/src/runtime/slotGuards.test.js';
 import { runSlotGuardConformance as uiSlotGuards } from '../widgets/surface-ui/src/core/runtime/slotGuards.test.js';
@@ -128,6 +129,7 @@ const SUITES: ReadonlyArray<{ name: string; run: Runnable }> = [
   { name: 'surface/builder-dom', run: runSurfaceBuilderDomConformance },
   { name: 'surface/host-widget-seam', run: runHostWidgetSeamConformance },
   { name: 'surface/relic-widgets', run: runRelicWidgetConformance },
+  { name: 'surface/library', run: runSurfaceLibraryConformance },
   { name: 'surface/event-wiring', run: runSurfaceEventWiringConformance },
   { name: 'surface/slot-guards', run: runSlotGuardSurfaceConformance },
   { name: 'projection-core/slot-guards', run: pcSlotGuards },
