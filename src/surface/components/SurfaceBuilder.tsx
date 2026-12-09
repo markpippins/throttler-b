@@ -31,6 +31,7 @@ import {
   saveSurfaceToLibrary,
   switchLibrarySurface,
   type SurfaceLibraryEntry,
+  type SurfaceLibraryPreview,
 } from '../core/surfaceLibrary';
 import type { SurfaceLayoutModel } from '../core/surfaceLayoutModel';
 import {
@@ -45,6 +46,12 @@ export interface SurfaceBuilderProps {
   vfs?: FixtureVfs;
   /** Called with the emitted DesignIR whenever a placement succeeds. */
   onEmitDesignIR?: (designIR: unknown) => void;
+  /**
+   * Opt-in preview of a stored surface. When supplied, each library entry gets
+   * a Preview control; when absent, the panel adds no DOM at all. The host
+   * passes `previewLibrarySurface(storage, id)`, which reads without writing.
+   */
+  previewSurface?: (id: string) => SurfaceLibraryPreview;
 }
 
 /**
@@ -76,7 +83,11 @@ export interface SurfaceBuilderProps {
  * No hosts are introduced (D3); real relic rendering is a separate core
  * seam decision (option A).
  */
-export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({ vfs, onEmitDesignIR }) => {
+export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
+  vfs,
+  onEmitDesignIR,
+  previewSurface,
+}) => {
   const palette = useMemo(
     () => buildBuilderPalette(widgetAbsorptionService.getHarvestedWidgets()),
     [],
@@ -346,6 +357,19 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({ vfs, onEmitDesig
   };
 
   const [importText, setImportText] = useState('');
+  const [preview, setPreview] = useState<SurfaceLibraryPreview | null>(null);
+  const [previewStatus, setPreviewStatus] = useState<string | null>(null);
+
+  const previewLibraryEntry = (id: string) => {
+    if (!previewSurface) return;
+    try {
+      setPreview(previewSurface(id));
+      setPreviewStatus(null);
+    } catch (caught) {
+      setPreview(null);
+      setPreviewStatus(describeLibraryError('Preview', caught));
+    }
+  };
 
   const copyLibrarySurface = (id: string) => {
     const storage = browserStorage();
@@ -830,6 +854,16 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({ vfs, onEmitDesig
                 >
                   Export
                 </button>
+                {previewSurface ? (
+                  <button
+                    type="button"
+                    data-library-preview={entry.id}
+                    onClick={() => previewLibraryEntry(entry.id)}
+                    className="text-[10px] font-semibold text-foreground hover:text-primary"
+                  >
+                    Preview
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   data-library-delete={entry.id}
@@ -861,6 +895,41 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({ vfs, onEmitDesig
             Import surface
           </button>
         </div>
+        {previewStatus !== null && (
+          <p role="status" data-library-preview-status className="text-xs font-semibold text-muted-foreground">
+            {previewStatus}
+          </p>
+        )}
+        {preview !== null && (
+          <div
+            data-library-preview-panel={preview.id}
+            aria-label={`Preview of ${preview.name}`}
+            className="space-y-1 rounded-lg border border-border/60 bg-muted/20 p-2.5"
+          >
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+              <span className="font-semibold text-foreground">{preview.name}</span>
+              <span className="text-muted-foreground">
+                {preview.widgetCount} widget(s) · {preview.nodeCount} node(s) · {preview.roleCount}{' '}
+                role(s)
+              </span>
+              <span className="text-muted-foreground">saved {preview.savedAt}</span>
+            </div>
+            <ul className="space-y-0.5">
+              {preview.widgets.map((widget) => (
+                <li
+                  key={widget.id}
+                  data-preview-widget={widget.id}
+                  className="text-[11px] font-mono text-foreground"
+                >
+                  {widget.id} → {widget.type}
+                </li>
+              ))}
+            </ul>
+            <p className="text-[10px] text-muted-foreground">
+              Read-only preview of the saved bundle — nothing was opened or changed.
+            </p>
+          </div>
+        )}
         {libraryStatus !== null && (
           <p role="status" data-library-status className="text-xs font-semibold text-muted-foreground">
             {libraryStatus}
