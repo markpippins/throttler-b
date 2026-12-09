@@ -32,6 +32,7 @@ import {
   seedBuilderSurface,
   SurfaceBuilderError,
 } from '../core/surfaceBuilderModel';
+import { withRelicStubs } from './relicStubs';
 import {
   clearHostWidgets,
   createHostWidgetRegistry,
@@ -156,12 +157,15 @@ export async function runRelicWidgetConformance(): Promise<{
       relicId: string,
     ): ReturnType<typeof compileBuilderSurface>['viewSpec'] {
       const palette = buildBuilderPalette(widgetAbsorptionService.getHarvestedWidgets());
-      const model = placeRelic(seedBuilderSurface(), relicId, 'main', palette);
-      const spec = JSON.parse(JSON.stringify(compileBuilderSurface(model).viewSpec)) as ReturnType<
-        typeof compileBuilderSurface
-      >['viewSpec'];
-      spec.widgets[0]!.widget.type = relicId;
-      return spec;
+      // A placement names its relic, so compiling needs the id mountable. The
+      // stubs are removed right after, which keeps the "not registered ⇒
+      // refused" control honest.
+      return withRelicStubs(() => {
+        const model = placeRelic(seedBuilderSurface(), relicId, 'main', palette);
+        return JSON.parse(JSON.stringify(compileBuilderSurface(model).viewSpec)) as ReturnType<
+          typeof compileBuilderSurface
+        >['viewSpec'];
+      });
     }
 
     // ── Before registration: a relic-named spec is refused. ──

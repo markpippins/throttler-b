@@ -207,6 +207,15 @@ export function selectWidgets(
     );
 
     const widgetId = `widget-${sanitizeId(cap.role)}`;
+    /* Named widget type (optional): a role may pin itself to one exact
+     * implementation, such as a relic id registered through the host seam. The
+     * catalog still supplies the contract and props shape; only the emitted type
+     * changes. Absent = the deterministic catalog choice above. */
+    const namedWidgetType =
+      typeof roleSpec.constraints?.widgetType === "string" &&
+      roleSpec.constraints.widgetType.trim().length > 0
+        ? roleSpec.constraints.widgetType.trim()
+        : undefined;
     const requestedVariant =
       roleSpec.constraints?.widgetVariant || roleSpec.capability.variant;
     const stateToken =
@@ -221,8 +230,8 @@ export function selectWidgets(
       id: widgetId,
       contract: cap.contract,
       widget: {
-        id: selected.id,
-        type: selected.id,
+        id: namedWidgetType ?? selected.id,
+        type: namedWidgetType ?? selected.id,
         contract: selected.capabilityId,
         props: {
           variant: effectiveVariant,

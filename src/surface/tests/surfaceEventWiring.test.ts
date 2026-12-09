@@ -35,6 +35,7 @@ import {
   seedBuilderSurface,
   SurfaceBuilderError,
 } from '../core/surfaceBuilderModel';
+import { registerRelicStubs } from './relicStubs';
 import {
   serializeSurfaceLayoutModel,
   type SurfaceLayoutModel,
@@ -86,6 +87,10 @@ export async function runSurfaceEventWiringConformance(): Promise<{
   logs: string[];
 }> {
   const logs: string[] = [];
+  // Placed roles name their relic, so the host must know the relic ids before a
+  // compile can declare the mount complete. React-free stubs keep this suite
+  // headless (it renders no relic).
+  registerRelicStubs();
 
   // ── Port declarations per capability ──
   {

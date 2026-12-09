@@ -55,6 +55,17 @@ export interface ConstraintSet {
   visibility?: VisibilityConstraint;
   layoutBias?: LayoutBias;
   widgetVariant?: string;
+  /**
+   * Named widget type for this role. When set, the compiler emits this id as the
+   * selected widget's type instead of the catalog choice for the role's capability,
+   * so a host-registered implementation (for example a relic id registered through
+   * the host widget seam) mounts. The catalog still supplies the contract and props
+   * shape. Omitted = the deterministic catalog selection, unchanged.
+   *
+   * The core does not check the name against a registry: the host's mountability
+   * check refuses a type the runtime cannot instantiate.
+   */
+  widgetType?: string;
   density?: DensitySetting;
   /**
    * Pinned composition host (record d43a8d6d Q1/Q3, compile-time graph). Names a pinned
