@@ -23,6 +23,7 @@ import { GovernanceWorkbenchView } from './components/GovernanceWorkbenchView';
 import { OperatorPersonaPanel } from './components/OperatorPersonaPanel';
 import { ViewSpecStudioView } from './components/ViewSpecStudioView';
 import { SurfaceBuilder } from './components/SurfaceBuilder';
+import { previewLibrarySurface } from './core/surfaceLibrary';
 import { WidgetRegistryView } from './WidgetRegistryView';
 import {
   GaugeRelic,
@@ -741,7 +742,10 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                   }}
                 />
                 {/* Phase 5 slice P5-B: palette + placement builder (deprecated studio stays for AST diffing). */}
-                <SurfaceBuilder />
+                <SurfaceBuilder
+                  /* P5-P: preview reads the stored bundle; it never opens or writes. */
+                  previewSurface={(id) => previewLibrarySurface(window.localStorage, id)}
+                />
               </>
             )}
 

@@ -492,6 +492,73 @@ export function deleteLibrarySurface(
   return writeSurfaceLibrary(storage, next);
 }
 
+/** One widget line in a saved-surface preview. */
+export interface SurfacePreviewWidget {
+  id: string;
+  type: string;
+}
+
+/**
+ * A read-only summary of a saved surface, derived from its stored bundle.
+ * Nothing is compiled, restored, opened or written, so producing a preview
+ * cannot change the canvas, the active surface or the stored bytes.
+ */
+export interface SurfaceLibraryPreview {
+  id: string;
+  name: string;
+  savedAt: string;
+  widgetCount: number;
+  nodeCount: number;
+  roleCount: number;
+  widgetTypes: string[];
+  widgets: SurfacePreviewWidget[];
+}
+
+/**
+ * Builds a preview from one library entry. Pure: the entry is only read. The
+ * bundle is re-validated with the same parser the library reader uses, so a
+ * corrupt entry is refused as `LIBRARY_INVALID` instead of previewing garbage.
+ */
+export function describeSurfacePreview(entry: SurfaceLibraryEntry): SurfaceLibraryPreview {
+  let bundle: SavedBuilderViewSpec;
+  try {
+    bundle = parseBuilderViewSpecBundle(JSON.stringify(entry.bundle));
+  } catch (caught) {
+    throw new SurfaceBuilderError(
+      'LIBRARY_INVALID',
+      `[SurfaceLibrary] cannot preview "${entry.id}": ${String(caught)}`,
+    );
+  }
+  const widgets: SurfacePreviewWidget[] = bundle.viewSpec.widgets.map((widget) => ({
+    id: widget.id,
+    type: String(widget.widget?.type ?? ''),
+  }));
+  return {
+    id: entry.id,
+    name: entry.name,
+    savedAt: entry.savedAt,
+    widgetCount: widgets.length,
+    nodeCount: bundle.viewSpec.layout.nodes.length,
+    roleCount: Object.keys(bundle.designIR.roles ?? {}).length,
+    widgetTypes: [...new Set(widgets.map((widget) => widget.type))].sort(),
+    widgets,
+  };
+}
+
+/**
+ * Previews a stored surface without opening it: no compile, no model restore,
+ * and no write, so the active pointer and the stored document stay exactly as
+ * they were. Refuses an unknown id (`LIBRARY_NOT_FOUND`) and a corrupt bundle
+ * (`LIBRARY_INVALID`).
+ */
+export function previewLibrarySurface(
+  storage: BuilderViewSpecStorage,
+  id: string,
+): SurfaceLibraryPreview {
+  const entry = findLibrarySurface(storage, id);
+  return describeSurfacePreview(entry);
+}
+
 /** Re-validates a stored bundle without restoring a model (diagnostics/tests). */
 export function readLibraryBundle(
   storage: BuilderViewSpecStorage,
