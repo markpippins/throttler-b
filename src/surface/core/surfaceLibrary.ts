@@ -22,6 +22,9 @@
  *   stable slugs so a surface can be addressed across reloads.
  * - Exactly one entry may be active; deleting or corrupting it clears the
  *   active pointer rather than resurrecting the seed over the user's work.
+ * - P5-M polish: entries are in user order (the array itself, so it survives a
+ *   reload); duplicate copies the stored bundle verbatim; export/import move a
+ *   single surface as portable JSON and import never renames or replaces.
  */
 
 import {
@@ -199,6 +202,15 @@ function assertNameAvailable(
   }
 }
 
+/** `Name copy`, then `Name copy 2`, … — the first free copy name. */
+function copyNameFor(entries: SurfaceLibraryEntry[], base: string): string {
+  const taken = new Set(entries.map((entry) => entry.name.toLowerCase()));
+  for (let attempt = 1; ; attempt += 1) {
+    const candidate = attempt === 1 ? `${base} copy` : `${base} copy ${attempt}`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
 function slugFor(name: string, entries: SurfaceLibraryEntry[]): string {
   const base =
     name
@@ -314,6 +326,147 @@ export function renameLibrarySurface(
     ),
   };
   return writeSurfaceLibrary(storage, next);
+}
+
+/**
+ * Duplicates a surface as a copy: the stored P5-E bundle is copied verbatim,
+ * never recompiled, so a copy cannot drift from its source. The copy gets its
+ * own id and a unique name; the active pointer is left alone (duplicating is
+ * organisation, not navigation).
+ */
+export function duplicateLibrarySurface(
+  storage: BuilderViewSpecStorage,
+  id: string,
+  name?: string,
+  savedAt: string = new Date().toISOString(),
+): { library: SurfaceLibrary; entry: SurfaceLibraryEntry } {
+  const library = readSurfaceLibrary(storage);
+  const source = library.entries.find((candidate) => candidate.id === id);
+  if (!source) {
+    throw new SurfaceBuilderError(
+      'LIBRARY_NOT_FOUND',
+      `[SurfaceLibrary] no surface "${id}" in the library`,
+    );
+  }
+  const normalized =
+    name === undefined ? copyNameFor(library.entries, source.name) : normalizeName(name);
+  assertNameAvailable(library.entries, normalized);
+  const entry: SurfaceLibraryEntry = {
+    id: slugFor(normalized, library.entries),
+    name: normalized,
+    savedAt,
+    bundle: JSON.parse(JSON.stringify(source.bundle)) as SavedBuilderViewSpec,
+  };
+  const next: SurfaceLibrary = { ...library, entries: [...library.entries, entry] };
+  return { library: writeSurfaceLibrary(storage, next), entry };
+}
+
+/** Portable single-surface document produced by `exportLibrarySurface`. */
+export const SURFACE_LIBRARY_EXPORT_KIND = 'nexus.surface-builder/library-export' as const;
+
+export interface SurfaceLibraryExport {
+  kind: typeof SURFACE_LIBRARY_EXPORT_KIND;
+  version: 1;
+  name: string;
+  savedAt: string;
+  bundle: SavedBuilderViewSpec;
+}
+
+/**
+ * Exports one surface as portable JSON text: the exact stored bundle plus the
+ * name it had. The text is self-contained, so it can be pasted into another
+ * browser and imported there.
+ */
+export function exportLibrarySurface(storage: BuilderViewSpecStorage, id: string): string {
+  const entry = findLibrarySurface(storage, id);
+  const document: SurfaceLibraryExport = {
+    kind: SURFACE_LIBRARY_EXPORT_KIND,
+    version: 1,
+    name: entry.name,
+    savedAt: entry.savedAt,
+    bundle: entry.bundle,
+  };
+  return JSON.stringify(document, null, 2);
+}
+
+/**
+ * Imports exported JSON text as a new surface. The bundle is validated with
+ * the same parser the library reader uses, then stored verbatim (no
+ * recompile). The import is not made active and must not reuse a name: an
+ * outside document never silently renames or replaces the user's work.
+ */
+export function importLibrarySurface(
+  storage: BuilderViewSpecStorage,
+  text: string,
+  name?: string,
+  savedAt: string = new Date().toISOString(),
+): { library: SurfaceLibrary; entry: SurfaceLibraryEntry } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return invalid('the imported surface is not JSON');
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return invalid('the imported surface must be an object');
+  }
+  const document = parsed as Partial<SurfaceLibraryExport>;
+  if (document.kind !== SURFACE_LIBRARY_EXPORT_KIND || document.version !== 1) {
+    return invalid('the imported surface has an unknown kind or version');
+  }
+  if (typeof document.name !== 'string' || document.name.trim().length === 0) {
+    return invalid('the imported surface carries no name');
+  }
+  if (typeof document.bundle !== 'object' || document.bundle === null) {
+    return invalid('the imported surface carries no bundle');
+  }
+  let bundle: SavedBuilderViewSpec;
+  try {
+    bundle = parseBuilderViewSpecBundle(JSON.stringify(document.bundle));
+  } catch (caught) {
+    return invalid(`the imported bundle is invalid: ${String(caught)}`);
+  }
+
+  const library = readSurfaceLibrary(storage);
+  const normalized = normalizeName(name ?? document.name);
+  assertNameAvailable(library.entries, normalized);
+  const entry: SurfaceLibraryEntry = {
+    id: slugFor(normalized, library.entries),
+    name: normalized,
+    savedAt,
+    bundle,
+  };
+  const next: SurfaceLibrary = { ...library, entries: [...library.entries, entry] };
+  return { library: writeSurfaceLibrary(storage, next), entry };
+}
+
+/**
+ * Moves a surface one place up or down in the user-visible library order. The
+ * order is the stored entry order, so it survives a reload. A move at either
+ * boundary is a no-op that still round-trips the document.
+ */
+export function moveLibrarySurface(
+  storage: BuilderViewSpecStorage,
+  id: string,
+  direction: 'up' | 'down',
+): SurfaceLibrary {
+  const library = readSurfaceLibrary(storage);
+  const index = library.entries.findIndex((entry) => entry.id === id);
+  if (index < 0) {
+    throw new SurfaceBuilderError(
+      'LIBRARY_NOT_FOUND',
+      `[SurfaceLibrary] no surface "${id}" in the library`,
+    );
+  }
+  if (direction !== 'up' && direction !== 'down') {
+    return invalid(`unknown move direction ${JSON.stringify(direction)}`);
+  }
+  const target = direction === 'up' ? index - 1 : index + 1;
+  if (target < 0 || target >= library.entries.length) return library;
+  const entries = [...library.entries];
+  const [moved] = entries.splice(index, 1);
+  entries.splice(target, 0, moved as SurfaceLibraryEntry);
+  return writeSurfaceLibrary(storage, { ...library, entries });
 }
 
 /**

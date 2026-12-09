@@ -22,7 +22,11 @@ import {
 import {
   activeLibrarySurface,
   deleteLibrarySurface,
+  duplicateLibrarySurface,
+  exportLibrarySurface,
+  importLibrarySurface,
   listLibrarySurfaces,
+  moveLibrarySurface,
   renameLibrarySurface,
   saveSurfaceToLibrary,
   switchLibrarySurface,
@@ -338,6 +342,71 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({ vfs, onEmitDesig
       setLibraryStatus(`Renamed the active surface to "${libraryName.trim()}".`);
     } catch (caught) {
       setLibraryStatus(describeLibraryError('Library rename', caught));
+    }
+  };
+
+  const [importText, setImportText] = useState('');
+
+  const copyLibrarySurface = (id: string) => {
+    const storage = browserStorage();
+    if (!storage) {
+      setLibraryStatus('Library duplicate refused: browser-local storage is unavailable.');
+      return;
+    }
+    try {
+      const copied = duplicateLibrarySurface(storage, id);
+      refreshLibrary(storage);
+      setLibraryStatus(
+        `Duplicated as "${copied.entry.name}" (${copied.entry.bundle.viewSpec.widgets.length} widget(s)).`,
+      );
+    } catch (caught) {
+      setLibraryStatus(describeLibraryError('Library duplicate', caught));
+    }
+  };
+
+  const moveLibraryEntry = (id: string, direction: 'up' | 'down') => {
+    const storage = browserStorage();
+    if (!storage) {
+      setLibraryStatus('Library move refused: browser-local storage is unavailable.');
+      return;
+    }
+    try {
+      moveLibrarySurface(storage, id, direction);
+      refreshLibrary(storage);
+      setLibraryStatus(`Moved "${id}" ${direction}.`);
+    } catch (caught) {
+      setLibraryStatus(describeLibraryError('Library move', caught));
+    }
+  };
+
+  const exportLibraryEntry = (id: string) => {
+    const storage = browserStorage();
+    if (!storage) {
+      setLibraryStatus('Library export refused: browser-local storage is unavailable.');
+      return;
+    }
+    try {
+      setImportText(exportLibrarySurface(storage, id));
+      setLibraryStatus(`Exported "${id}" into the box below — copy it to move the surface.`);
+    } catch (caught) {
+      setLibraryStatus(describeLibraryError('Library export', caught));
+    }
+  };
+
+  const importLibraryEntry = () => {
+    const storage = browserStorage();
+    if (!storage) {
+      setLibraryStatus('Library import refused: browser-local storage is unavailable.');
+      return;
+    }
+    try {
+      const imported = importLibrarySurface(storage, importText);
+      refreshLibrary(storage);
+      setLibraryStatus(
+        `Imported "${imported.entry.name}" (${imported.entry.bundle.viewSpec.widgets.length} widget(s)).`,
+      );
+    } catch (caught) {
+      setLibraryStatus(describeLibraryError('Library import', caught));
     }
   };
 
@@ -729,6 +798,40 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({ vfs, onEmitDesig
                 </span>
                 <button
                   type="button"
+                  data-library-move-up={entry.id}
+                  onClick={() => moveLibraryEntry(entry.id, 'up')}
+                  aria-label={`Move ${entry.name} up`}
+                  className="text-[11px] font-mono text-muted-foreground hover:text-primary"
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  data-library-move-down={entry.id}
+                  onClick={() => moveLibraryEntry(entry.id, 'down')}
+                  aria-label={`Move ${entry.name} down`}
+                  className="text-[11px] font-mono text-muted-foreground hover:text-primary"
+                >
+                  ↓
+                </button>
+                <button
+                  type="button"
+                  data-library-duplicate={entry.id}
+                  onClick={() => copyLibrarySurface(entry.id)}
+                  className="text-[10px] font-semibold text-foreground hover:text-primary"
+                >
+                  Duplicate
+                </button>
+                <button
+                  type="button"
+                  data-library-export={entry.id}
+                  onClick={() => exportLibraryEntry(entry.id)}
+                  className="text-[10px] font-semibold text-foreground hover:text-primary"
+                >
+                  Export
+                </button>
+                <button
+                  type="button"
                   data-library-delete={entry.id}
                   onClick={() => removeLibrarySurface(entry.id)}
                   className="ml-auto text-[10px] font-semibold text-red-600 dark:text-red-400 hover:underline"
@@ -739,6 +842,25 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({ vfs, onEmitDesig
             ))}
           </ul>
         )}
+        <div className="space-y-1">
+          <textarea
+            data-library-import
+            aria-label="Surface export or import JSON"
+            value={importText}
+            onChange={(event) => setImportText(event.target.value)}
+            placeholder="Export a surface, or paste exported JSON here to import it"
+            rows={3}
+            className="w-full rounded-md border border-border/60 bg-muted/20 px-2 py-1 text-[11px] font-mono text-foreground"
+          />
+          <button
+            type="button"
+            data-library-import-run
+            onClick={importLibraryEntry}
+            className="px-2.5 py-1.5 rounded-md bg-primary/10 border border-primary/20 text-primary text-xs font-semibold hover:bg-primary/20"
+          >
+            Import surface
+          </button>
+        </div>
         {libraryStatus !== null && (
           <p role="status" data-library-status className="text-xs font-semibold text-muted-foreground">
             {libraryStatus}
