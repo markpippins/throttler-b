@@ -7,9 +7,15 @@ import type { HealthStatus } from './data-views/types';
  * Systems tree navigator (item 4 option A, ratifying note `04ed1d88`).
  *
  * Ported from the Angular `hierarchy-nav.component` (System → Subsystem →
- * Feature). The port is deliberately read-only: expansion, selection, status
+ * Feature). The port is read-only by default: expansion, selection, status
  * badges and counts survive; inline rename, add/delete, colour editing, the
  * move/reparent modal, import/export and the spawn-plan modal do not.
+ *
+ * P5-N adds one opt-in structural affordance: with `readOnly={false}` and an
+ * `onFeatureMove` callback, a feature row offers a "move to another subsystem"
+ * select. The relic never mutates its props; it reports the move and the host
+ * applies `applyFeatureMove` (pure, immutable) to produce the next systems.
+ * Default rendering is unchanged, so existing designs and mounts see no select.
  *
  * Parentage comes from the design's own parent references: a subsystem's
  * `systemId` and a feature's `subsystemId` decide which node they hang under,
@@ -63,10 +69,42 @@ export interface HierarchyNavigatorProps {
   onToggleExpanded?: (id: string) => void;
   /** Theme used to resolve status badge treatment; defaults to theme-dark. */
   themeId?: ThemeId;
-  /** Read-only navigator (default). Structural mutations are not implemented. */
+  /** Read-only navigator (default). Set false with `onFeatureMove` to allow moves. */
   readOnly?: boolean;
+  /**
+   * Called when the user picks a new subsystem for a feature. The relic does
+   * not mutate its props; the host applies `applyFeatureMove` and re-renders.
+   * No callback (or `readOnly`) means no move control is rendered.
+   */
+  onFeatureMove?: (move: HierarchyFeatureMove) => void;
   title?: string;
   className?: string;
+}
+
+/** One request to move a feature to another subsystem (any system). */
+export interface HierarchyFeatureMove {
+  featureId: string;
+  /** The subsystem the feature is in now; a mismatch is refused as a stale move. */
+  fromSubsystemId: string;
+  toSubsystemId: string;
+  /** Insert position in the target; omitted appends. Clamped to the list. */
+  toIndex?: number;
+}
+
+export type HierarchyMoveErrorCode =
+  | 'UNKNOWN_FEATURE'
+  | 'STALE_MOVE'
+  | 'UNKNOWN_SUBSYSTEM'
+  | 'SAME_SUBSYSTEM';
+
+export class HierarchyMoveError extends Error {
+  readonly code: HierarchyMoveErrorCode;
+
+  constructor(code: HierarchyMoveErrorCode, message: string) {
+    super(message);
+    this.name = 'HierarchyMoveError';
+    this.code = code;
+  }
 }
 
 export interface HierarchyVisibleNode {
@@ -190,6 +228,84 @@ export function normaliseHierarchy(
   return { systems: out, duplicateIds, orphanIds };
 }
 
+/**
+ * Applies one feature move to a systems tree and returns a new tree; the input
+ * is never mutated. The feature carries its new `subsystemId`, so the declared
+ * parent matches where the array put it (see `normaliseHierarchy`).
+ *
+ * Call it on the canonical tree (`normaliseHierarchy(systems).systems`) so the
+ * arrays and the declared parents agree. Refusals are coded: unknown feature,
+ * a stale `fromSubsystemId`, an unknown target, and a move to the same
+ * subsystem (nothing to do). Targets may sit in any system, which is what makes
+ * this a cross-system move.
+ */
+export function applyFeatureMove(
+  systems: readonly HierarchySystem[],
+  move: HierarchyFeatureMove,
+): HierarchySystem[] {
+  const next: HierarchySystem[] = systems.map((system) => ({
+    ...system,
+    subsystems: (system.subsystems ?? []).map(
+      (subsystem): HierarchySubsystem => ({
+        ...subsystem,
+        features: [...(subsystem.features ?? [])],
+      }),
+    ),
+  }));
+
+  let source: HierarchySubsystem | undefined;
+  let featureIndex = -1;
+  for (const system of next) {
+    const subsystem = system.subsystems.find((candidate) =>
+      candidate.features.some((feature) => feature.id === move.featureId),
+    );
+    if (!subsystem) continue;
+    source = subsystem;
+    featureIndex = subsystem.features.findIndex((feature) => feature.id === move.featureId);
+    break;
+  }
+  if (!source || featureIndex < 0) {
+    throw new HierarchyMoveError(
+      'UNKNOWN_FEATURE',
+      `[HierarchyNavigator] no feature "${move.featureId}" in this tree`,
+    );
+  }
+  if (source.id !== move.fromSubsystemId) {
+    throw new HierarchyMoveError(
+      'STALE_MOVE',
+      `[HierarchyNavigator] feature "${move.featureId}" is in "${source.id}", not "${move.fromSubsystemId}"`,
+    );
+  }
+  const target = next
+    .flatMap((system) => system.subsystems)
+    .find((subsystem) => subsystem.id === move.toSubsystemId);
+  if (!target) {
+    throw new HierarchyMoveError(
+      'UNKNOWN_SUBSYSTEM',
+      `[HierarchyNavigator] no subsystem "${move.toSubsystemId}" to move into`,
+    );
+  }
+  if (target.id === source.id) {
+    throw new HierarchyMoveError(
+      'SAME_SUBSYSTEM',
+      `[HierarchyNavigator] feature "${move.featureId}" already belongs to "${target.id}"`,
+    );
+  }
+
+  const sourceFeatures = [...source.features];
+  const [feature] = sourceFeatures.splice(featureIndex, 1);
+  source.features = sourceFeatures;
+
+  const targetFeatures = [...target.features];
+  const index =
+    move.toIndex === undefined
+      ? targetFeatures.length
+      : Math.max(0, Math.min(move.toIndex, targetFeatures.length));
+  targetFeatures.splice(index, 0, { ...(feature as HierarchyFeature), subsystemId: target.id });
+  target.features = targetFeatures;
+  return next;
+}
+
 /** Visible node order for the current expansion set (depth-first). */
 export function flattenHierarchy(
   systems: readonly HierarchySystem[],
@@ -304,6 +420,7 @@ export const HierarchyNavigator: React.FC<HierarchyNavigatorProps> = ({
   onToggleExpanded,
   themeId,
   readOnly = true,
+  onFeatureMove,
   title = 'Systems',
   className = '',
 }) => {
@@ -405,6 +522,7 @@ export const HierarchyNavigator: React.FC<HierarchyNavigatorProps> = ({
     isExpanded: boolean,
     childCount: number,
     parentId: string | null,
+    trailing?: React.ReactNode,
   ) => {
     const selected = activeSelection === id;
     const warning = duplicateIds.has(id)
@@ -469,6 +587,7 @@ export const HierarchyNavigator: React.FC<HierarchyNavigatorProps> = ({
         {kind !== 'feature' && (
           <span className="shrink-0 font-mono text-[9px] text-muted-foreground">{childCount}</span>
         )}
+        {trailing}
         {badge(effectiveStatus)}
       </div>
     );
@@ -493,21 +612,58 @@ export const HierarchyNavigator: React.FC<HierarchyNavigatorProps> = ({
         </div>
         {isExpanded && (
           <div role="group">
-            {subsystem.features.map((feature) => (
-              <div key={feature.id} style={{ paddingLeft: 28 }}>
-                {nodeRow(
-                  feature.id,
-                  feature.name,
-                  'feature',
-                  3,
-                  feature.status,
-                  false,
-                  false,
-                  0,
-                  subsystem.id,
-                )}
-              </div>
-            ))}
+            {subsystem.features.map((feature) => {
+              const moveControl =
+                !readOnly && onFeatureMove ? (
+                  <select
+                    data-feature-move={feature.id}
+                    aria-label={`Move ${feature.name} to another subsystem`}
+                    value=""
+                    onClick={(event) => event.stopPropagation()}
+                    onMouseDown={(event) => event.stopPropagation()}
+                    onChange={(event) => {
+                      event.stopPropagation();
+                      const toSubsystemId = event.target.value;
+                      if (!toSubsystemId) return;
+                      onFeatureMove({
+                        featureId: feature.id,
+                        fromSubsystemId: subsystem.id,
+                        toSubsystemId,
+                      });
+                    }}
+                    className="shrink-0 rounded border border-border/60 bg-muted/20 px-1 py-0.5 font-mono text-[9px] text-muted-foreground"
+                  >
+                    <option value="">Move…</option>
+                    {tree.map((targetSystem) => (
+                      <optgroup key={targetSystem.id} label={targetSystem.name}>
+                        {targetSystem.subsystems
+                          .filter((candidate) => candidate.id !== subsystem.id)
+                          .map((candidate) => (
+                            <option key={candidate.id} value={candidate.id}>
+                              {candidate.name}
+                            </option>
+                          ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                ) : null;
+              return (
+                <div key={feature.id} style={{ paddingLeft: 28 }}>
+                  {nodeRow(
+                    feature.id,
+                    feature.name,
+                    'feature',
+                    3,
+                    feature.status,
+                    false,
+                    false,
+                    0,
+                    subsystem.id,
+                    moveControl,
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
