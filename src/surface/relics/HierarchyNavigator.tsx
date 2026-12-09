@@ -17,6 +17,12 @@ import type { HealthStatus } from './data-views/types';
  * applies `applyFeatureMove` (pure, immutable) to produce the next systems.
  * Default rendering is unchanged, so existing designs and mounts see no select.
  *
+ * P5-O adds the other two structural edits on the same pattern: with
+ * `readOnly={false}` and the matching callback, a feature row offers a remove
+ * control and a subsystem row offers a rename field. `removeFeature` and
+ * `renameSubsystem` are pure and kept next to `applyFeatureMove`, so the relic
+ * remains a pure function of its props.
+ *
  * Parentage comes from the design's own parent references: a subsystem's
  * `systemId` and a feature's `subsystemId` decide which node they hang under,
  * even when they are declared inside a different container. Nodes that declare
@@ -69,7 +75,7 @@ export interface HierarchyNavigatorProps {
   onToggleExpanded?: (id: string) => void;
   /** Theme used to resolve status badge treatment; defaults to theme-dark. */
   themeId?: ThemeId;
-  /** Read-only navigator (default). Set false with `onFeatureMove` to allow moves. */
+  /** Read-only navigator (default). Set false with a callback to allow edits. */
   readOnly?: boolean;
   /**
    * Called when the user picks a new subsystem for a feature. The relic does
@@ -77,6 +83,10 @@ export interface HierarchyNavigatorProps {
    * No callback (or `readOnly`) means no move control is rendered.
    */
   onFeatureMove?: (move: HierarchyFeatureMove) => void;
+  /** Called when the user removes a feature; the host applies `removeFeature`. */
+  onFeatureRemove?: (removal: HierarchyFeatureRemoval) => void;
+  /** Called when the user renames a subsystem; the host applies `renameSubsystem`. */
+  onSubsystemRename?: (rename: HierarchySubsystemRename) => void;
   title?: string;
   className?: string;
 }
@@ -95,8 +105,14 @@ export type HierarchyMoveErrorCode =
   | 'UNKNOWN_FEATURE'
   | 'STALE_MOVE'
   | 'UNKNOWN_SUBSYSTEM'
-  | 'SAME_SUBSYSTEM';
+  | 'SAME_SUBSYSTEM'
+  | 'EMPTY_NAME';
 
+/**
+ * The coded refusal for every structural edit in this relic (move, remove,
+ * rename). The name predates remove/rename; the class stays so hosts and
+ * suites catch one type, and the `code` says exactly what was refused.
+ */
 export class HierarchyMoveError extends Error {
   readonly code: HierarchyMoveErrorCode;
 
@@ -105,6 +121,19 @@ export class HierarchyMoveError extends Error {
     this.name = 'HierarchyMoveError';
     this.code = code;
   }
+}
+
+/** One request to remove a feature from its subsystem. */
+export interface HierarchyFeatureRemoval {
+  featureId: string;
+  /** The subsystem the feature is in now; a mismatch is refused as a stale edit. */
+  fromSubsystemId?: string;
+}
+
+/** One request to rename a subsystem (its displayed label; the id never changes). */
+export interface HierarchySubsystemRename {
+  subsystemId: string;
+  name: string;
 }
 
 export interface HierarchyVisibleNode {
@@ -239,11 +268,9 @@ export function normaliseHierarchy(
  * subsystem (nothing to do). Targets may sit in any system, which is what makes
  * this a cross-system move.
  */
-export function applyFeatureMove(
-  systems: readonly HierarchySystem[],
-  move: HierarchyFeatureMove,
-): HierarchySystem[] {
-  const next: HierarchySystem[] = systems.map((system) => ({
+/** A fresh systems tree: every array is new, so helpers never mutate the input. */
+function cloneTree(systems: readonly HierarchySystem[]): HierarchySystem[] {
+  return systems.map((system) => ({
     ...system,
     subsystems: (system.subsystems ?? []).map(
       (subsystem): HierarchySubsystem => ({
@@ -252,6 +279,79 @@ export function applyFeatureMove(
       }),
     ),
   }));
+}
+
+/**
+ * Removes one feature from its subsystem and returns a new tree; the input is
+ * never mutated. The feature's subsystem may be given to guard against a stale
+ * caller: a mismatch is refused rather than removing the wrong node. Siblings,
+ * the subsystem and the other systems are left as they were (an emptied
+ * subsystem still renders; it is not deleted implicitly).
+ *
+ * Refusals: `UNKNOWN_FEATURE`, `STALE_MOVE`.
+ */
+export function removeFeature(
+  systems: readonly HierarchySystem[],
+  removal: HierarchyFeatureRemoval,
+): HierarchySystem[] {
+  const next = cloneTree(systems);
+  for (const system of next) {
+    for (const subsystem of system.subsystems) {
+      const index = subsystem.features.findIndex((feature) => feature.id === removal.featureId);
+      if (index < 0) continue;
+      if (removal.fromSubsystemId !== undefined && subsystem.id !== removal.fromSubsystemId) {
+        throw new HierarchyMoveError(
+          'STALE_MOVE',
+          `[HierarchyNavigator] feature "${removal.featureId}" is in "${subsystem.id}", not "${removal.fromSubsystemId}"`,
+        );
+      }
+      subsystem.features = subsystem.features.filter((_, position) => position !== index);
+      return next;
+    }
+  }
+  throw new HierarchyMoveError(
+    'UNKNOWN_FEATURE',
+    `[HierarchyNavigator] no feature "${removal.featureId}" to remove`,
+  );
+}
+
+/**
+ * Renames a subsystem's displayed label and returns a new tree; the id never
+ * changes and the input is never mutated. Names are labels, not keys, so a
+ * duplicate name is allowed. The name is trimmed; a blank one is refused.
+ *
+ * Refusals: `UNKNOWN_SUBSYSTEM`, `EMPTY_NAME`.
+ */
+export function renameSubsystem(
+  systems: readonly HierarchySystem[],
+  rename: HierarchySubsystemRename,
+): HierarchySystem[] {
+  const name = typeof rename.name === 'string' ? rename.name.trim() : '';
+  if (name.length === 0) {
+    throw new HierarchyMoveError(
+      'EMPTY_NAME',
+      `[HierarchyNavigator] subsystem "${rename.subsystemId}" needs a non-empty name`,
+    );
+  }
+  const next = cloneTree(systems);
+  const target = next
+    .flatMap((system) => system.subsystems)
+    .find((subsystem) => subsystem.id === rename.subsystemId);
+  if (!target) {
+    throw new HierarchyMoveError(
+      'UNKNOWN_SUBSYSTEM',
+      `[HierarchyNavigator] no subsystem "${rename.subsystemId}" to rename`,
+    );
+  }
+  target.name = name;
+  return next;
+}
+
+export function applyFeatureMove(
+  systems: readonly HierarchySystem[],
+  move: HierarchyFeatureMove,
+): HierarchySystem[] {
+  const next: HierarchySystem[] = cloneTree(systems);
 
   let source: HierarchySubsystem | undefined;
   let featureIndex = -1;
@@ -421,6 +521,8 @@ export const HierarchyNavigator: React.FC<HierarchyNavigatorProps> = ({
   themeId,
   readOnly = true,
   onFeatureMove,
+  onFeatureRemove,
+  onSubsystemRename,
   title = 'Systems',
   className = '',
 }) => {
@@ -595,6 +697,30 @@ export const HierarchyNavigator: React.FC<HierarchyNavigatorProps> = ({
 
   const renderSubsystem = (subsystem: HierarchySubsystem, systemId: string): React.ReactNode => {
     const isExpanded = expanded.has(subsystem.id) && subsystem.features.length > 0;
+    const submitRename = (input: HTMLInputElement) => {
+      const value = input.value.trim();
+      if (value.length === 0 || value === subsystem.name) return;
+      onSubsystemRename?.({ subsystemId: subsystem.id, name: value });
+    };
+    const renameControl =
+      !readOnly && onSubsystemRename ? (
+        <input
+          key={subsystem.name}
+          data-subsystem-rename={subsystem.id}
+          defaultValue={subsystem.name}
+          aria-label={`Rename ${subsystem.name}`}
+          onClick={(event) => event.stopPropagation()}
+          onMouseDown={(event) => event.stopPropagation()}
+          onBlur={(event) => submitRename(event.target)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            event.stopPropagation();
+            submitRename(event.currentTarget);
+          }}
+          className="w-20 shrink-0 rounded border border-border/60 bg-muted/20 px-1 py-0.5 font-mono text-[9px] text-muted-foreground"
+        />
+      ) : null;
     return (
       <div key={subsystem.id} role="group">
         <div style={{ paddingLeft: 14 }}>
@@ -608,6 +734,7 @@ export const HierarchyNavigator: React.FC<HierarchyNavigatorProps> = ({
             isExpanded,
             subsystem.features.length,
             systemId,
+            renameControl,
           )}
         </div>
         {isExpanded && (
@@ -644,9 +771,31 @@ export const HierarchyNavigator: React.FC<HierarchyNavigatorProps> = ({
                             </option>
                           ))}
                       </optgroup>
-                    ))}
+                                        ))}
                   </select>
                 ) : null;
+              const removeControl =
+                !readOnly && onFeatureRemove ? (
+                  <button
+                    type="button"
+                    data-feature-remove={feature.id}
+                    aria-label={`Remove ${feature.name}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onFeatureRemove({ featureId: feature.id, fromSubsystemId: subsystem.id });
+                    }}
+                    className="shrink-0 rounded px-1 font-mono text-[9px] text-muted-foreground hover:text-foreground"
+                  >
+                    ×
+                  </button>
+                ) : null;
+              const trailing = removeControl || moveControl ? (
+                <>
+                  {removeControl}
+                  {moveControl}
+                </>
+              ) : null;
+
               return (
                 <div key={feature.id} style={{ paddingLeft: 28 }}>
                   {nodeRow(
@@ -659,7 +808,7 @@ export const HierarchyNavigator: React.FC<HierarchyNavigatorProps> = ({
                     false,
                     0,
                     subsystem.id,
-                    moveControl,
+                    trailing,
                   )}
                 </div>
               );

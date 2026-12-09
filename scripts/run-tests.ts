@@ -74,6 +74,7 @@ import { runSurfaceEventWiringConformance } from '../src/surface/tests/surfaceEv
 import { runWidgetTypePinConformance } from '../src/surface/tests/widgetTypePin.test.js';
 import { runSurfaceLibraryPolishConformance } from '../src/surface/tests/surfaceLibraryPolish.test.js';
 import { runHierarchyMoveConformance } from '../src/surface/tests/hierarchyMove.test.js';
+import { runHierarchyEditConformance } from '../src/surface/tests/hierarchyEdit.test.js';
 import { runSlotGuardConformance as pcSlotGuards } from '../typescript/projection-core/src/runtime/slotGuards.test.js';
 import { runSlotGuardConformance as uiSlotGuards } from '../widgets/surface-ui/src/core/runtime/slotGuards.test.js';
 import { runSlotGuardSurfaceConformance } from '../src/surface/tests/slotGuards.test.js';
@@ -137,6 +138,7 @@ const SUITES: ReadonlyArray<{ name: string; run: Runnable }> = [
   { name: 'surface/widget-type', run: runWidgetTypePinConformance },
   { name: 'surface/library-polish', run: runSurfaceLibraryPolishConformance },
   { name: 'surface/hierarchy-move', run: runHierarchyMoveConformance },
+  { name: 'surface/hierarchy-edit', run: runHierarchyEditConformance },
   { name: 'surface/slot-guards', run: runSlotGuardSurfaceConformance },
   { name: 'projection-core/slot-guards', run: pcSlotGuards },
   { name: 'surface-ui/slot-guards', run: uiSlotGuards },
