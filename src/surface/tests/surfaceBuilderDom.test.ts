@@ -43,6 +43,7 @@ import {
   SurfaceBuilderError,
   SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY,
 } from '../core/surfaceBuilderModel';
+import { registerRelicStubs } from './relicStubs';
 
 function ok(condition: unknown, message: string): void {
   if (!condition) throw new Error(message);
@@ -118,6 +119,10 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
   logs: string[];
 }> {
   const logs: string[] = [];
+  // Placed roles name their relic, so the host must know the relic ids before a
+  // compile can declare the mount complete. React-free stubs keep this suite
+  // headless.
+  registerRelicStubs();
 
   // ── Model: palette curation + refusals (no DOM) ──
   {
@@ -503,10 +508,16 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
       ),
       'the mount status reports every compiled widget mounted',
     );
-    const mountedText = fullView!.textContent ?? '';
-    ok(mountedText.includes('Data Table'), 'the mounted generic DataTable renders');
-    ok(mountedText.includes('Kanban Board'), 'the mounted generic KanbanBoard renders');
-    ok(mountedText.includes('generic runtime widgets'), 'the full view labels generic rendering (option C)');
+    ok(
+      (container.querySelector('[data-mount-plan]')?.textContent ?? '').includes(
+        'relic-wr-reducer-board',
+      ),
+      'the compiled mount plan names the relic type the placement chose',
+    );
+    ok(
+      (fullView!.textContent ?? '').includes('generic runtime widgets'),
+      'the full view labels generic rendering (option C)',
+    );
 
     flushSync(() => click('[data-mount-view-exit]'));
     equal(container.querySelector('[data-mount-view]'), null, 'exit closes the full view');

@@ -51,6 +51,12 @@ export interface GridSplit {
 export interface LayoutPlacement {
   roleId: string;
   capability: CapabilityId;
+  /**
+   * Optional exact widget type this placement mounts (for a palette relic, its
+   * relic id). Absent = the P5-E capability pin decides the type at compile time,
+   * so surfaces authored before this field keep their byte-identical output.
+   */
+  widgetType?: string;
   priority?: PriorityLevel;
   density?: DensitySetting;
 }
@@ -207,6 +213,9 @@ export function validateSurfaceLayoutModel(model: unknown): LayoutValidationResu
       }
       if (!isNonEmptyString(placement.capability)) {
         errors.push(`role "${placement.roleId}" has no capability`);
+      }
+      if (placement.widgetType !== undefined && !isNonEmptyString(placement.widgetType)) {
+        errors.push(`role "${placement.roleId}" has an invalid widgetType`);
       }
     }
   }
@@ -366,7 +375,12 @@ export function toDesignIR(model: SurfaceLayoutModel): LayoutDesignIR {
         capability: { id: placement.capability },
         priority: placement.priority,
         density: placement.density,
-        constraints: { layoutBias: regionKindToLayoutBias(region.kind) },
+        constraints: {
+          layoutBias: regionKindToLayoutBias(region.kind),
+          ...(typeof placement.widgetType === 'string' && placement.widgetType.trim().length > 0
+            ? { widgetType: placement.widgetType.trim() }
+            : {}),
+        },
       };
     }
   }
@@ -416,9 +430,15 @@ export function fromDesignIR(ir: DesignIR, surfaceId = 'main'): SurfaceLayoutMod
       byKind.set(kind, region);
       regions.push(region);
     }
+    const widgetType =
+      typeof role.constraints?.widgetType === 'string' &&
+      role.constraints.widgetType.trim().length > 0
+        ? role.constraints.widgetType.trim()
+        : undefined;
     region.placements.push({
       roleId,
       capability: role.capability.id,
+      ...(widgetType !== undefined ? { widgetType } : {}),
       priority: role.priority,
       density: role.density,
     });

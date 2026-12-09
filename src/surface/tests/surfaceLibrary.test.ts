@@ -38,6 +38,7 @@ import {
   SurfaceBuilderError,
   type BuilderViewSpecStorage,
 } from '../core/surfaceBuilderModel';
+import { registerRelicStubs } from './relicStubs';
 import type { SurfaceLayoutModel } from '../core/surfaceLayoutModel';
 import {
   activeLibrarySurface,
@@ -168,6 +169,10 @@ export async function runSurfaceLibraryConformance(): Promise<{
   logs: string[];
 }> {
   const logs: string[] = [];
+  // Placed roles name their relic, so the host must know the relic ids before a
+  // compile can declare the mount complete. React-free stubs keep this suite
+  // headless (it renders no relic).
+  registerRelicStubs();
 
   // ── Model: create, name, list (no DOM) ──────────────────────────────────
   {

@@ -24,6 +24,7 @@ import {
   seedBuilderSurface,
   SurfaceBuilderError,
 } from '../core/surfaceBuilderModel';
+import { withRelicStubs } from './relicStubs';
 import {
   clearHostWidgets,
   createHostWidgetRegistry,
@@ -120,15 +121,27 @@ async function withDom(run: (window: Window) => Promise<void>): Promise<void> {
   }
 }
 
-/** A compiled, completeness-verified spec whose first widget names the host type. */
-function hostWidgetSpec(): ReturnType<typeof compileBuilderSurface>['viewSpec'] {
+/**
+ * A compiled spec built from pinned (capability-only) placements, so this suite
+ * exercises the seam rather than the relic ids. Deleting `widgetType` is exactly
+ * what a surface saved before that field existed carries.
+ */
+function pinnedWidgetSpec(relicIds: string[]): ReturnType<typeof compileBuilderSurface>['viewSpec'] {
   const palette = buildBuilderPalette(widgetAbsorptionService.getHarvestedWidgets());
   let model = seedBuilderSurface();
-  model = placeRelic(model, 'relic-wr-reducer-board', 'main', palette);
-  model = placeRelic(model, 'relic-hierarchy-navigator', 'main', palette);
-  const spec = JSON.parse(JSON.stringify(compileBuilderSurface(model).viewSpec)) as ReturnType<
-    typeof compileBuilderSurface
-  >['viewSpec'];
+  for (const relicId of relicIds) model = placeRelic(model, relicId, 'main', palette);
+  const pinned = JSON.parse(JSON.stringify(model)) as typeof model;
+  for (const region of pinned.regions) {
+    for (const placement of region.placements) delete (placement as { widgetType?: string }).widgetType;
+  }
+  return compileBuilderSurface(pinned).viewSpec;
+}
+
+/** A compiled, completeness-verified spec whose first widget names the host type. */
+function hostWidgetSpec(): ReturnType<typeof compileBuilderSurface>['viewSpec'] {
+  const spec = JSON.parse(
+    JSON.stringify(pinnedWidgetSpec(['relic-wr-reducer-board', 'relic-hierarchy-navigator'])),
+  ) as ReturnType<typeof compileBuilderSurface>['viewSpec'];
   spec.widgets[0]!.widget.type = HOST_WIDGET_TYPE;
   return spec;
 }
@@ -247,11 +260,8 @@ export async function runHostWidgetSeamConformance(): Promise<{
         'seam dom: host widget mounts and renders beside a default; clearing the seam refuses the same spec',
       );
 
-      // ── Regression: a default-only spec still mounts unchanged. ──
-      const palette = buildBuilderPalette(widgetAbsorptionService.getHarvestedWidgets());
-      let plain = seedBuilderSurface();
-      plain = placeRelic(plain, 'relic-hierarchy-navigator', 'main', palette);
-      const plainSpec = compileBuilderSurface(plain).viewSpec;
+      // ── Regression: a pinned (no named type) spec still mounts unchanged. ──
+      const plainSpec = pinnedWidgetSpec(['relic-hierarchy-navigator']);
       const plainHost = document.createElement('div');
       document.body.appendChild(plainHost);
       const plainMounted = mountBuilderSurfaceView(plainSpec, plainHost);

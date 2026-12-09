@@ -469,8 +469,9 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({ vfs, onEmitDesig
         <h2 className="text-base font-bold text-foreground">Surface Builder — palette + placement</h2>
         <p className="text-xs text-muted-foreground mt-0.5">
           Five read-only relics (D4). Select a region, then place a relic by clicking it, or
-          drag a palette entry onto a region. Plain relics only — no hosts (D3). Wire placed
-          roles and edit the DesignIR JSON below (P5-C / P5-D).
+          drag a palette entry onto a region. A placed relic names its own widget type, so the
+          relic you click is the relic that mounts. Plain relics only — no hosts (D3). Wire
+          placed roles and edit the DesignIR JSON below (P5-C / P5-D).
         </p>
       </header>
 
@@ -748,8 +749,9 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({ vfs, onEmitDesig
       <section data-viewspec-persistence aria-label="ViewSpec JSON persistence" className="space-y-2">
         <h3 className="text-sm font-bold text-foreground">ViewSpec JSON — browser-local save/load (P5-E)</h3>
         <p className="text-[11px] text-muted-foreground">
-          Authored roles are pinned to registered widget types, and every compiled widget is
-          verified before the mount is declared complete. Saving writes the compiled ViewSpec and
+          A placed relic names its widget type; a role without a name keeps the capability pin to
+          a registered widget type. Every compiled widget is verified before the mount is
+          declared complete. Saving writes the compiled ViewSpec and
           its DesignIR to localStorage; loading restores the model, re-verifies every widget, and
           refuses a load whose ViewSpec no longer matches its DesignIR.
         </p>

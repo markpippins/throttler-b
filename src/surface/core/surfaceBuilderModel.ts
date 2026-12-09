@@ -116,6 +116,13 @@ export class SurfaceBuilderError extends Error {
  * runtime. Mountability therefore consults the seam, not just the core
  * defaults; the pin table stays default-only so authored output does not
  * depend on which host widgets happen to be registered.
+ *
+ * P5-L (pin contract, option B): a placement also names the relic it placed,
+ * and the compiler honours that name (`constraints.widgetType`) instead of the
+ * capability selection. The pin is still the fallback for every role without a
+ * name, so surfaces saved before this field existed keep their exact output.
+ * Three of the five palette relics share `EntityCollection`, which is why the
+ * name is needed at all: without it, they all compiled to `DataTable`.
  */
 export interface BuilderWidgetPin {
   capability: CapabilityId;
@@ -344,7 +351,12 @@ export function placeRelic(
       `[SurfaceBuilder] unknown region "${regionId}"`,
     );
   }
-  target.placements.push({ roleId, capability: entry.capability });
+  /* The placement names the exact relic as well as its capability, so the
+   * relic the user clicked is the relic that mounts. The capability stays for
+   * contract and layout; `widgetType` is the optional explicit pin the compiler
+   * honours. Surfaces saved before this field existed carry no `widgetType` and
+   * keep the P5-E capability pin. */
+  target.placements.push({ roleId, capability: entry.capability, widgetType: entry.relicId });
   return createSurfaceLayoutModel(next);
 }
 
@@ -398,7 +410,12 @@ export function applyDesignIREdit(ir: unknown, currentModel: SurfaceLayoutModel)
 
   const roles = (document.roles ?? {}) as Record<
     string,
-    { capability?: { id?: string }; priority?: PriorityLevel; density?: DensitySetting; constraints?: { layoutBias?: string } }
+    {
+      capability?: { id?: string };
+      priority?: PriorityLevel;
+      density?: DensitySetting;
+      constraints?: { layoutBias?: string; widgetType?: string };
+    }
   >;
   const roleIds = Object.keys(roles);
   if (roleIds.length === 0) {
@@ -427,9 +444,15 @@ export function applyDesignIREdit(ir: unknown, currentModel: SurfaceLayoutModel)
         `[SurfaceBuilder] edited DesignIR role "${roleId}" has no capability id`,
       );
     }
+    const widgetType =
+      typeof role.constraints?.widgetType === 'string' &&
+      role.constraints.widgetType.trim().length > 0
+        ? role.constraints.widgetType.trim()
+        : undefined;
     region.placements.push({
       roleId,
       capability: capability as CapabilityId,
+      ...(widgetType !== undefined ? { widgetType } : {}),
       priority: role.priority,
       density: role.density,
     });
