@@ -26,6 +26,7 @@ import {
   importLibrarySurface,
   listLibrarySurfaces,
   moveLibrarySurface,
+  reidentifyDuplicateLibrarySurfaces,
   renameLibrarySurface,
   saveSurfaceToLibrary,
   switchLibrarySurface,
@@ -504,7 +505,17 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     if (libraryRestoredRef.current) return;
     libraryRestoredRef.current = true;
     const storage = browserStorage();
-    if (!storage || activeLibraryId === null) return;
+    if (!storage) return;
+    // One-time repair: libraries written before duplicates minted their own
+    // DesignIR id get a fresh id per copy, so both copies can be saved. The
+    // pass is idempotent and writes only when an entry changed.
+    try {
+      const repaired = reidentifyDuplicateLibrarySurfaces(storage);
+      if (repaired.changed.length > 0) refreshLibrary(storage);
+    } catch (caught) {
+      setLibraryStatus(describeLibraryError('Library identity repair', caught));
+    }
+    if (activeLibraryId === null) return;
     try {
       const loaded = switchLibrarySurface(storage, activeLibraryId, model);
       setModel(loaded.model);
