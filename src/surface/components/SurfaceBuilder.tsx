@@ -7,7 +7,6 @@ import {
   compileBuilderSurface,
   createFixtureVfs,
   loadBuilderViewSpec,
-  placeRelic,
   saveBuilderViewSpec,
   seedBuilderSurface,
   SurfaceBuilderError,
@@ -34,6 +33,7 @@ import {
   type SurfaceLibraryPreview,
 } from '../core/surfaceLibrary';
 import type { SurfaceLayoutModel } from '../core/surfaceLayoutModel';
+import { draftSurfaceTarget, placeRelicAtTarget } from '../core/surfaceTarget';
 import {
   createEventWiring,
   inputPortsForRole,
@@ -538,7 +538,18 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       return;
     }
     try {
-      const next = placeRelic(model, relicId, regionId, palette);
+      // P5-Q: resolve the surface address before the edit. The address is the
+      // current draft; the helper refuses a stale or unknown target instead of
+      // editing whatever model happens to be mounted.
+      const next = placeRelicAtTarget(
+        browserStorage(),
+        model,
+        draftSurfaceTarget(model.surfaceId),
+        null,
+        relicId,
+        regionId,
+        palette,
+      ).model;
       setModel(next);
       store.save(next);
       setError(null);
