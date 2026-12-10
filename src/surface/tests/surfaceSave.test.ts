@@ -7,9 +7,10 @@
  *  - a target that disappeared after resolution refuses `LIBRARY_NOT_FOUND`,
  *    a corrupt library `LIBRARY_INVALID`, and a model from another surface
  *    `UNKNOWN_TARGET` — none of them writes;
- *  - two library entries that share a DesignIR surface id (duplicates) are
- *    never confused: a save into either entry refuses `AMBIGUOUS_TARGET` and
- *    writes nothing, and the same target saves once the duplicate is gone;
+ *  - two library entries that share a DesignIR surface id are never confused:
+ *    a save into either refuses `AMBIGUOUS_TARGET` and writes nothing;
+ *  - a duplicated surface mints its own DesignIR identity, so a unique source
+ *    and its copy both save, and the guard still refuses any shared pair;
  *  - a draft target creates a new entry, and a missing or duplicate name
  *    refuses with the library's existing codes;
  *  - publish is `skipped` when no service URL is configured, `sent` on 2xx,
@@ -236,7 +237,114 @@ export async function runSurfaceSaveConformance(): Promise<{
     equal(storage.writes, writesBefore, 'a wrong model writes nothing');
   }
 
-  // ── Duplicate entries that share a DesignIR surface id are never confused ─
+  // ── Entries that share a DesignIR surface id are refused; a duplicate gets
+  //    its own identity and saves again ─────────────────────────────────────
+  {
+    const storage = countingStorage();
+    const alpha = saveSurfaceToLibrary(storage, 'Alpha', draft, '2026-12-10T01:00:00.000Z');
+    const beta = saveSurfaceToLibrary(storage, 'Beta', draft, '2026-12-10T01:05:00.000Z');
+    equal(
+      beta.entry.bundle.designIR.id,
+      alpha.entry.bundle.designIR.id,
+      'two saves from one draft share the DesignIR surface id',
+    );
+    const resolvedAlpha = resolveSurfaceTarget(
+      storage,
+      draft,
+      librarySurfaceTarget(alpha.entry.id),
+    );
+    const resolvedBeta = resolveSurfaceTarget(storage, draft, librarySurfaceTarget(beta.entry.id));
+    equal(
+      resolvedBeta.model.surfaceId,
+      resolvedAlpha.model.surfaceId,
+      'both entries restore models with the same surface id',
+    );
+    const editedAlpha = placeRelic(resolvedAlpha.model, 'relic-hierarchy-navigator', 'main', palette);
+    equal(
+      editedAlpha.surfaceId,
+      resolvedAlpha.model.surfaceId,
+      'the edited model still carries the shared surface id, so the surface id alone cannot tell the entries apart',
+    );
+    const writesBefore = storage.writes;
+
+    await rejectsCode(
+      () => saveSurfaceAtTarget(storage, resolvedAlpha, editedAlpha, { service: noService }),
+      'AMBIGUOUS_TARGET',
+      'a save into one of two entries that share a DesignIR surface id',
+    );
+    equal(storage.writes, writesBefore, 'an ambiguous save writes nothing');
+    equal(
+      placementsOf(findLibrarySurface(storage, alpha.entry.id).bundle.designIR.layoutTree),
+      1,
+      'the shared entry kept its stored bundle',
+    );
+
+    // The other entry of the pair is refused the same way: neither model can
+    // be attributed, so no direction of the confusion is allowed.
+    await rejectsCode(
+      () => saveSurfaceAtTarget(storage, resolvedBeta, resolvedBeta.model, { service: noService }),
+      'AMBIGUOUS_TARGET',
+      'a save into the other entry of the pair',
+    );
+    equal(storage.writes, writesBefore, 'neither direction of the pair writes');
+
+    // A duplicate now mints its own DesignIR identity, so it escapes the
+    // guard and can be saved while the shared pair still exists.
+    const copy = duplicateLibrarySurface(
+      storage,
+      alpha.entry.id,
+      'Alpha copy',
+      '2026-12-10T01:06:00.000Z',
+    );
+    ok(
+      copy.entry.bundle.designIR.id !== alpha.entry.bundle.designIR.id,
+      'the duplicate gets its own DesignIR surface id',
+    );
+    const resolvedCopy = resolveSurfaceTarget(storage, draft, librarySurfaceTarget(copy.entry.id));
+    equal(
+      resolvedCopy.model.surfaceId,
+      copy.entry.bundle.designIR.id,
+      'the duplicate resolves on its own id',
+    );
+    const editedCopy = placeRelic(resolvedCopy.model, 'relic-hierarchy-navigator', 'main', palette);
+    const savedCopy = await saveSurfaceAtTarget(storage, resolvedCopy, editedCopy, {
+      savedAt: '2026-12-10T06:00:00.000Z',
+      service: noService,
+    });
+    equal(savedCopy.entry.id, copy.entry.id, 'the duplicate saves');
+    equal(
+      savedCopy.entry.bundle.designIR.id,
+      copy.entry.bundle.designIR.id,
+      'the save keeps the new identity',
+    );
+    equal(
+      placementsOf(findLibrarySurface(storage, copy.entry.id).bundle.designIR.layoutTree),
+      2,
+      'the duplicate save stored the edit',
+    );
+
+    // The guard stays a safety net: the original pair still refuses.
+    await rejectsCode(
+      () => saveSurfaceAtTarget(storage, resolvedAlpha, resolvedAlpha.model, { service: noService }),
+      'AMBIGUOUS_TARGET',
+      'the shared pair still refuses while it shares an id',
+    );
+
+    // Removing the collision makes the original save again.
+    deleteLibrarySurface(storage, beta.entry.id);
+    const saved = await saveSurfaceAtTarget(storage, resolvedAlpha, resolvedAlpha.model, {
+      savedAt: '2026-12-10T07:00:00.000Z',
+      service: noService,
+    });
+    equal(saved.entry.id, alpha.entry.id, 'with the shared entry gone the original saves');
+    equal(
+      placementsOf(findLibrarySurface(storage, alpha.entry.id).bundle.designIR.layoutTree),
+      1,
+      'the unambiguous save stored the model',
+    );
+  }
+
+  // ── A duplicate of a unique surface keeps both entries saveable ──────────
   {
     const storage = countingStorage();
     const alpha = saveSurfaceToLibrary(storage, 'Alpha', draft, '2026-12-10T01:00:00.000Z');
@@ -246,69 +354,32 @@ export async function runSurfaceSaveConformance(): Promise<{
       'Alpha copy',
       '2026-12-10T01:05:00.000Z',
     );
-    equal(
-      copy.entry.bundle.designIR.id,
-      alpha.entry.bundle.designIR.id,
-      'a duplicate shares the DesignIR surface id',
-    );
     const resolvedAlpha = resolveSurfaceTarget(
       storage,
       draft,
       librarySurfaceTarget(alpha.entry.id),
     );
     const resolvedCopy = resolveSurfaceTarget(storage, draft, librarySurfaceTarget(copy.entry.id));
-    equal(
-      resolvedCopy.model.surfaceId,
-      resolvedAlpha.model.surfaceId,
-      'both entries restore models with the same surface id',
-    );
-    const editedCopy = placeRelic(resolvedCopy.model, 'relic-hierarchy-navigator', 'main', palette);
-    equal(
-      editedCopy.surfaceId,
-      resolvedCopy.model.surfaceId,
-      'the edited duplicate still carries the shared surface id, so the surface id alone cannot tell the entries apart',
-    );
-    const writesBefore = storage.writes;
-
-    await rejectsCode(
-      () => saveSurfaceAtTarget(storage, resolvedCopy, editedCopy, { service: noService }),
-      'AMBIGUOUS_TARGET',
-      'a save into one of two entries that share a DesignIR surface id',
-    );
-    equal(storage.writes, writesBefore, 'an ambiguous save writes nothing');
-    equal(
-      placementsOf(findLibrarySurface(storage, copy.entry.id).bundle.designIR.layoutTree),
-      1,
-      'the duplicate kept its stored bundle',
-    );
-    equal(
-      placementsOf(findLibrarySurface(storage, alpha.entry.id).bundle.designIR.layoutTree),
-      1,
-      'the source kept its stored bundle',
+    ok(
+      resolvedCopy.model.surfaceId !== resolvedAlpha.model.surfaceId,
+      'the copy resolves on a different surface id than its source',
     );
 
-    // The other entry of the pair is refused the same way: neither model can
-    // be attributed, so no direction of the confusion is allowed.
-    await rejectsCode(
-      () => saveSurfaceAtTarget(storage, resolvedAlpha, resolvedAlpha.model, { service: noService }),
-      'AMBIGUOUS_TARGET',
-      'a save into the source of a duplicate pair',
-    );
-    equal(storage.writes, writesBefore, 'neither direction of the pair writes');
-
-    // The refusal is about the shared id: with the duplicate gone, the same
-    // resolved target saves again.
-    deleteLibrarySurface(storage, copy.entry.id);
-    const saved = await saveSurfaceAtTarget(storage, resolvedAlpha, resolvedAlpha.model, {
-      savedAt: '2026-12-10T06:00:00.000Z',
+    const savedAlpha = await saveSurfaceAtTarget(storage, resolvedAlpha, resolvedAlpha.model, {
+      savedAt: '2026-12-10T02:00:00.000Z',
       service: noService,
     });
-    equal(saved.entry.id, alpha.entry.id, 'with the duplicate gone the target saves');
-    equal(
-      placementsOf(findLibrarySurface(storage, alpha.entry.id).bundle.designIR.layoutTree),
-      1,
-      'the unambiguous save stored the model',
+    const savedCopy = await saveSurfaceAtTarget(storage, resolvedCopy, resolvedCopy.model, {
+      savedAt: '2026-12-10T02:05:00.000Z',
+      service: noService,
+    });
+    equal(savedAlpha.entry.id, alpha.entry.id, 'the source saves after duplicating');
+    equal(savedCopy.entry.id, copy.entry.id, 'the duplicate saves');
+    ok(
+      savedAlpha.entry.bundle.designIR.id !== savedCopy.entry.bundle.designIR.id,
+      'both stored bundles keep different DesignIR ids',
     );
+    equal(readSurfaceLibrary(storage).entries.length, 2, 'both entries remain in the library');
   }
 
   // ── Draft save creates an entry and refuses a bad name ───────────────────
@@ -482,6 +553,6 @@ export async function runSurfaceSaveConformance(): Promise<{
     flushSync(() => root.unmount());
   });
 
-  logs.push('surface/save: 8 groups passed');
+  logs.push('surface/save: 9 groups passed');
   return { allPassed: true, logs };
 }

@@ -4,9 +4,10 @@
  * The library already stores each surface as one verified P5-E bundle. This
  * suite proves the three polish behaviours without changing that contract:
  *
- *  - duplicate copies the stored bundle verbatim under a new id and a unique
- *    name ("X copy", "X copy 2", …), leaves the source untouched and does not
- *    move the active pointer;
+ *  - duplicate copies the stored layout and roles under its own entry id, its
+ *    own DesignIR surface id and a unique name ("X copy", "X copy 2", …),
+ *    leaves the source untouched, restores on the new id, and does not move
+ *    the active pointer;
  *  - export writes one self-contained JSON document, and import accepts only a
  *    well-formed one, validates the bundle, appends it under its own name and
  *    never renames or replaces an existing surface;
@@ -159,9 +160,28 @@ export async function runSurfaceLibraryPolishConformance(): Promise<{
     equal(copy.entry.name, 'Alpha copy', 'a copy gets the "X copy" name');
     equal(copy.entry.id, 'alpha-copy', 'a copy gets its own slug id');
     equal(
-      JSON.stringify(copy.entry.bundle),
-      JSON.stringify(alpha.entry.bundle),
-      'the copy carries the source bundle verbatim (no recompile)',
+      copy.entry.bundle.designIR.id,
+      'alpha-copy',
+      'a copy gets its own DesignIR surface id',
+    );
+    ok(
+      copy.entry.bundle.designIR.id !== alpha.entry.bundle.designIR.id,
+      'the copy does not share the source DesignIR id',
+    );
+    equal(
+      copy.entry.bundle.designIR.layoutTree.surfaceId,
+      copy.entry.bundle.designIR.id,
+      'the copy layout tree carries the new surface id',
+    );
+    equal(
+      JSON.stringify(copy.entry.bundle.designIR.layoutTree.regions),
+      JSON.stringify(alpha.entry.bundle.designIR.layoutTree.regions),
+      'the copy keeps the source layout',
+    );
+    equal(
+      JSON.stringify(copy.entry.bundle.designIR.roles),
+      JSON.stringify(alpha.entry.bundle.designIR.roles),
+      'the copy keeps the source roles',
     );
     equal(
       JSON.stringify(findLibrarySurface(storage, alpha.entry.id).bundle),
@@ -173,6 +193,17 @@ export async function runSurfaceLibraryPolishConformance(): Promise<{
       beta.entry.id,
       'duplicating does not move the active pointer',
     );
+    const restoredCopy = switchLibrarySurface(storage, copy.entry.id, boardModel());
+    equal(
+      restoredCopy.model.surfaceId,
+      copy.entry.bundle.designIR.id,
+      'the copy restores on its new surface id',
+    );
+    equal(
+      restoredCopy.model.regions.find((region) => region.id === 'main')?.placements.length,
+      1,
+      'the copy restores its placements',
+    );
     equal(
       listLibrarySurfaces(storage).map((entry) => entry.name).join(','),
       'Alpha,Beta,Alpha copy',
@@ -181,8 +212,30 @@ export async function runSurfaceLibraryPolishConformance(): Promise<{
 
     const second = duplicateLibrarySurface(storage, alpha.entry.id);
     equal(second.entry.name, 'Alpha copy 2', 'a second copy gets the next free copy name');
+    equal(
+      second.entry.bundle.designIR.id,
+      second.entry.id,
+      'each copy mints a fresh DesignIR id',
+    );
     const named = duplicateLibrarySurface(storage, beta.entry.id, '  Beta Branch  ');
     equal(named.entry.name, 'Beta Branch', 'an explicit copy name is trimmed and used');
+
+    // The minted id is suffixed when another entry already uses it as a
+    // DesignIR id, so identity stays unique even when the entry id is free.
+    saveSurfaceToLibrary(
+      storage,
+      'Collider',
+      { ...boardModel(), surfaceId: 'alpha-copy-3' },
+      '2026-12-09T04:00:00.000Z',
+    );
+    const suffixed = duplicateLibrarySurface(storage, alpha.entry.id);
+    equal(suffixed.entry.name, 'Alpha copy 3', 'the next copy name is free');
+    equal(suffixed.entry.id, 'alpha-copy-3', 'the entry id is free');
+    equal(
+      suffixed.entry.bundle.designIR.id,
+      'alpha-copy-3-2',
+      'a colliding DesignIR id is suffixed',
+    );
 
     throwsCode(
       () => duplicateLibrarySurface(storage, beta.entry.id, 'alpha'),
@@ -210,7 +263,7 @@ export async function runSurfaceLibraryPolishConformance(): Promise<{
         'control: a copy that reuses the source id corrupts the library',
       );
     }
-    logs.push('duplicate: verbatim bundle, own id, unique copy names, active untouched; id-collision control');
+    logs.push('duplicate: own id and DesignIR identity, unique copy names, restores, active untouched; id and DesignIR collision controls');
   }
 
   // ── Export / import ───────────────────────────────────────────────────────
