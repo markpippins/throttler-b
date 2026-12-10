@@ -230,16 +230,15 @@ function slugFor(name: string, entries: SurfaceLibraryEntry[]): string {
  * through `compileBuilderSurface` first, so an incomplete mount is refused
  * exactly as the P5-E save is. The new surface becomes active.
  */
-export function saveSurfaceToLibrary(
-  storage: BuilderViewSpecStorage,
-  name: string,
+/**
+ * Compiles a model into the exact P5-E bundle, so every save (new or replace)
+ * verifies the mount the same way. Shared by `saveSurfaceToLibrary` and
+ * `replaceLibrarySurface`.
+ */
+function compileSurfaceBundle(
   model: SurfaceLayoutModel,
-  savedAt: string = new Date().toISOString(),
-): { library: SurfaceLibrary; entry: SurfaceLibraryEntry } {
-  const library = readSurfaceLibrary(storage);
-  const normalized = normalizeName(name);
-  assertNameAvailable(library.entries, normalized);
-
+  savedAt: string,
+): SavedBuilderViewSpec {
   let compiled: ReturnType<typeof compileBuilderSurface>;
   try {
     compiled = compileBuilderSurface(model);
@@ -252,7 +251,7 @@ export function saveSurfaceToLibrary(
       `[SurfaceLibrary] the canvas does not compile to a mountable surface: ${String(caught)}`,
     );
   }
-  const bundle: SavedBuilderViewSpec = {
+  return {
     kind: 'nexus.surface-builder/viewspec',
     version: 1,
     savedAt,
@@ -260,6 +259,19 @@ export function saveSurfaceToLibrary(
     viewSpec: compiled.viewSpec,
     widgetTypes: compiled.provenance.widgetTypes,
   };
+}
+
+export function saveSurfaceToLibrary(
+  storage: BuilderViewSpecStorage,
+  name: string,
+  model: SurfaceLayoutModel,
+  savedAt: string = new Date().toISOString(),
+): { library: SurfaceLibrary; entry: SurfaceLibraryEntry } {
+  const library = readSurfaceLibrary(storage);
+  const normalized = normalizeName(name);
+  assertNameAvailable(library.entries, normalized);
+
+  const bundle = compileSurfaceBundle(model, savedAt);
   const entry: SurfaceLibraryEntry = {
     id: slugFor(normalized, library.entries),
     name: normalized,
@@ -270,6 +282,39 @@ export function saveSurfaceToLibrary(
     ...library,
     activeId: entry.id,
     entries: [...library.entries, entry],
+  };
+  return { library: writeSurfaceLibrary(storage, next), entry };
+}
+
+/**
+ * Replaces the bundle of an existing surface. The id and the name stay the
+ * same, so an edit is saved back to the surface it came from. Compiles the
+ * model first, exactly as `saveSurfaceToLibrary`, so an incomplete mount is
+ * refused instead of stored. A target that disappeared refuses
+ * `LIBRARY_NOT_FOUND`; a corrupt library refuses `LIBRARY_INVALID`.
+ */
+export function replaceLibrarySurface(
+  storage: BuilderViewSpecStorage,
+  id: string,
+  model: SurfaceLayoutModel,
+  savedAt: string = new Date().toISOString(),
+): { library: SurfaceLibrary; entry: SurfaceLibraryEntry } {
+  const library = readSurfaceLibrary(storage);
+  const existing = library.entries.find((candidate) => candidate.id === id);
+  if (!existing) {
+    throw new SurfaceBuilderError(
+      'LIBRARY_NOT_FOUND',
+      `[SurfaceLibrary] no surface "${id}" in the library`,
+    );
+  }
+  const entry: SurfaceLibraryEntry = {
+    ...existing,
+    savedAt,
+    bundle: compileSurfaceBundle(model, savedAt),
+  };
+  const next: SurfaceLibrary = {
+    ...library,
+    entries: library.entries.map((candidate) => (candidate.id === id ? entry : candidate)),
   };
   return { library: writeSurfaceLibrary(storage, next), entry };
 }
