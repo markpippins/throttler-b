@@ -95,7 +95,10 @@ export async function runSurfaceTargetConformance(): Promise<{
   // ── Tier selection ───────────────────────────────────────────────────────
   {
     const storage = countingStorage();
-    const alpha = saveSurfaceToLibrary(storage, 'Alpha', draft, '2026-12-10T01:00:00.000Z');
+    // Save a model that differs from the draft (one extra placement), so a
+    // resolver that returned the draft instead of the restored entry fails.
+    const savedAlpha = placeRelic(draft, 'relic-hierarchy-navigator', 'main', palette);
+    const alpha = saveSurfaceToLibrary(storage, 'Alpha', savedAlpha, '2026-12-10T01:00:00.000Z');
     const writesBefore = storage.writes;
 
     const explicit = resolveSurfaceTarget(storage, draft, librarySurfaceTarget(alpha.entry.id));
@@ -103,6 +106,16 @@ export async function runSurfaceTargetConformance(): Promise<{
     equal(explicit.libraryId, alpha.entry.id, 'a library target resolves to its entry');
     equal(explicit.target.container, 'library', 'the resolved target keeps the library container');
     equal(explicit.model.surfaceId, draft.surfaceId, 'the restored model is the saved surface');
+    equal(
+      explicit.model.regions.find((region) => region.id === 'main')?.placements.length,
+      2,
+      'the restored model carries the saved placements, not the draft',
+    );
+    equal(
+      draft.regions.find((region) => region.id === 'main')?.placements.length,
+      1,
+      'the draft is unchanged by saving and resolving',
+    );
     equal(storage.writes, writesBefore, 'resolution writes nothing');
 
     const fromDefault = resolveSurfaceTarget(storage, draft, null, librarySurfaceTarget(alpha.entry.id));
