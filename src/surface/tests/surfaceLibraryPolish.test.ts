@@ -47,6 +47,7 @@ import {
   reidentifyDuplicateLibrarySurfaces,
   saveSurfaceToLibrary,
   switchLibrarySurface,
+  writeSurfaceLibrary,
 } from '../core/surfaceLibrary';
 import type { SurfaceLayoutModel } from '../core/surfaceLayoutModel';
 import { widgetAbsorptionService } from '../widgetAbsorption';
@@ -232,12 +233,28 @@ export async function runSurfaceLibraryPolishConformance(): Promise<{
 
     // The minted id is suffixed when another entry already uses it as a
     // DesignIR id, so identity stays unique even when the entry id is free.
-    saveSurfaceToLibrary(
-      storage,
-      'Collider',
-      { ...boardModel(), surfaceId: 'alpha-copy-3' },
-      '2026-12-09T04:00:00.000Z',
-    );
+    // A legacy entry is patched to hold the id, because every new save now
+    // mints its own identity from its entry id.
+    const collider = saveSurfaceToLibrary(storage, 'Collider', boardModel(), '2026-12-09T04:00:00.000Z');
+    const collided = readSurfaceLibrary(storage);
+    writeSurfaceLibrary(storage, {
+      ...collided,
+      entries: collided.entries.map((entry) =>
+        entry.id === collider.entry.id
+          ? {
+              ...entry,
+              bundle: {
+                ...entry.bundle,
+                designIR: {
+                  ...entry.bundle.designIR,
+                  id: 'alpha-copy-3',
+                  layoutTree: { ...entry.bundle.designIR.layoutTree, surfaceId: 'alpha-copy-3' },
+                },
+              },
+            }
+          : entry,
+      ),
+    });
     const suffixed = duplicateLibrarySurface(storage, alpha.entry.id);
     equal(suffixed.entry.name, 'Alpha copy 3', 'the next copy name is free');
     equal(suffixed.entry.id, 'alpha-copy-3', 'the entry id is free');
@@ -282,13 +299,22 @@ export async function runSurfaceLibraryPolishConformance(): Promise<{
     const alpha = saveSurfaceToLibrary(storage, 'Alpha', boardModel(), '2026-12-09T01:00:00.000Z');
     const beta = saveSurfaceToLibrary(storage, 'Beta', boardModel(), '2026-12-09T02:00:00.000Z');
     const gamma = saveSurfaceToLibrary(storage, 'Gamma', boardModel(), '2026-12-09T03:00:00.000Z');
+    // Seed a library written before every save minted its own DesignIR id:
+    // the later entries carry the first entry's bundle.
+    const seeded = readSurfaceLibrary(storage);
+    const shared = seeded.entries.map((entry) =>
+      entry.id === alpha.entry.id
+        ? entry
+        : { ...entry, bundle: { ...alpha.entry.bundle, savedAt: entry.savedAt } },
+    );
+    writeSurfaceLibrary(storage, { ...seeded, entries: shared });
     equal(
-      beta.entry.bundle.designIR.id,
+      listLibrarySurfaces(storage)[1]?.bundle.designIR.id,
       alpha.entry.bundle.designIR.id,
       'legacy saves share one DesignIR id',
     );
     equal(
-      gamma.entry.bundle.designIR.id,
+      listLibrarySurfaces(storage)[2]?.bundle.designIR.id,
       alpha.entry.bundle.designIR.id,
       'a third legacy save shares it too',
     );
@@ -355,8 +381,17 @@ export async function runSurfaceLibraryPolishConformance(): Promise<{
 
     // Fail-closed: a duplicate that cannot be recompiled aborts the whole pass.
     const broken = memoryStorage();
-    saveSurfaceToLibrary(broken, 'Alpha', boardModel(), '2026-12-09T05:00:00.000Z');
+    const brokenAlpha = saveSurfaceToLibrary(broken, 'Alpha', boardModel(), '2026-12-09T05:00:00.000Z');
     saveSurfaceToLibrary(broken, 'Beta', boardModel(), '2026-12-09T05:05:00.000Z');
+    const brokenSeed = readSurfaceLibrary(broken);
+    writeSurfaceLibrary(broken, {
+      ...brokenSeed,
+      entries: brokenSeed.entries.map((entry) =>
+        entry.id === brokenAlpha.entry.id
+          ? entry
+          : { ...entry, bundle: { ...brokenAlpha.entry.bundle, savedAt: entry.savedAt } },
+      ),
+    });
     const document = JSON.parse(broken.raw() as string) as {
       entries: Array<{ bundle: { designIR: { layoutTree: { version: number } } } }>;
     };
@@ -372,8 +407,17 @@ export async function runSurfaceLibraryPolishConformance(): Promise<{
 
     // Losslessness: a field the compile would drop aborts instead of vanishing.
     const lossy = memoryStorage();
-    saveSurfaceToLibrary(lossy, 'Alpha', boardModel(), '2026-12-09T05:10:00.000Z');
+    const lossyAlpha = saveSurfaceToLibrary(lossy, 'Alpha', boardModel(), '2026-12-09T05:10:00.000Z');
     saveSurfaceToLibrary(lossy, 'Beta', boardModel(), '2026-12-09T05:15:00.000Z');
+    const lossySeed = readSurfaceLibrary(lossy);
+    writeSurfaceLibrary(lossy, {
+      ...lossySeed,
+      entries: lossySeed.entries.map((entry) =>
+        entry.id === lossyAlpha.entry.id
+          ? entry
+          : { ...entry, bundle: { ...lossyAlpha.entry.bundle, savedAt: entry.savedAt } },
+      ),
+    });
     const lossyDocument = JSON.parse(lossy.raw() as string) as {
       entries: Array<{ bundle: { designIR: Record<string, unknown> } }>;
     };
@@ -410,9 +454,29 @@ export async function runSurfaceLibraryPolishConformance(): Promise<{
     equal(imported.entry.name, 'Alpha', 'the import keeps the exported name');
     equal(imported.entry.id, 'alpha', 'the import gets a fresh slug id');
     equal(
-      JSON.stringify(imported.entry.bundle),
-      JSON.stringify(alpha.entry.bundle),
-      'the imported bundle is byte-identical to the exported one',
+      imported.entry.bundle.designIR.id,
+      imported.entry.id,
+      'the import mints its DesignIR id from the entry id',
+    );
+    equal(
+      imported.entry.bundle.savedAt,
+      '2026-12-09T04:00:00.000Z',
+      'the imported bundle carries the import time',
+    );
+    equal(
+      JSON.stringify(imported.entry.bundle.designIR),
+      JSON.stringify(alpha.entry.bundle.designIR),
+      'an import that keeps the same entry id also keeps the same DesignIR',
+    );
+    equal(
+      JSON.stringify(imported.entry.bundle.viewSpec),
+      JSON.stringify(alpha.entry.bundle.viewSpec),
+      'an import that keeps the same entry id also keeps the same ViewSpec',
+    );
+    equal(
+      JSON.stringify(imported.entry.bundle.widgetTypes),
+      JSON.stringify(alpha.entry.bundle.widgetTypes),
+      'the import keeps the compiled widget types',
     );
     equal(readSurfaceLibrary(other).activeId, null, 'an import does not become active');
     equal(
@@ -423,6 +487,31 @@ export async function runSurfaceLibraryPolishConformance(): Promise<{
 
     const renamedImport = importLibrarySurface(storage, exported, 'Alpha Imported');
     equal(renamedImport.entry.name, 'Alpha Imported', 'import honours an explicit name');
+    equal(renamedImport.entry.id, 'alpha-imported', 'the import gets a fresh slug id');
+    equal(
+      renamedImport.entry.bundle.designIR.id,
+      'alpha-imported',
+      'the renamed import mints its own DesignIR id',
+    );
+    equal(
+      renamedImport.entry.bundle.designIR.layoutTree.surfaceId,
+      'alpha-imported',
+      'the re-identified import layout carries the new id',
+    );
+    ok(
+      renamedImport.entry.bundle.designIR.id !== alpha.entry.bundle.designIR.id,
+      'the import does not share its source DesignIR id',
+    );
+    equal(
+      JSON.stringify(renamedImport.entry.bundle.designIR.roles),
+      JSON.stringify(alpha.entry.bundle.designIR.roles),
+      'the re-identified import keeps the roles',
+    );
+    equal(
+      JSON.stringify(renamedImport.entry.bundle.designIR.layoutTree.regions),
+      JSON.stringify(alpha.entry.bundle.designIR.layoutTree.regions),
+      'the re-identified import keeps the layout',
+    );
     equal(
       listLibrarySurfaces(storage).map((entry) => entry.name).join(','),
       'Alpha,Alpha Imported',
@@ -458,6 +547,18 @@ export async function runSurfaceLibraryPolishConformance(): Promise<{
       'an invalid bundle is refused',
     );
 
+    // Losslessness: a field the compile would drop refuses the import instead
+    // of silently vanishing when the entry is re-identified.
+    const lossy = JSON.parse(exported) as { bundle: { designIR: Record<string, unknown> } };
+    lossy.bundle.designIR.description = 'carry this field';
+    const lossyStorage = memoryStorage();
+    throwsCode(
+      () => importLibrarySurface(lossyStorage, JSON.stringify(lossy)),
+      'LIBRARY_INVALID',
+      'an imported bundle that is not a clean compile',
+    );
+    equal(lossyStorage.raw(), null, 'a lossy import writes nothing');
+
     // Control: importing without the name check creates two entries with one
     // name, which the reader refuses.
     {
@@ -473,7 +574,9 @@ export async function runSurfaceLibraryPolishConformance(): Promise<{
         'control: an import that reused a name fails the uniqueness check',
       );
     }
-    logs.push('export/import: portable document, verbatim bundle, fresh id, name-collision control');
+    logs.push(
+      'export/import: portable document, re-identified bundle, fresh id, lossless refusal, name-collision control',
+    );
   }
 
   // ── Ordering ──────────────────────────────────────────────────────────────
@@ -578,6 +681,20 @@ export async function runSurfaceLibraryPolishConformance(): Promise<{
     });
     flushSync(() => click('[data-library-save]'));
     equal(listOrder(), 'alpha-board', 'the panel saves the first surface');
+    equal(
+      listLibrarySurfaces(window.localStorage)[0]?.bundle.designIR.id,
+      'alpha-board',
+      'the panel save mints its own DesignIR id',
+    );
+
+    // The canvas adopted the saved identity, so a later edit saves into the
+    // same entry instead of resolving against the old canvas id.
+    flushSync(() => click('[data-library-save-edits]'));
+    await settle();
+    ok(
+      status().startsWith('Saved changes to "Alpha Board"'),
+      'Save changes resolves the adopted identity',
+    );
 
     flushSync(() => click('[data-library-duplicate="alpha-board"]'));
     equal(listOrder(), 'alpha-board,alpha-board-copy', 'Duplicate adds a copy to the list');
@@ -622,8 +739,16 @@ export async function runSurfaceLibraryPolishConformance(): Promise<{
       boardModel(),
       '2026-12-09T06:05:00.000Z',
     );
+    // Simulate the legacy bytes: the second entry carries the first bundle.
+    const seededLegacy = readSurfaceLibrary(legacy);
+    const sharedLegacy = seededLegacy.entries.map((entry) =>
+      entry.id === alpha.entry.id
+        ? entry
+        : { ...entry, bundle: { ...alpha.entry.bundle, savedAt: entry.savedAt } },
+    );
+    writeSurfaceLibrary(legacy, { ...seededLegacy, entries: sharedLegacy });
     equal(
-      beta.entry.bundle.designIR.id,
+      listLibrarySurfaces(legacy)[1]?.bundle.designIR.id,
       alpha.entry.bundle.designIR.id,
       'the seeded library starts with a shared DesignIR id',
     );

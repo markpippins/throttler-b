@@ -22,12 +22,13 @@
  * does not belong to the resolved surface.
  *
  * A model is identified only by its `surfaceId`, which is the compiled
- * `designIR.id`. A duplicate library entry copies the stored bundle verbatim,
- * so it shares that id with its source. The invariant is at most one library
- * entry per `designIR.id`. When the incoming model's id names another entry
- * besides the target, the save cannot attribute the model to one entry, so it
- * refuses `AMBIGUOUS_TARGET` before any write. Both entries of the pair are
- * unsaveable until a later slice gives each copy its own `designIR` identity.
+ * `designIR.id`. Every entry-creating write (save, duplicate, import) mints
+ * its own DesignIR id, so new libraries keep at most one entry per `designIR`
+ * id. A library written before that rule can still hold a legacy shared pair;
+ * when the incoming model's id names another entry besides the target, the
+ * save cannot attribute the model to one entry, so it refuses
+ * `AMBIGUOUS_TARGET` before any write. The guard remains a safety net for those
+ * legacy pairs; `reidentifyDuplicateLibrarySurfaces` repairs them at startup.
  */
 
 import {
@@ -156,10 +157,10 @@ export async function publishSurface(
 
 /**
  * Refuses a library target when the incoming model's DesignIR surface id also
- * names another entry. `duplicateLibrarySurface` copies the stored bundle
- * verbatim and an import can carry the same DesignIR, so a model that carries
- * the shared id cannot be attributed to the resolved entry. A missing target
- * is left to `replaceLibrarySurface`, which refuses `LIBRARY_NOT_FOUND`.
+ * names another entry. New writes mint an id per entry, so this is a safety net
+ * for a legacy library that still holds a shared pair; the model then cannot be
+ * attributed to the resolved entry. A missing target is left to
+ * `replaceLibrarySurface`, which refuses `LIBRARY_NOT_FOUND`.
  */
 function assertLibraryTargetUnambiguous(
   storage: BuilderViewSpecStorage,

@@ -7,6 +7,7 @@ import {
   compileBuilderSurface,
   createFixtureVfs,
   loadBuilderViewSpec,
+  restoreBuilderViewSpec,
   saveBuilderViewSpec,
   seedBuilderSurface,
   SurfaceBuilderError,
@@ -315,6 +316,11 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     }
     try {
       const saved = saveSurfaceToLibrary(storage, libraryName, model);
+      // Adopt the saved bundle back into the canvas, so model.surfaceId matches
+      // the new entry and the next "Save changes" resolves to it.
+      const restored = restoreBuilderViewSpec(saved.entry.bundle, model);
+      setModel(restored.model);
+      store.save(restored.model);
       refreshLibrary(storage);
       setLibraryStatus(
         `Saved "${saved.entry.name}" (${saved.entry.bundle.viewSpec.widgets.length} widget(s), id ${saved.entry.id}).`,

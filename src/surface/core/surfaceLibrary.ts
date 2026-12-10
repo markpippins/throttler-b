@@ -23,9 +23,11 @@
  * - Exactly one entry may be active; deleting or corrupting it clears the
  *   active pointer rather than resurrecting the seed over the user's work.
  * - P5-M polish: entries are in user order (the array itself, so it survives a
- *   reload); duplicate mints its own DesignIR surface id and recompiles once,
- *   so a copy never shares an id with its source; export/import move a single
- *   surface as portable JSON and import never renames or replaces.
+ *   reload); export/import move a single surface as portable JSON and import
+ *   never renames or replaces.
+ * - Every entry-creating write mints its own DesignIR surface id from the new
+ *   entry id and recompiles once, so no two entries share an identity and the
+ *   save guard never has to refuse a pair this code wrote.
  */
 
 import {
@@ -252,11 +254,6 @@ function slugFor(name: string, entries: SurfaceLibraryEntry[]): string {
 }
 
 /**
- * Saves the current model under `name` as a new library surface. Compiles
- * through `compileBuilderSurface` first, so an incomplete mount is refused
- * exactly as the P5-E save is. The new surface becomes active.
- */
-/**
  * Compiles a model into the exact P5-E bundle, so every save (new or replace)
  * verifies the mount the same way. Shared by `saveSurfaceToLibrary` and
  * `replaceLibrarySurface`.
@@ -287,6 +284,13 @@ function compileSurfaceBundle(
   };
 }
 
+/**
+ * Saves the current model under `name` as a new library surface. Mints a
+ * DesignIR id from the new entry id and recompiles once, so the design and the
+ * layout carry that id and a save can never share an identity with an existing
+ * entry. An incomplete mount is refused exactly as the P5-E save is. The new
+ * surface becomes active.
+ */
 export function saveSurfaceToLibrary(
   storage: BuilderViewSpecStorage,
   name: string,
@@ -297,9 +301,20 @@ export function saveSurfaceToLibrary(
   const normalized = normalizeName(name);
   assertNameAvailable(library.entries, normalized);
 
-  const bundle = compileSurfaceBundle(model, savedAt);
+  const entryId = slugFor(normalized, library.entries);
+  const designSurfaceId = designSurfaceIdFor(library.entries, entryId);
+  let identified: SurfaceLayoutModel;
+  try {
+    identified = createSurfaceLayoutModel({ ...model, surfaceId: designSurfaceId });
+  } catch (caught) {
+    throw new SurfaceBuilderError(
+      'LIBRARY_INVALID',
+      `[SurfaceLibrary] cannot save "${normalized}": its model is invalid: ${String(caught)}`,
+    );
+  }
+  const bundle = compileSurfaceBundle(identified, savedAt);
   const entry: SurfaceLibraryEntry = {
-    id: slugFor(normalized, library.entries),
+    id: entryId,
     name: normalized,
     savedAt,
     bundle,
@@ -557,9 +572,12 @@ export function exportLibrarySurface(storage: BuilderViewSpecStorage, id: string
 
 /**
  * Imports exported JSON text as a new surface. The bundle is validated with
- * the same parser the library reader uses, then stored verbatim (no
- * recompile). The import is not made active and must not reuse a name: an
- * outside document never silently renames or replaces the user's work.
+ * the same parser the library reader uses, then required to be a clean
+ * compile of its stored layout. It is recompiled once under a DesignIR id
+ * minted from the new entry id, so the import never shares an identity with an
+ * existing entry; a bundle the compile would change refuses `LIBRARY_INVALID`
+ * and writes nothing. The import is not made active and must not reuse a name:
+ * an outside document never silently renames or replaces the user's work.
  */
 export function importLibrarySurface(
   storage: BuilderViewSpecStorage,
@@ -596,11 +614,54 @@ export function importLibrarySurface(
   const library = readSurfaceLibrary(storage);
   const normalized = normalizeName(name ?? document.name);
   assertNameAvailable(library.entries, normalized);
+  const entryId = slugFor(normalized, library.entries);
+  const designSurfaceId = designSurfaceIdFor(library.entries, entryId);
+
+  // Losslessness guard: the imported bundle must be a clean compile of its own
+  // layoutTree under its existing DesignIR id. A hand-edited bundle (an extra
+  // designIR field, a modified viewSpec) would lose data on recompile, so
+  // refuse instead of storing identity the compiler cannot reproduce.
+  const oldId = bundle.designIR.id ?? bundle.designIR.layoutTree.surfaceId;
+  let sourceModel: SurfaceLayoutModel;
+  try {
+    sourceModel = createSurfaceLayoutModel({
+      ...bundle.designIR.layoutTree,
+      surfaceId: oldId,
+    });
+  } catch (caught) {
+    return invalid(`the imported bundle's model is invalid: ${String(caught)}`);
+  }
+  let baseline: SavedBuilderViewSpec;
+  try {
+    baseline = compileSurfaceBundle(sourceModel, bundle.savedAt);
+  } catch (caught) {
+    return invalid(`the imported bundle is not a clean compile of its stored layout: ${String(caught)}`);
+  }
+  const lossless =
+    JSON.stringify(baseline.designIR) === JSON.stringify(bundle.designIR) &&
+    JSON.stringify(baseline.viewSpec) === JSON.stringify(bundle.viewSpec) &&
+    JSON.stringify(baseline.widgetTypes) === JSON.stringify(bundle.widgetTypes);
+  if (!lossless) {
+    return invalid('the imported bundle is not a clean compile of its stored layout');
+  }
+
+  // Recompile under a fresh DesignIR id minted from the new entry id, so the
+  // imported surface never shares an identity with an existing entry.
+  let importedBundle: SavedBuilderViewSpec;
+  try {
+    const identified = createSurfaceLayoutModel({
+      ...bundle.designIR.layoutTree,
+      surfaceId: designSurfaceId,
+    });
+    importedBundle = compileSurfaceBundle(identified, savedAt);
+  } catch (caught) {
+    return invalid(`the imported bundle cannot be re-identified: ${String(caught)}`);
+  }
   const entry: SurfaceLibraryEntry = {
-    id: slugFor(normalized, library.entries),
+    id: entryId,
     name: normalized,
     savedAt,
-    bundle,
+    bundle: importedBundle,
   };
   const next: SurfaceLibrary = { ...library, entries: [...library.entries, entry] };
   return { library: writeSurfaceLibrary(storage, next), entry };

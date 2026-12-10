@@ -105,7 +105,15 @@ export async function runSurfaceTargetConformance(): Promise<{
     equal(explicit.source, 'explicit', 'an explicit target reports its tier');
     equal(explicit.libraryId, alpha.entry.id, 'a library target resolves to its entry');
     equal(explicit.target.container, 'library', 'the resolved target keeps the library container');
-    equal(explicit.model.surfaceId, draft.surfaceId, 'the restored model is the saved surface');
+    equal(
+      explicit.model.surfaceId,
+      alpha.entry.bundle.designIR.id,
+      'the restored model carries the saved entry DesignIR id',
+    );
+    ok(
+      explicit.model.surfaceId !== draft.surfaceId,
+      'the saved surface has its own id, not the draft id',
+    );
     equal(
       explicit.model.regions.find((region) => region.id === 'main')?.placements.length,
       2,
@@ -291,8 +299,12 @@ export async function runSurfaceTargetConformance(): Promise<{
     equal(placed.libraryId, beta.entry.id, 'place edits the surface the puller named');
     equal(
       placed.model.surfaceId,
-      otherDraft.surfaceId,
-      'place edits the target surface model, not the mounted draft',
+      beta.entry.bundle.designIR.id,
+      'place edits the target surface model, under its own DesignIR id',
+    );
+    ok(
+      placed.model.surfaceId !== otherDraft.surfaceId,
+      'place does not edit the mounted draft',
     );
     equal(
       placed.model.regions.find((region) => region.id === 'main')?.placements.length,

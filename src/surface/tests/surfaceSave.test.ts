@@ -37,6 +37,7 @@ import {
   readSurfaceLibrary,
   reidentifyDuplicateLibrarySurfaces,
   saveSurfaceToLibrary,
+  writeSurfaceLibrary,
 } from '../core/surfaceLibrary';
 import {
   draftSurfaceTarget,
@@ -239,16 +240,69 @@ export async function runSurfaceSaveConformance(): Promise<{
     equal(storage.writes, writesBefore, 'a wrong model writes nothing');
   }
 
-  // ── Entries that share a DesignIR surface id are refused; a duplicate gets
-  //    its own identity and saves again ─────────────────────────────────────
+  // ── Two new saves of one canvas get distinct identities and both save ────
   {
     const storage = countingStorage();
     const alpha = saveSurfaceToLibrary(storage, 'Alpha', draft, '2026-12-10T01:00:00.000Z');
     const beta = saveSurfaceToLibrary(storage, 'Beta', draft, '2026-12-10T01:05:00.000Z');
+    ok(
+      alpha.entry.bundle.designIR.id !== beta.entry.bundle.designIR.id,
+      'two saves from one canvas get distinct DesignIR surface ids',
+    );
+    equal(
+      alpha.entry.bundle.designIR.id,
+      alpha.entry.id,
+      'the first save mints its DesignIR id from the entry id',
+    );
     equal(
       beta.entry.bundle.designIR.id,
+      beta.entry.id,
+      'the second save mints its own DesignIR id',
+    );
+    equal(
+      alpha.entry.bundle.designIR.layoutTree.surfaceId,
       alpha.entry.bundle.designIR.id,
-      'two saves from one draft share the DesignIR surface id',
+      'the stored layout carries the minted surface id',
+    );
+    const resolvedAlpha = resolveSurfaceTarget(
+      storage,
+      draft,
+      librarySurfaceTarget(alpha.entry.id),
+    );
+    const resolvedBeta = resolveSurfaceTarget(storage, draft, librarySurfaceTarget(beta.entry.id));
+    ok(
+      resolvedAlpha.model.surfaceId !== resolvedBeta.model.surfaceId,
+      'the two entries restore models with different surface ids',
+    );
+    const savedAlpha = await saveSurfaceAtTarget(storage, resolvedAlpha, resolvedAlpha.model, {
+      savedAt: '2026-12-10T02:00:00.000Z',
+      service: noService,
+    });
+    const savedBeta = await saveSurfaceAtTarget(storage, resolvedBeta, resolvedBeta.model, {
+      savedAt: '2026-12-10T02:05:00.000Z',
+      service: noService,
+    });
+    equal(savedAlpha.entry.id, alpha.entry.id, 'the first new surface saves');
+    equal(savedBeta.entry.id, beta.entry.id, 'the second new surface saves');
+  }
+
+  // ── A legacy shared pair is refused; a duplicate escapes; removing the
+  //    pair makes the original saveable ────────────────────────────────────
+  {
+    const storage = countingStorage();
+    const alpha = saveSurfaceToLibrary(storage, 'Alpha', draft, '2026-12-10T01:00:00.000Z');
+    const beta = saveSurfaceToLibrary(storage, 'Beta', draft, '2026-12-10T01:05:00.000Z');
+    const seeded = readSurfaceLibrary(storage);
+    const shared = seeded.entries.map((entry) =>
+      entry.id === alpha.entry.id
+        ? entry
+        : { ...entry, bundle: { ...alpha.entry.bundle, savedAt: entry.savedAt } },
+    );
+    writeSurfaceLibrary(storage, { ...seeded, entries: shared });
+    equal(
+      findLibrarySurface(storage, beta.entry.id).bundle.designIR.id,
+      alpha.entry.bundle.designIR.id,
+      'the legacy fixture shares one DesignIR surface id',
     );
     const resolvedAlpha = resolveSurfaceTarget(
       storage,
@@ -259,7 +313,7 @@ export async function runSurfaceSaveConformance(): Promise<{
     equal(
       resolvedBeta.model.surfaceId,
       resolvedAlpha.model.surfaceId,
-      'both entries restore models with the same surface id',
+      'both legacy entries restore models with the same surface id',
     );
     const editedAlpha = placeRelic(resolvedAlpha.model, 'relic-hierarchy-navigator', 'main', palette);
     equal(
@@ -389,6 +443,13 @@ export async function runSurfaceSaveConformance(): Promise<{
     const storage = countingStorage();
     const alpha = saveSurfaceToLibrary(storage, 'Alpha', draft, '2026-12-10T01:00:00.000Z');
     const beta = saveSurfaceToLibrary(storage, 'Beta', draft, '2026-12-10T01:05:00.000Z');
+    const seeded = readSurfaceLibrary(storage);
+    const shared = seeded.entries.map((entry) =>
+      entry.id === alpha.entry.id
+        ? entry
+        : { ...entry, bundle: { ...alpha.entry.bundle, savedAt: entry.savedAt } },
+    );
+    writeSurfaceLibrary(storage, { ...seeded, entries: shared });
     const migrated = reidentifyDuplicateLibrarySurfaces(storage);
     equal(migrated.changed.length, 1, 'one legacy copy is re-identified');
     equal(migrated.changed[0]?.id, beta.entry.id, 'the later entry is the copy');
