@@ -182,11 +182,21 @@ export async function runSurfaceLibraryConformance(): Promise<{
 
     const alpha = saveSurfaceToLibrary(storage, 'Surface Alpha', ALPHA_MODEL, '2026-01-01T00:00:00.000Z');
     equal(alpha.entry.id, 'surface-alpha', 'the id is a stable slug of the name');
+    equal(
+      alpha.entry.bundle.designIR.id,
+      'surface-alpha',
+      'the save mints its DesignIR id from the entry id',
+    );
     equal(alpha.entry.bundle.viewSpec.widgets.length, 1, 'alpha saves one compiled widget');
     equal(activeLibrarySurface(storage)?.id, 'surface-alpha', 'the newest save is active');
 
     const beta = saveSurfaceToLibrary(storage, '  Surface Beta  ', BETA_MODEL, '2026-01-02T00:00:00.000Z');
     equal(beta.entry.name, 'Surface Beta', 'names are trimmed');
+    equal(
+      beta.entry.bundle.designIR.id,
+      'surface-beta',
+      'the second save mints its own DesignIR id',
+    );
     equal(beta.entry.bundle.viewSpec.widgets.length, 2, 'beta saves two compiled widgets');
     equal(
       JSON.stringify(beta.entry.bundle.widgetTypes),
@@ -227,14 +237,15 @@ export async function runSurfaceLibraryConformance(): Promise<{
     equal(activeLibrarySurface(after)?.id, 'surface-beta', 'the active pointer survives a reload');
 
     const loadedAlpha = switchLibrarySurface(after, 'surface-alpha', seedBuilderSurface());
+    const expectedAlpha = { ...ALPHA_MODEL, surfaceId: 'surface-alpha' };
     equal(
       JSON.stringify(builderToDesignIR(loadedAlpha.model)),
-      JSON.stringify(builderToDesignIR(ALPHA_MODEL)),
-      'alpha restores its exact DesignIR after reload',
+      JSON.stringify(builderToDesignIR(expectedAlpha)),
+      'alpha restores its exact DesignIR under its own id after reload',
     );
     equal(
       JSON.stringify(compileBuilderSurface(loadedAlpha.model).viewSpec),
-      JSON.stringify(compileBuilderSurface(ALPHA_MODEL).viewSpec),
+      JSON.stringify(compileBuilderSurface(expectedAlpha).viewSpec),
       'alpha recompiles to the same ViewSpec after reload',
     );
     equal(activeLibrarySurface(after)?.id, 'surface-alpha', 'switching persists the new active surface');
