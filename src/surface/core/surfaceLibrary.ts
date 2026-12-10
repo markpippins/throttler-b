@@ -23,8 +23,9 @@
  * - Exactly one entry may be active; deleting or corrupting it clears the
  *   active pointer rather than resurrecting the seed over the user's work.
  * - P5-M polish: entries are in user order (the array itself, so it survives a
- *   reload); duplicate copies the stored bundle verbatim; export/import move a
- *   single surface as portable JSON and import never renames or replaces.
+ *   reload); duplicate mints its own DesignIR surface id and recompiles once,
+ *   so a copy never shares an id with its source; export/import move a single
+ *   surface as portable JSON and import never renames or replaces.
  */
 
 import {
@@ -36,7 +37,10 @@ import {
   type CompiledBuilderProvenance,
   type SavedBuilderViewSpec,
 } from './surfaceBuilderModel';
-import type { SurfaceLayoutModel } from './surfaceLayoutModel';
+import {
+  createSurfaceLayoutModel,
+  type SurfaceLayoutModel,
+} from './surfaceLayoutModel';
 
 export const SURFACE_LIBRARY_STORAGE_KEY = 'nexus.surface-builder.library.v1';
 
@@ -211,6 +215,19 @@ function copyNameFor(entries: SurfaceLibraryEntry[], base: string): string {
   }
 }
 
+/**
+ * The DesignIR surface id for a new entry. It starts from the entry id and is
+ * suffixed only when an existing entry already carries that DesignIR id, so
+ * `duplicateLibrarySurface` never reuses an identity.
+ */
+function designSurfaceIdFor(entries: SurfaceLibraryEntry[], base: string): string {
+  const used = new Set(entries.map((entry) => entry.bundle.designIR.id));
+  if (!used.has(base)) return base;
+  let suffix = 2;
+  while (used.has(`${base}-${suffix}`)) suffix += 1;
+  return `${base}-${suffix}`;
+}
+
 function slugFor(name: string, entries: SurfaceLibraryEntry[]): string {
   const base =
     name
@@ -374,10 +391,12 @@ export function renameLibrarySurface(
 }
 
 /**
- * Duplicates a surface as a copy: the stored P5-E bundle is copied verbatim,
- * never recompiled, so a copy cannot drift from its source. The copy gets its
- * own id and a unique name; the active pointer is left alone (duplicating is
- * organisation, not navigation).
+ * Duplicates a surface as a copy. The copy gets its own entry id, its own
+ * unique name, and its own DesignIR surface id (minted from the entry id, so
+ * both copies can be saved). The authored layout and roles are kept; the
+ * bundle is recompiled once so its DesignIR and ViewSpec agree on the new id.
+ * The active pointer is left alone (duplicating is organisation, not
+ * navigation).
  */
 export function duplicateLibrarySurface(
   storage: BuilderViewSpecStorage,
@@ -396,11 +415,27 @@ export function duplicateLibrarySurface(
   const normalized =
     name === undefined ? copyNameFor(library.entries, source.name) : normalizeName(name);
   assertNameAvailable(library.entries, normalized);
+  const entryId = slugFor(normalized, library.entries);
+  const designSurfaceId = designSurfaceIdFor(library.entries, entryId);
+
+  let model: SurfaceLayoutModel;
+  try {
+    model = createSurfaceLayoutModel({
+      ...source.bundle.designIR.layoutTree,
+      surfaceId: designSurfaceId,
+    });
+  } catch (caught) {
+    throw new SurfaceBuilderError(
+      'LIBRARY_INVALID',
+      `[SurfaceLibrary] cannot duplicate "${id}": its stored model is invalid: ${String(caught)}`,
+    );
+  }
+
   const entry: SurfaceLibraryEntry = {
-    id: slugFor(normalized, library.entries),
+    id: entryId,
     name: normalized,
     savedAt,
-    bundle: JSON.parse(JSON.stringify(source.bundle)) as SavedBuilderViewSpec,
+    bundle: compileSurfaceBundle(model, savedAt),
   };
   const next: SurfaceLibrary = { ...library, entries: [...library.entries, entry] };
   return { library: writeSurfaceLibrary(storage, next), entry };
