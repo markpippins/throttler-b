@@ -33,7 +33,17 @@ import {
   type SurfaceLibraryPreview,
 } from '../core/surfaceLibrary';
 import type { SurfaceLayoutModel } from '../core/surfaceLayoutModel';
-import { draftSurfaceTarget, placeRelicAtTarget } from '../core/surfaceTarget';
+import {
+  draftSurfaceTarget,
+  librarySurfaceTarget,
+  placeRelicAtTarget,
+  resolveSurfaceTarget,
+} from '../core/surfaceTarget';
+import {
+  createFetchTransport,
+  resolveSurfaceServiceConfig,
+  saveSurfaceAtTarget,
+} from '../core/surfaceSave';
 import {
   createEventWiring,
   inputPortsForRole,
@@ -311,6 +321,44 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     } catch (caught) {
       setLibraryStatus(describeLibraryError('Library save', caught));
     }
+  };
+
+  /**
+   * Saves the edited model back to the active library surface. The target is
+   * resolved once, from `activeLibraryId`; the save reuses that resolution and
+   * refuses a target that disappeared. Publishing is best-effort and reported
+   * separately, so a missing service never loses the local save.
+   */
+  const saveActiveLibraryEdits = () => {
+    const storage = browserStorage();
+    if (!storage) {
+      setLibraryStatus('Save changes refused: browser-local storage is unavailable.');
+      return;
+    }
+    if (activeLibraryId === null) {
+      setLibraryStatus('Save changes refused: no surface is active.');
+      return;
+    }
+    const entryId = activeLibraryId;
+    void (async () => {
+      try {
+        const resolved = resolveSurfaceTarget(storage, model, librarySurfaceTarget(entryId), null);
+        const saved = await saveSurfaceAtTarget(storage, resolved, model, {
+          service: resolveSurfaceServiceConfig(),
+          transport: createFetchTransport(),
+        });
+        refreshLibrary(storage);
+        const publish =
+          saved.publish.status === 'sent'
+            ? 'published'
+            : `publish ${saved.publish.status}${saved.publish.code ? ` (${saved.publish.code})` : ''}`;
+        setLibraryStatus(
+          `Saved changes to "${saved.entry.name}" (${saved.entry.bundle.viewSpec.widgets.length} widget(s)); ${publish}.`,
+        );
+      } catch (caught) {
+        setLibraryStatus(describeLibraryError('Save changes', caught));
+      }
+    })();
   };
 
   const openLibrarySurface = (id: string) => {
@@ -792,6 +840,15 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
             className="px-2.5 py-1.5 rounded-md bg-primary/10 border border-primary/20 text-primary text-xs font-semibold hover:bg-primary/20"
           >
             Save as new surface
+          </button>
+          <button
+            type="button"
+            data-library-save-edits
+            disabled={activeLibraryId === null}
+            onClick={saveActiveLibraryEdits}
+            className="px-2.5 py-1.5 rounded-md bg-primary/10 border border-primary/20 text-primary text-xs font-semibold hover:bg-primary/20 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Save changes
           </button>
           <button
             type="button"
