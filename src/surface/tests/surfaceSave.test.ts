@@ -7,6 +7,9 @@
  *  - a target that disappeared after resolution refuses `LIBRARY_NOT_FOUND`,
  *    a corrupt library `LIBRARY_INVALID`, and a model from another surface
  *    `UNKNOWN_TARGET` — none of them writes;
+ *  - two library entries that share a DesignIR surface id (duplicates) are
+ *    never confused: a save into either entry refuses `AMBIGUOUS_TARGET` and
+ *    writes nothing, and the same target saves once the duplicate is gone;
  *  - a draft target creates a new entry, and a missing or duplicate name
  *    refuses with the library's existing codes;
  *  - publish is `skipped` when no service URL is configured, `sent` on 2xx,
@@ -27,6 +30,7 @@ import {
 import {
   SURFACE_LIBRARY_STORAGE_KEY,
   deleteLibrarySurface,
+  duplicateLibrarySurface,
   findLibrarySurface,
   readSurfaceLibrary,
   saveSurfaceToLibrary,
@@ -232,6 +236,81 @@ export async function runSurfaceSaveConformance(): Promise<{
     equal(storage.writes, writesBefore, 'a wrong model writes nothing');
   }
 
+  // ── Duplicate entries that share a DesignIR surface id are never confused ─
+  {
+    const storage = countingStorage();
+    const alpha = saveSurfaceToLibrary(storage, 'Alpha', draft, '2026-12-10T01:00:00.000Z');
+    const copy = duplicateLibrarySurface(
+      storage,
+      alpha.entry.id,
+      'Alpha copy',
+      '2026-12-10T01:05:00.000Z',
+    );
+    equal(
+      copy.entry.bundle.designIR.id,
+      alpha.entry.bundle.designIR.id,
+      'a duplicate shares the DesignIR surface id',
+    );
+    const resolvedAlpha = resolveSurfaceTarget(
+      storage,
+      draft,
+      librarySurfaceTarget(alpha.entry.id),
+    );
+    const resolvedCopy = resolveSurfaceTarget(storage, draft, librarySurfaceTarget(copy.entry.id));
+    equal(
+      resolvedCopy.model.surfaceId,
+      resolvedAlpha.model.surfaceId,
+      'both entries restore models with the same surface id',
+    );
+    const editedCopy = placeRelic(resolvedCopy.model, 'relic-hierarchy-navigator', 'main', palette);
+    equal(
+      editedCopy.surfaceId,
+      resolvedCopy.model.surfaceId,
+      'the edited duplicate still carries the shared surface id, so the surface id alone cannot tell the entries apart',
+    );
+    const writesBefore = storage.writes;
+
+    await rejectsCode(
+      () => saveSurfaceAtTarget(storage, resolvedCopy, editedCopy, { service: noService }),
+      'AMBIGUOUS_TARGET',
+      'a save into one of two entries that share a DesignIR surface id',
+    );
+    equal(storage.writes, writesBefore, 'an ambiguous save writes nothing');
+    equal(
+      placementsOf(findLibrarySurface(storage, copy.entry.id).bundle.designIR.layoutTree),
+      1,
+      'the duplicate kept its stored bundle',
+    );
+    equal(
+      placementsOf(findLibrarySurface(storage, alpha.entry.id).bundle.designIR.layoutTree),
+      1,
+      'the source kept its stored bundle',
+    );
+
+    // The other entry of the pair is refused the same way: neither model can
+    // be attributed, so no direction of the confusion is allowed.
+    await rejectsCode(
+      () => saveSurfaceAtTarget(storage, resolvedAlpha, resolvedAlpha.model, { service: noService }),
+      'AMBIGUOUS_TARGET',
+      'a save into the source of a duplicate pair',
+    );
+    equal(storage.writes, writesBefore, 'neither direction of the pair writes');
+
+    // The refusal is about the shared id: with the duplicate gone, the same
+    // resolved target saves again.
+    deleteLibrarySurface(storage, copy.entry.id);
+    const saved = await saveSurfaceAtTarget(storage, resolvedAlpha, resolvedAlpha.model, {
+      savedAt: '2026-12-10T06:00:00.000Z',
+      service: noService,
+    });
+    equal(saved.entry.id, alpha.entry.id, 'with the duplicate gone the target saves');
+    equal(
+      placementsOf(findLibrarySurface(storage, alpha.entry.id).bundle.designIR.layoutTree),
+      1,
+      'the unambiguous save stored the model',
+    );
+  }
+
   // ── Draft save creates an entry and refuses a bad name ───────────────────
   {
     const storage = countingStorage();
@@ -403,6 +482,6 @@ export async function runSurfaceSaveConformance(): Promise<{
     flushSync(() => root.unmount());
   });
 
-  logs.push('surface/save: 7 groups passed');
+  logs.push('surface/save: 8 groups passed');
   return { allPassed: true, logs };
 }
