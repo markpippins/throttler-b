@@ -20,6 +20,14 @@
  * The caller passes the `ResolvedSurfaceTarget` it already has. This module
  * never re-derives which surface is being edited, and it refuses a model that
  * does not belong to the resolved surface.
+ *
+ * A model is identified only by its `surfaceId`, which is the compiled
+ * `designIR.id`. A duplicate library entry copies the stored bundle verbatim,
+ * so it shares that id with its source. The invariant is at most one library
+ * entry per `designIR.id`. When the incoming model's id names another entry
+ * besides the target, the save cannot attribute the model to one entry, so it
+ * refuses `AMBIGUOUS_TARGET` before any write. Both entries of the pair are
+ * unsaveable until a later slice gives each copy its own `designIR` identity.
  */
 
 import {
@@ -27,6 +35,7 @@ import {
   type BuilderViewSpecStorage,
 } from './surfaceBuilderModel';
 import {
+  readSurfaceLibrary,
   replaceLibrarySurface,
   saveSurfaceToLibrary,
   type SurfaceLibraryEntry,
@@ -145,6 +154,32 @@ export async function publishSurface(
   }
 }
 
+/**
+ * Refuses a library target when the incoming model's DesignIR surface id also
+ * names another entry. `duplicateLibrarySurface` copies the stored bundle
+ * verbatim and an import can carry the same DesignIR, so a model that carries
+ * the shared id cannot be attributed to the resolved entry. A missing target
+ * is left to `replaceLibrarySurface`, which refuses `LIBRARY_NOT_FOUND`.
+ */
+function assertLibraryTargetUnambiguous(
+  storage: BuilderViewSpecStorage,
+  libraryId: string,
+  designSurfaceId: string,
+): void {
+  const library = readSurfaceLibrary(storage);
+  if (!library.entries.some((entry) => entry.id === libraryId)) return;
+  const sharing = library.entries.filter(
+    (entry) => entry.id !== libraryId && entry.bundle.designIR.id === designSurfaceId,
+  );
+  if (sharing.length === 0) return;
+  throw new SurfaceBuilderError(
+    'AMBIGUOUS_TARGET',
+    `[SurfaceSave] library surface "${libraryId}" shares DesignIR surface id "${designSurfaceId}" with ${sharing
+      .map((entry) => `"${entry.id}"`)
+      .join(', ')}; the model cannot be attributed to one entry`,
+  );
+}
+
 export interface SaveSurfaceOptions {
   /** Required when the target is a draft; ignored for a library replace. */
   name?: string;
@@ -177,6 +212,7 @@ export async function saveSurfaceAtTarget(
   let entry: SurfaceLibraryEntry;
   let publishTarget: 'library' | 'draft';
   if (resolved.libraryId !== undefined) {
+    assertLibraryTargetUnambiguous(storage, resolved.libraryId, model.surfaceId);
     entry = replaceLibrarySurface(storage, resolved.libraryId, model, savedAt).entry;
     publishTarget = 'library';
   } else {
