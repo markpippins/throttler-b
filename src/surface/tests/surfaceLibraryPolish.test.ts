@@ -8,6 +8,9 @@
  *    own DesignIR surface id and a unique name ("X copy", "X copy 2", …),
  *    leaves the source untouched, restores on the new id, and does not move
  *    the active pointer;
+ *  - a one-time pass re-identifies entries written before duplicates minted
+ *    their own id: the first keeps the id, later entries get a fresh one and
+ *    recompile, and a clean or already-repaired library is not written;
  *  - export writes one self-contained JSON document, and import accepts only a
  *    well-formed one, validates the bundle, appends it under its own name and
  *    never renames or replaces an existing surface;
@@ -41,6 +44,7 @@ import {
   listLibrarySurfaces,
   moveLibrarySurface,
   readSurfaceLibrary,
+  reidentifyDuplicateLibrarySurfaces,
   saveSurfaceToLibrary,
   switchLibrarySurface,
 } from '../core/surfaceLibrary';
@@ -117,14 +121,20 @@ async function withDom(run: (window: Window) => Promise<void>): Promise<void> {
 }
 
 /** A storage with the same read-back semantics as `localStorage`. */
-function memoryStorage(): BuilderViewSpecStorage & { raw: () => string | null } {
+function memoryStorage(): BuilderViewSpecStorage & {
+  raw: () => string | null;
+  writes: () => number;
+} {
   const cells = new Map<string, string>();
+  let writes = 0;
   return {
     getItem: (key) => cells.get(key) ?? null,
     setItem: (key, value) => {
+      writes += 1;
       cells.set(key, value);
     },
     raw: () => cells.get(SURFACE_LIBRARY_STORAGE_KEY) ?? null,
+    writes: () => writes,
   };
 }
 
@@ -264,6 +274,122 @@ export async function runSurfaceLibraryPolishConformance(): Promise<{
       );
     }
     logs.push('duplicate: own id and DesignIR identity, unique copy names, restores, active untouched; id and DesignIR collision controls');
+  }
+
+  // ── One-time identity migration ───────────────────────────────────────────
+  {
+    const storage = memoryStorage();
+    const alpha = saveSurfaceToLibrary(storage, 'Alpha', boardModel(), '2026-12-09T01:00:00.000Z');
+    const beta = saveSurfaceToLibrary(storage, 'Beta', boardModel(), '2026-12-09T02:00:00.000Z');
+    const gamma = saveSurfaceToLibrary(storage, 'Gamma', boardModel(), '2026-12-09T03:00:00.000Z');
+    equal(
+      beta.entry.bundle.designIR.id,
+      alpha.entry.bundle.designIR.id,
+      'legacy saves share one DesignIR id',
+    );
+    equal(
+      gamma.entry.bundle.designIR.id,
+      alpha.entry.bundle.designIR.id,
+      'a third legacy save shares it too',
+    );
+
+    const writesBefore = storage.writes();
+    const migrated = reidentifyDuplicateLibrarySurfaces(storage);
+    equal(migrated.changed.length, 2, 'all but the first entry are re-identified');
+    equal(migrated.changed[0]?.id, beta.entry.id, 'the first duplicate is repaired first');
+    equal(migrated.changed[1]?.id, gamma.entry.id, 'the next duplicate follows');
+    equal(storage.writes(), writesBefore + 1, 'the migration writes once');
+
+    const entries = listLibrarySurfaces(storage);
+    equal(entries.length, 3, 'every entry survives');
+    equal(
+      entries[0]?.bundle.designIR.id,
+      alpha.entry.bundle.designIR.id,
+      'the first entry keeps its id',
+    );
+    equal(entries[1]?.bundle.designIR.id, 'beta', 'the copy gets its entry id as the new DesignIR id');
+    equal(entries[2]?.bundle.designIR.id, 'gamma', 'the third entry gets its own id');
+    equal(
+      new Set(entries.map((entry) => entry.bundle.designIR.id)).size,
+      entries.length,
+      'every entry has a unique DesignIR id',
+    );
+    equal(
+      entries.map((entry) => entry.name).join(','),
+      'Alpha,Beta,Gamma',
+      'names and order are unchanged',
+    );
+    equal(entries[1]?.savedAt, '2026-12-09T02:00:00.000Z', 'the entry savedAt is preserved');
+    equal(
+      entries[1]?.bundle.savedAt,
+      '2026-12-09T02:00:00.000Z',
+      'the rebuilt bundle keeps savedAt',
+    );
+    equal(
+      JSON.stringify(entries[1]?.bundle.designIR.layoutTree.regions),
+      JSON.stringify(alpha.entry.bundle.designIR.layoutTree.regions),
+      'the layout is preserved',
+    );
+    equal(
+      JSON.stringify(entries[1]?.bundle.designIR.roles),
+      JSON.stringify(alpha.entry.bundle.designIR.roles),
+      'the roles are preserved',
+    );
+    const restored = switchLibrarySurface(storage, beta.entry.id, boardModel());
+    equal(restored.model.surfaceId, 'beta', 'the repaired copy restores on its new id');
+
+    const writesAfter = storage.writes();
+    const again = reidentifyDuplicateLibrarySurfaces(storage);
+    equal(again.changed.length, 0, 'a second pass has nothing to repair');
+    equal(storage.writes(), writesAfter, 'a second pass writes nothing');
+
+    const clean = memoryStorage();
+    saveSurfaceToLibrary(clean, 'Solo', navigatorModel(), '2026-12-09T04:00:00.000Z');
+    const cleanWrites = clean.writes();
+    equal(
+      reidentifyDuplicateLibrarySurfaces(clean).changed.length,
+      0,
+      'a clean library needs no repair',
+    );
+    equal(clean.writes(), cleanWrites, 'a clean library is not written');
+
+    // Fail-closed: a duplicate that cannot be recompiled aborts the whole pass.
+    const broken = memoryStorage();
+    saveSurfaceToLibrary(broken, 'Alpha', boardModel(), '2026-12-09T05:00:00.000Z');
+    saveSurfaceToLibrary(broken, 'Beta', boardModel(), '2026-12-09T05:05:00.000Z');
+    const document = JSON.parse(broken.raw() as string) as {
+      entries: Array<{ bundle: { designIR: { layoutTree: { version: number } } } }>;
+    };
+    document.entries[1]!.bundle.designIR.layoutTree.version = 2;
+    broken.setItem(SURFACE_LIBRARY_STORAGE_KEY, JSON.stringify(document));
+    const bytesBeforeFailure = broken.raw();
+    throwsCode(
+      () => reidentifyDuplicateLibrarySurfaces(broken),
+      'LIBRARY_INVALID',
+      'a duplicate that cannot be recompiled',
+    );
+    equal(broken.raw(), bytesBeforeFailure, 'a failed migration writes nothing');
+
+    // Losslessness: a field the compile would drop aborts instead of vanishing.
+    const lossy = memoryStorage();
+    saveSurfaceToLibrary(lossy, 'Alpha', boardModel(), '2026-12-09T05:10:00.000Z');
+    saveSurfaceToLibrary(lossy, 'Beta', boardModel(), '2026-12-09T05:15:00.000Z');
+    const lossyDocument = JSON.parse(lossy.raw() as string) as {
+      entries: Array<{ bundle: { designIR: Record<string, unknown> } }>;
+    };
+    lossyDocument.entries[1]!.bundle.designIR.description = 'carry this field';
+    lossy.setItem(SURFACE_LIBRARY_STORAGE_KEY, JSON.stringify(lossyDocument));
+    const bytesBeforeLoss = lossy.raw();
+    throwsCode(
+      () => reidentifyDuplicateLibrarySurfaces(lossy),
+      'LIBRARY_INVALID',
+      'a duplicate with a field the compile would drop',
+    );
+    equal(lossy.raw(), bytesBeforeLoss, 'a lossy migration writes nothing');
+
+    logs.push(
+      'migration: first entry keeps its id, later duplicates are re-identified once, lossless, idempotent and fail-closed',
+    );
   }
 
   // ── Export / import ───────────────────────────────────────────────────────
@@ -473,6 +599,52 @@ export async function runSurfaceLibraryPolishConformance(): Promise<{
 
     flushSync(() => root.unmount());
     logs.push('dom: duplicate, move, export and import work through the library panel');
+  });
+
+  // ── DOM: startup repairs a legacy duplicate pair ──────────────────────────
+  await withDom(async (window) => {
+    const document = window.document as unknown as Document;
+    const { createRoot } = await import('react-dom/client');
+    const { flushSync } = await import('react-dom');
+    const { createElement } = await import('react');
+    const { SurfaceBuilder } = await import('../components/SurfaceBuilder');
+
+    const legacy = window.localStorage;
+    const alpha = saveSurfaceToLibrary(
+      legacy,
+      'Alpha Legacy',
+      boardModel(),
+      '2026-12-09T06:00:00.000Z',
+    );
+    const beta = saveSurfaceToLibrary(
+      legacy,
+      'Beta Legacy',
+      boardModel(),
+      '2026-12-09T06:05:00.000Z',
+    );
+    equal(
+      beta.entry.bundle.designIR.id,
+      alpha.entry.bundle.designIR.id,
+      'the seeded library starts with a shared DesignIR id',
+    );
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container as unknown as Element);
+    flushSync(() => root.render(createElement(SurfaceBuilder, {})));
+    await new Promise<void>((resolve) => setTimeout(resolve, 60));
+
+    const stored = listLibrarySurfaces(legacy);
+    equal(stored.length, 2, 'both legacy entries survive the pass');
+    ok(
+      stored[0]?.bundle.designIR.id !== stored[1]?.bundle.designIR.id,
+      'startup gives the legacy duplicate its own DesignIR id',
+    );
+    equal(stored[0]?.id, alpha.entry.id, 'the first entry keeps its library id');
+    equal(stored[1]?.id, beta.entry.id, 'the copy keeps its library id');
+
+    flushSync(() => root.unmount());
+    logs.push('dom: startup re-identifies a legacy duplicate pair');
   });
 
   return { allPassed: true, logs };

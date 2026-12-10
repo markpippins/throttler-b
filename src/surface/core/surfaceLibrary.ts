@@ -215,17 +215,26 @@ function copyNameFor(entries: SurfaceLibraryEntry[], base: string): string {
   }
 }
 
+/** The DesignIR surface id a stored bundle restores with (tree id fallback). */
+function storedDesignSurfaceId(entry: SurfaceLibraryEntry): string {
+  return entry.bundle.designIR.id ?? entry.bundle.designIR.layoutTree.surfaceId;
+}
+
+/** The first free id starting from `base`, suffixed `-2`, `-3`, … on a clash. */
+function uniqueDesignSurfaceId(used: Set<string>, base: string): string {
+  if (!used.has(base)) return base;
+  let suffix = 2;
+  while (used.has(`${base}-${suffix}`)) suffix += 1;
+  return `${base}-${suffix}`;
+}
+
 /**
  * The DesignIR surface id for a new entry. It starts from the entry id and is
  * suffixed only when an existing entry already carries that DesignIR id, so
  * `duplicateLibrarySurface` never reuses an identity.
  */
 function designSurfaceIdFor(entries: SurfaceLibraryEntry[], base: string): string {
-  const used = new Set(entries.map((entry) => entry.bundle.designIR.id));
-  if (!used.has(base)) return base;
-  let suffix = 2;
-  while (used.has(`${base}-${suffix}`)) suffix += 1;
-  return `${base}-${suffix}`;
+  return uniqueDesignSurfaceId(new Set(entries.map(storedDesignSurfaceId)), base);
 }
 
 function slugFor(name: string, entries: SurfaceLibraryEntry[]): string {
@@ -439,6 +448,83 @@ export function duplicateLibrarySurface(
   };
   const next: SurfaceLibrary = { ...library, entries: [...library.entries, entry] };
   return { library: writeSurfaceLibrary(storage, next), entry };
+}
+
+/** One entry whose DesignIR surface id the migration changed. */
+export interface ReidentifiedLibrarySurface {
+  id: string;
+  name: string;
+  from: string;
+  to: string;
+}
+
+export interface ReidentifyLibraryResult {
+  library: SurfaceLibrary;
+  changed: ReidentifiedLibrarySurface[];
+}
+
+/**
+ * One-time repair for libraries written before a duplicate minted its own
+ * DesignIR id. The first entry in stored order keeps each id; every later entry
+ * with the same id gets a fresh one (from its entry id, suffixed against all
+ * current and newly assigned ids) and is recompiled once with the entry's
+ * existing `savedAt`. A recompile is allowed only when it reproduces the stored
+ * bundle exactly under the old id; a bundle that is not a clean compile refuses
+ * `LIBRARY_INVALID` instead of losing stored fields. The library is written only
+ * when an entry changed, so the pass is idempotent, and any refusal writes
+ * nothing.
+ */
+export function reidentifyDuplicateLibrarySurfaces(
+  storage: BuilderViewSpecStorage,
+): ReidentifyLibraryResult {
+  const library = readSurfaceLibrary(storage);
+  const used = new Set(library.entries.map(storedDesignSurfaceId));
+  const seen = new Set<string>();
+  const changed: ReidentifiedLibrarySurface[] = [];
+  const entries = library.entries.map((entry) => {
+    const currentId = storedDesignSurfaceId(entry);
+    if (!seen.has(currentId)) {
+      seen.add(currentId);
+      return entry;
+    }
+    const nextId = uniqueDesignSurfaceId(used, entry.id);
+    used.add(nextId);
+    seen.add(nextId);
+    let model: SurfaceLayoutModel;
+    try {
+      // Losslessness guard: recompile the stored model under its existing id
+      // and require an exact match with the stored bundle. A bundle that is not
+      // a clean compile (extra fields, a manual viewSpec edit) would lose data
+      // if recompiled, so the pass refuses instead of silently dropping it.
+      const sourceModel = createSurfaceLayoutModel({ ...entry.bundle.designIR.layoutTree });
+      const baseline = compileSurfaceBundle(sourceModel, entry.savedAt);
+      const lossless =
+        JSON.stringify(baseline.designIR) === JSON.stringify(entry.bundle.designIR) &&
+        JSON.stringify(baseline.viewSpec) === JSON.stringify(entry.bundle.viewSpec) &&
+        JSON.stringify(baseline.widgetTypes) === JSON.stringify(entry.bundle.widgetTypes);
+      if (!lossless) {
+        throw new SurfaceBuilderError(
+          'LIBRARY_INVALID',
+          `[SurfaceLibrary] cannot re-identify "${entry.id}": its stored bundle is not a clean compile`,
+        );
+      }
+      model = createSurfaceLayoutModel({
+        ...entry.bundle.designIR.layoutTree,
+        surfaceId: nextId,
+      });
+    } catch (caught) {
+      if (caught instanceof SurfaceBuilderError) throw caught;
+      throw new SurfaceBuilderError(
+        'LIBRARY_INVALID',
+        `[SurfaceLibrary] cannot re-identify "${entry.id}": its stored model is invalid: ${String(caught)}`,
+      );
+    }
+    changed.push({ id: entry.id, name: entry.name, from: currentId, to: nextId });
+    return { ...entry, bundle: compileSurfaceBundle(model, entry.savedAt) };
+  });
+  if (changed.length === 0) return { library, changed };
+  const next: SurfaceLibrary = { ...library, entries };
+  return { library: writeSurfaceLibrary(storage, next), changed };
 }
 
 /** Portable single-surface document produced by `exportLibrarySurface`. */

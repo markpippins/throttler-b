@@ -11,6 +11,7 @@
  *    a save into either refuses `AMBIGUOUS_TARGET` and writes nothing;
  *  - a duplicated surface mints its own DesignIR identity, so a unique source
  *    and its copy both save, and the guard still refuses any shared pair;
+ *  - the one-time migration makes a pre-existing shared pair saveable;
  *  - a draft target creates a new entry, and a missing or duplicate name
  *    refuses with the library's existing codes;
  *  - publish is `skipped` when no service URL is configured, `sent` on 2xx,
@@ -34,6 +35,7 @@ import {
   duplicateLibrarySurface,
   findLibrarySurface,
   readSurfaceLibrary,
+  reidentifyDuplicateLibrarySurfaces,
   saveSurfaceToLibrary,
 } from '../core/surfaceLibrary';
 import {
@@ -382,6 +384,40 @@ export async function runSurfaceSaveConformance(): Promise<{
     equal(readSurfaceLibrary(storage).entries.length, 2, 'both entries remain in the library');
   }
 
+  // ── The one-time pass makes a pre-existing shared pair saveable ───────────
+  {
+    const storage = countingStorage();
+    const alpha = saveSurfaceToLibrary(storage, 'Alpha', draft, '2026-12-10T01:00:00.000Z');
+    const beta = saveSurfaceToLibrary(storage, 'Beta', draft, '2026-12-10T01:05:00.000Z');
+    const migrated = reidentifyDuplicateLibrarySurfaces(storage);
+    equal(migrated.changed.length, 1, 'one legacy copy is re-identified');
+    equal(migrated.changed[0]?.id, beta.entry.id, 'the later entry is the copy');
+    const resolvedAlpha = resolveSurfaceTarget(
+      storage,
+      draft,
+      librarySurfaceTarget(alpha.entry.id),
+    );
+    const resolvedBeta = resolveSurfaceTarget(storage, draft, librarySurfaceTarget(beta.entry.id));
+    ok(
+      resolvedAlpha.model.surfaceId !== resolvedBeta.model.surfaceId,
+      'the pair now has two surface ids',
+    );
+    const savedAlpha = await saveSurfaceAtTarget(storage, resolvedAlpha, resolvedAlpha.model, {
+      savedAt: '2026-12-10T06:00:00.000Z',
+      service: noService,
+    });
+    const savedBeta = await saveSurfaceAtTarget(storage, resolvedBeta, resolvedBeta.model, {
+      savedAt: '2026-12-10T06:05:00.000Z',
+      service: noService,
+    });
+    equal(savedAlpha.entry.id, alpha.entry.id, 'the original saves after the pass');
+    equal(savedBeta.entry.id, beta.entry.id, 'the migrated copy saves');
+    ok(
+      savedAlpha.entry.bundle.designIR.id !== savedBeta.entry.bundle.designIR.id,
+      'the saved pair keeps two DesignIR ids',
+    );
+  }
+
   // ── Draft save creates an entry and refuses a bad name ───────────────────
   {
     const storage = countingStorage();
@@ -553,6 +589,6 @@ export async function runSurfaceSaveConformance(): Promise<{
     flushSync(() => root.unmount());
   });
 
-  logs.push('surface/save: 9 groups passed');
+  logs.push('surface/save: 10 groups passed');
   return { allPassed: true, logs };
 }
