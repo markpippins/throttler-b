@@ -3,11 +3,15 @@ import { fileURLToPath } from 'url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react-swc';
 
+import { surfaceFeedDevPlugin } from './src/surface/dev/surfaceFeedDev';
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export default defineConfig({
-  plugins: [react()],
+  // The feed plugin applies to the dev server only; it is absent from the
+  // production build. Production feeds come from VITE_SURFACE_SRV_URL.
+  plugins: [react(), surfaceFeedDevPlugin()],
   resolve: {
     alias: {
       '@nexus/solscript': path.resolve(__dirname, './typescript/solscript/src/index.ts'),
