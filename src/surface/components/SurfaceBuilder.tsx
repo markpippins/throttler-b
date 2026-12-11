@@ -21,14 +21,11 @@ import {
 } from '../core/surfaceMountHost';
 import {
   activeLibrarySurface,
-  deleteLibrarySurface,
   duplicateLibrarySurface,
   exportLibrarySurface,
   importLibrarySurface,
   listLibrarySurfaces,
-  moveLibrarySurface,
   reidentifyDuplicateLibrarySurfaces,
-  renameLibrarySurface,
   saveSurfaceToLibrary,
   switchLibrarySurface,
   type SurfaceLibraryEntry,
@@ -46,6 +43,11 @@ import {
   resolveSurfaceServiceConfig,
   saveSurfaceAtTarget,
 } from '../core/surfaceSave';
+import {
+  moveSurfaceAtTarget,
+  removeSurfaceAtTarget,
+  renameSurfaceAtTarget,
+} from '../core/surfaceOrganize';
 import {
   createEventWiring,
   inputPortsForRole,
@@ -403,9 +405,16 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       return;
     }
     try {
-      renameLibrarySurface(storage, activeLibraryId, libraryName);
+      const renamed = renameSurfaceAtTarget(
+        storage,
+        librarySurfaceTarget(activeLibraryId),
+        null,
+        libraryName,
+      );
       refreshLibrary(storage);
-      setLibraryStatus(`Renamed the active surface to "${libraryName.trim()}".`);
+      setLibraryStatus(
+        `Renamed the active surface to "${renamed.entry?.name ?? libraryName.trim()}".`,
+      );
     } catch (caught) {
       setLibraryStatus(describeLibraryError('Library rename', caught));
     }
@@ -450,9 +459,14 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       return;
     }
     try {
-      moveLibrarySurface(storage, id, direction);
+      const moved = moveSurfaceAtTarget(
+        storage,
+        librarySurfaceTarget(id),
+        null,
+        direction,
+      );
       refreshLibrary(storage);
-      setLibraryStatus(`Moved "${id}" ${direction}.`);
+      setLibraryStatus(`Moved "${moved.entry?.name ?? id}" ${direction}.`);
     } catch (caught) {
       setLibraryStatus(describeLibraryError('Library move', caught));
     }
@@ -496,7 +510,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       return;
     }
     try {
-      deleteLibrarySurface(storage, id);
+      removeSurfaceAtTarget(storage, librarySurfaceTarget(id), null);
       refreshLibrary(storage);
       setLibraryStatus(`Deleted surface "${id}".`);
     } catch (caught) {

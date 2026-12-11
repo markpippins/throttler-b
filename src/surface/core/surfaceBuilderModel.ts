@@ -85,6 +85,7 @@ export type SurfaceBuilderErrorCode =
   | 'LIBRARY_NOT_FOUND'
   | 'NO_TARGET'
   | 'UNKNOWN_TARGET'
+  | 'NOT_LIBRARY_TARGET'
   | 'AMBIGUOUS_TARGET'
   | 'LIBRARY_EMPTY_NAME'
   | 'LIBRARY_DUPLICATE_NAME'

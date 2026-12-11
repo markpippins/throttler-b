@@ -78,6 +78,7 @@ import { runHierarchyEditConformance } from '../src/surface/tests/hierarchyEdit.
 import { runSurfaceLibraryPreviewConformance } from '../src/surface/tests/surfaceLibraryPreview.test.js';
 import { runSurfaceTargetConformance } from '../src/surface/tests/surfaceTarget.test.js';
 import { runSurfaceSaveConformance } from '../src/surface/tests/surfaceSave.test.js';
+import { runSurfaceOrganizeConformance } from '../src/surface/tests/surfaceOrganize.test.js';
 import { runSlotGuardConformance as pcSlotGuards } from '../typescript/projection-core/src/runtime/slotGuards.test.js';
 import { runSlotGuardConformance as uiSlotGuards } from '../widgets/surface-ui/src/core/runtime/slotGuards.test.js';
 import { runSlotGuardSurfaceConformance } from '../src/surface/tests/slotGuards.test.js';
@@ -145,6 +146,7 @@ const SUITES: ReadonlyArray<{ name: string; run: Runnable }> = [
   { name: 'surface/library-preview', run: runSurfaceLibraryPreviewConformance },
   { name: 'surface/target', run: runSurfaceTargetConformance },
   { name: 'surface/save', run: runSurfaceSaveConformance },
+  { name: 'surface/organize', run: runSurfaceOrganizeConformance },
   { name: 'surface/slot-guards', run: runSlotGuardSurfaceConformance },
   { name: 'projection-core/slot-guards', run: pcSlotGuards },
   { name: 'surface-ui/slot-guards', run: uiSlotGuards },

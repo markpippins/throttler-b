@@ -80,7 +80,12 @@ export function draftIdFromContainer(container: string): string | null {
 }
 
 function refuse(
-  code: 'NO_TARGET' | 'UNKNOWN_TARGET' | 'LIBRARY_INVALID' | 'LIBRARY_NOT_FOUND',
+  code:
+    | 'NO_TARGET'
+    | 'UNKNOWN_TARGET'
+    | 'NOT_LIBRARY_TARGET'
+    | 'LIBRARY_INVALID'
+    | 'LIBRARY_NOT_FOUND',
   message: string,
   source?: SurfaceTargetSource,
 ): never {
@@ -101,6 +106,26 @@ function validTargetShape(target: SurfaceTarget | null | undefined): target is S
   );
 }
 
+/** The tier that supplies the address: an explicit target wins over a default. */
+function chooseTarget(
+  target: SurfaceTarget | null | undefined,
+  defaultTarget: SurfaceTarget | null | undefined,
+): { source: SurfaceTargetSource; chosen: SurfaceTarget } {
+  if (target !== undefined && target !== null) {
+    if (!validTargetShape(target)) {
+      refuse('UNKNOWN_TARGET', 'an explicit target needs a container and a surface id');
+    }
+    return { source: 'explicit', chosen: target };
+  }
+  if (defaultTarget !== undefined && defaultTarget !== null) {
+    if (!validTargetShape(defaultTarget)) {
+      refuse('UNKNOWN_TARGET', 'the default target needs a container and a surface id', 'default');
+    }
+    return { source: 'default', chosen: defaultTarget };
+  }
+  refuse('NO_TARGET', 'an editing operation needs an explicit surface target or a context default');
+}
+
 /**
  * Resolves an edit target. Pass `target` for an explicit address and
  * `defaultTarget` for the context default. Returns the surface's model and the
@@ -113,23 +138,7 @@ export function resolveSurfaceTarget(
   target?: SurfaceTarget | null,
   defaultTarget?: SurfaceTarget | null,
 ): ResolvedSurfaceTarget {
-  let source: SurfaceTargetSource;
-  let chosen: SurfaceTarget;
-  if (target !== undefined && target !== null) {
-    if (!validTargetShape(target)) {
-      refuse('UNKNOWN_TARGET', 'an explicit target needs a container and a surface id');
-    }
-    source = 'explicit';
-    chosen = target;
-  } else if (defaultTarget !== undefined && defaultTarget !== null) {
-    if (!validTargetShape(defaultTarget)) {
-      refuse('UNKNOWN_TARGET', 'the default target needs a container and a surface id', 'default');
-    }
-    source = 'default';
-    chosen = defaultTarget;
-  } else {
-    refuse('NO_TARGET', 'an editing operation needs an explicit surface target or a context default');
-  }
+  const { source, chosen } = chooseTarget(target, defaultTarget);
 
   if (chosen.container === LIBRARY_CONTAINER) {
     if (storage === null) {
@@ -183,6 +192,69 @@ export function resolveSurfaceTarget(
       );
     }
     return { target: draftSurfaceTarget(draft.surfaceId), source, model: draft };
+  }
+
+  refuse(
+    'UNKNOWN_TARGET',
+    `unknown container "${chosen.container}" (expected "${LIBRARY_CONTAINER}" or "${DRAFT_CONTAINER_PREFIX}<designIrId>")`,
+    source,
+  );
+}
+
+/** A resolved library entry address, without restoring or recompiling its model. */
+export interface ResolvedLibraryTarget {
+  target: SurfaceTarget;
+  source: SurfaceTargetSource;
+  libraryId: string;
+}
+
+/**
+ * Resolves a target that must name a saved library entry. It applies the same
+ * tier and shape rules as `resolveSurfaceTarget`, but reads the document
+ * through `findLibrarySurface` only: no bundle restore and no recompile. That
+ * keeps a surface whose stored bundle is broken movable, renameable and
+ * removable — the operations a user needs to repair or discard it.
+ *
+ * A `draft:<designIrId>` address is valid but is not a library entry, so it
+ * refuses `NOT_LIBRARY_TARGET`; an unknown container refuses `UNKNOWN_TARGET`.
+ * Never writes storage.
+ */
+export function resolveLibraryTarget(
+  storage: BuilderViewSpecStorage | null,
+  target?: SurfaceTarget | null,
+  defaultTarget?: SurfaceTarget | null,
+): ResolvedLibraryTarget {
+  const { source, chosen } = chooseTarget(target, defaultTarget);
+
+  if (chosen.container === LIBRARY_CONTAINER) {
+    if (storage === null) {
+      refuse('LIBRARY_INVALID', 'the library target cannot be read without browser storage', source);
+    }
+    let entry;
+    try {
+      entry = findLibrarySurface(storage, chosen.surfaceId);
+    } catch (error) {
+      if (
+        source === 'default' &&
+        error instanceof SurfaceBuilderError &&
+        (error.code === 'LIBRARY_NOT_FOUND' || error.code === 'LIBRARY_INVALID')
+      ) {
+        throw new SurfaceBuilderError(
+          error.code,
+          `${error.message} (from the default target)`,
+        );
+      }
+      throw error;
+    }
+    return { target: librarySurfaceTarget(entry.id), source, libraryId: entry.id };
+  }
+
+  if (isDraftContainer(chosen.container)) {
+    refuse(
+      'NOT_LIBRARY_TARGET',
+      `draft container "${chosen.container}" is a session draft, not a library entry; move, rename and remove need a saved surface`,
+      source,
+    );
   }
 
   refuse(
