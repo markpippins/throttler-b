@@ -188,8 +188,8 @@ export const InventoryTableRelic: React.FC<InventoryTableProps> = ({ items }) =>
   const list = items && items.length > 0 ? items : defaultItems;
 
   return (
-    <div className="w-full overflow-x-auto rounded-lg border border-border/60 bg-surface/80 p-2 font-mono text-xs shadow-xs">
-      <table className="w-full text-left">
+    <div className="w-full min-w-0 overflow-x-auto rounded-lg border border-border/60 bg-surface/80 p-2 font-mono text-xs shadow-xs">
+      <table className="w-full min-w-0 text-left">
         <thead>
           <tr className="border-b border-border/40 text-[10px] uppercase text-muted-foreground">
             <th className="pb-1.5 pl-1 font-medium">SKU</th>
@@ -247,12 +247,12 @@ export const ExecutionStateConsoleRelic: React.FC<ExecutionStateConsoleProps> = 
 }) => {
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border/60 bg-surface/80 p-3.5 font-mono text-xs shadow-xs">
-      <div className="flex items-center justify-between border-b border-border/40 pb-2">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-2">
+        <div className="flex min-w-0 items-center gap-2">
           <span className="inline-block h-2 w-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)]" />
           <span className="font-semibold tracking-tight text-foreground">{title}</span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary border border-primary/20">
             {totalRequests} Total
           </span>
@@ -264,7 +264,7 @@ export const ExecutionStateConsoleRelic: React.FC<ExecutionStateConsoleProps> = 
 
       <div className="space-y-1.5">
         <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Request Pipeline</div>
-        <div className="grid grid-cols-4 gap-1.5 text-center">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,100px),1fr))] gap-1.5 text-center">
           <div className="rounded border border-border/50 bg-background/50 p-2">
             <div className="text-[10px] text-muted-foreground">DRAFT</div>
             <div className="text-base font-bold text-foreground">{requests.DRAFT ?? 0}</div>
@@ -284,14 +284,14 @@ export const ExecutionStateConsoleRelic: React.FC<ExecutionStateConsoleProps> = 
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 border-t border-border/40 pt-2 text-[11px]">
-        <div className="flex items-center justify-between rounded bg-muted/40 px-2 py-1.5">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,140px),1fr))] gap-2 border-t border-border/40 pt-2 text-[11px]">
+        <div className="flex flex-wrap items-center justify-between gap-1 rounded bg-muted/40 px-2 py-1.5">
           <span className="text-muted-foreground">Active Leases:</span>
           <span className="font-bold text-emerald-500">
             {leases.ACTIVE ?? 0} / {(leases.ACTIVE ?? 0) + (leases.RELEASED ?? 0)}
           </span>
         </div>
-        <div className="flex items-center justify-between rounded bg-muted/40 px-2 py-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-1 rounded bg-muted/40 px-2 py-1.5">
           <span className="text-muted-foreground">Attempts (Run/Pass/Fail):</span>
           <span className="font-bold text-foreground">
             {attempts.RUNNING ?? 0} / {attempts.SUCCEEDED ?? 0} / {attempts.FAILED ?? 0}
@@ -325,12 +325,12 @@ export const CpfReadinessDialRelic: React.FC<CpfReadinessDialProps> = ({
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border/60 bg-surface/80 p-3.5 font-mono text-xs shadow-xs">
-      <div className="flex items-center justify-between border-b border-border/40 pb-2">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{system}</span>
           <span className="font-semibold text-foreground">{title}</span>
         </div>
-        <span className="rounded bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-500">
+        <span className="rounded bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-500 shrink-0">
           ≥ {threshold} Threshold
         </span>
       </div>
@@ -348,7 +348,7 @@ export const CpfReadinessDialRelic: React.FC<CpfReadinessDialProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-4 gap-1.5 text-center text-[10px]">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,100px),1fr))] gap-1.5 text-center text-[10px]">
         <div className="rounded border border-emerald-500/30 bg-emerald-500/5 p-1.5">
           <div className="text-emerald-500">Ready</div>
           <div className="text-sm font-bold text-emerald-500">{ready}</div>
@@ -396,20 +396,20 @@ export const EntityCountsMatrixRelic: React.FC<EntityCountsMatrixProps> = ({
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border/60 bg-surface/80 p-3.5 font-mono text-xs shadow-xs">
-      <div className="flex items-center justify-between border-b border-border/40 pb-2">
-        <span className="font-semibold text-foreground">{title}</span>
-        <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-2">
+        <span className="min-w-0 font-semibold text-foreground">{title}</span>
+        <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary shrink-0">
           {Object.keys(data).length} Ontological Types
         </span>
       </div>
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,145px),1fr))] gap-2">
         {Object.entries(data).map(([key, val]) => (
           <div
             key={key}
-            className="flex items-center justify-between p-2 rounded bg-background/50 border border-border/40 hover:border-border transition-colors"
+            className="flex min-w-0 items-center justify-between gap-2 p-2 rounded bg-background/50 border border-border/40 hover:border-border transition-colors"
           >
-            <span className="text-[11px] text-muted-foreground truncate">{key.replace(/_/g, ' ')}</span>
-            <span className="font-bold text-foreground text-sm ml-2">{val}</span>
+            <span className="min-w-0 text-[11px] text-muted-foreground truncate">{key.replace(/_/g, ' ')}</span>
+            <span className="shrink-0 font-bold text-foreground text-sm">{val}</span>
           </div>
         ))}
       </div>
@@ -477,17 +477,17 @@ export const ConduitPlanKanbanRelic: React.FC<ConduitPlanKanbanProps> = ({
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border/60 bg-surface/80 p-3.5 font-mono text-xs shadow-xs">
-      <div className="flex items-center justify-between border-b border-border/40 pb-2">
-        <div className="flex items-center gap-2">
-          <span className="inline-block h-2 w-2 rounded-full bg-primary" />
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="inline-block h-2 w-2 rounded-full bg-primary shrink-0" />
           <span className="font-semibold text-foreground">{title}</span>
         </div>
-        <span className="rounded bg-muted/60 px-2 py-0.5 text-[10px] text-muted-foreground border border-border/40">
+        <span className="rounded bg-muted/60 px-2 py-0.5 text-[10px] text-muted-foreground border border-border/40 shrink-0">
           {planList.length} Active Plans
         </span>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] gap-2.5">
         {planList.map((plan) => (
           <div
             key={plan.id}
@@ -548,22 +548,22 @@ export const AgentRecordTelemetryRelic: React.FC<AgentRecordTelemetryProps> = ({
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border/60 bg-surface/80 p-3.5 font-mono text-xs shadow-xs">
-      <div className="flex items-center justify-between border-b border-border/40 pb-2">
-        <span className="font-semibold text-foreground">{title}</span>
-        <span className="text-[10px] text-muted-foreground uppercase">live stream</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-2">
+        <span className="min-w-0 font-semibold text-foreground">{title}</span>
+        <span className="text-[10px] text-muted-foreground uppercase shrink-0">live stream</span>
       </div>
 
       <div className="space-y-1.5">
         {list.map((rec, i) => (
           <div
             key={i}
-            className="flex items-center justify-between rounded border border-border/30 bg-background/50 px-2.5 py-1.5 hover:border-border/60 transition-colors"
+            className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded border border-border/30 bg-background/50 px-2.5 py-1.5 hover:border-border/60 transition-colors"
           >
-            <div className="flex items-center gap-2 overflow-hidden">
-              <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[9px] font-bold text-primary uppercase border border-primary/20">
+            <div className="flex min-w-0 flex-1 basis-[150px] items-start gap-2">
+              <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[9px] font-bold text-primary uppercase border border-primary/20">
                 {rec.role}
               </span>
-              <span className="truncate text-foreground text-[11px]">{rec.title}</span>
+              <span className="min-w-0 break-words text-foreground text-[11px]">{rec.title}</span>
             </div>
             <div className="flex items-center gap-1.5 shrink-0 text-[10px]">
               <span className="rounded bg-muted px-1 py-0.5 text-muted-foreground">L{rec.level}</span>
@@ -604,23 +604,23 @@ export const CrossReferenceLatticeRelic: React.FC<CrossReferenceLatticeProps> = 
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border/60 bg-surface/80 p-3.5 font-mono text-xs shadow-xs">
-      <div className="flex items-center justify-between border-b border-border/40 pb-2">
-        <span className="font-semibold text-foreground">{title}</span>
-        <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-500 font-bold">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-2">
+        <span className="min-w-0 font-semibold text-foreground">{title}</span>
+        <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-500 font-bold shrink-0">
           {list.length} Lattice Edges
         </span>
       </div>
 
       <div className="space-y-1.5">
         {list.map((edge, i) => (
-          <div key={i} className="flex items-center justify-between rounded border border-border/40 bg-background/50 p-2">
-            <div className="flex items-center gap-1.5">
-              <span className="rounded bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent font-semibold">
+          <div key={i} className="flex flex-wrap items-center justify-between gap-1.5 rounded border border-border/40 bg-background/50 p-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span className="rounded bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent font-semibold shrink-0">
                 {edge.domain}
               </span>
-              <span className="text-[11px] font-bold text-foreground">{edge.relType}</span>
+              <span className="min-w-0 break-words text-[11px] font-bold text-foreground">{edge.relType}</span>
             </div>
-            <div className="text-[10px] text-muted-foreground flex items-center gap-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
               <span>{edge.sourceType}</span>
               <span>→</span>
               <span>{edge.targetType}</span>

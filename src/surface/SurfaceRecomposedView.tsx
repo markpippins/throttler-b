@@ -887,7 +887,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
             {activeTab === 'vfs-projection' && (
               <div className="space-y-5">
                 <div className="p-4 rounded-xl border border-border/70 bg-surface/80 flex flex-wrap items-center justify-between gap-3">
-                  <div>
+                  <div className="min-w-0">
                     <h1 className="text-base font-bold text-foreground">
                       Virtual Filesystem Ontological Projection
                     </h1>
@@ -900,7 +900,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,140px),1fr))] gap-4">
                   <div className="rounded-xl border border-border/60 bg-surface/80 p-3.5">
                     <span className="text-[10px] uppercase font-bold text-muted-foreground">
                       Node Allocation Dial
@@ -925,7 +925,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,254px),1fr))] gap-4">
                   <EntityCountsMatrixRelic
                     title="Active Schema Matrix"
                     counts={{
@@ -939,7 +939,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                 </div>
 
                 <div className="rounded-xl border border-border/60 bg-surface/80 p-4 space-y-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold text-foreground font-mono text-xs">
                       Real-time I/O Telemetry
                     </span>

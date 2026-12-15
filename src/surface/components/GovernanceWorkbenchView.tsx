@@ -79,10 +79,10 @@ export const GovernanceWorkbenchView: React.FC<GovernanceWorkbenchViewProps> = (
     <div className="space-y-4 w-full font-mono text-xs">
       {/* Mode Banner */}
       <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border border-border/80 bg-surface/90 shadow-xs">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
           <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.7)]" />
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold text-foreground text-sm">Runtime Mode · {mode}</span>
               <span className="rounded bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] text-emerald-500 font-bold uppercase">
                 Aegis Governed
@@ -95,7 +95,7 @@ export const GovernanceWorkbenchView: React.FC<GovernanceWorkbenchViewProps> = (
         </div>
 
         {/* Mode Selector */}
-        <div className="flex items-center gap-1 bg-muted/40 p-1 rounded-lg border border-border/40">
+        <div className="flex flex-wrap items-center gap-1 bg-muted/40 p-1 rounded-lg border border-border/40">
           {(['LIVE GOVERNED', 'LIVE READ', 'FIXTURE', 'DEMO'] as GovernanceMode[]).map((m) => (
             <button
               key={m}
@@ -114,40 +114,40 @@ export const GovernanceWorkbenchView: React.FC<GovernanceWorkbenchViewProps> = (
 
       {/* Contract & Identity Strip */}
       <div className="p-4 rounded-xl border border-border/70 bg-surface/80 shadow-xs space-y-3">
-        <div className="flex items-center justify-between border-b border-border/40 pb-2">
-          <div className="flex items-center gap-2">
-            <FileCheck className="w-4 h-4 text-primary" />
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <FileCheck className="w-4 h-4 text-primary shrink-0" />
             <span className="font-bold text-foreground">Governance Contract & Identity</span>
           </div>
-          <span className="rounded bg-primary/10 border border-primary/20 px-2 py-0.5 text-[10px] font-bold text-primary">
+          <span className="rounded bg-primary/10 border border-primary/20 px-2 py-0.5 text-[10px] font-bold text-primary shrink-0">
             CONTRACT VER 3.2
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,254px),1fr))] gap-3">
+          <div className="min-w-0">
             <div className="text-[10px] text-muted-foreground uppercase">Target Subject</div>
-            <div className="font-semibold text-foreground truncate mt-0.5" title={customSubject}>
+            <div className="font-semibold text-foreground break-all mt-0.5" title={customSubject}>
               {customSubject}
             </div>
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="text-[10px] text-muted-foreground uppercase">Contract Definition</div>
-            <div className="font-semibold text-foreground truncate mt-0.5">
+            <div className="font-semibold text-foreground break-words mt-0.5">
               throttler.governance.vfs-admission
             </div>
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="text-[10px] text-muted-foreground uppercase">Artifact Digest</div>
-            <div className="flex items-center gap-1.5 mt-0.5">
-              <code className="truncate text-muted-foreground max-w-[160px]">
+            <div className="flex min-w-0 items-start gap-1.5 mt-0.5">
+              <code className="min-w-0 flex-1 break-all text-muted-foreground">
                 {currentResult.evaluationFingerprint}
               </code>
               <button
                 onClick={() =>
                   handleCopy('fingerprint', currentResult.evaluationFingerprint || '')
                 }
-                className="p-1 rounded text-muted-foreground hover:text-foreground"
+                className="p-1 rounded text-muted-foreground hover:text-foreground shrink-0"
                 title="Copy Fingerprint"
               >
                 {copiedKey === 'fingerprint' ? (
@@ -162,15 +162,15 @@ export const GovernanceWorkbenchView: React.FC<GovernanceWorkbenchViewProps> = (
       </div>
 
       {/* Assessment and Authority Panels */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,480px),1fr))] gap-4">
         {/* Assessment Panel */}
-        <div className="p-4 rounded-xl border border-border/70 bg-surface/80 shadow-xs space-y-3">
-          <div className="flex items-center justify-between border-b border-border/40 pb-2">
-            <div className="flex items-center gap-2">
-              <StatusIcon className={`w-4 h-4 ${meta.color}`} />
+        <div className="min-w-0 p-4 rounded-xl border border-border/70 bg-surface/80 shadow-xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <StatusIcon className={`w-4 h-4 shrink-0 ${meta.color}`} />
               <span className="font-bold text-foreground">Assessment · SolScript</span>
             </div>
-            <span className={`rounded border px-2 py-0.5 text-[10px] uppercase font-bold ${meta.badge}`}>
+            <span className={`rounded border px-2 py-0.5 text-[10px] uppercase font-bold shrink-0 ${meta.badge}`}>
               {meta.label}
             </span>
           </div>
@@ -178,39 +178,39 @@ export const GovernanceWorkbenchView: React.FC<GovernanceWorkbenchViewProps> = (
             {currentResult.reason}
           </p>
           <div className="rounded-md bg-background/50 p-2.5 border border-border/40 space-y-1">
-            <div className="flex items-center justify-between text-[10px]">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px]">
               <span className="text-muted-foreground uppercase">Evaluator:</span>
-              <span className="text-foreground font-semibold">SolScript AST Kernel v2.4</span>
+              <span className="text-foreground font-semibold break-words">SolScript AST Kernel v2.4</span>
             </div>
-            <div className="flex items-center justify-between text-[10px]">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px]">
               <span className="text-muted-foreground uppercase">Deterministic:</span>
-              <span className="text-emerald-500 font-semibold">Verified Yes (0ms jitter)</span>
+              <span className="text-emerald-500 font-semibold break-words">Verified Yes (0ms jitter)</span>
             </div>
           </div>
         </div>
 
         {/* Authority Panel */}
-        <div className="p-4 rounded-xl border border-border/70 bg-surface/80 shadow-xs space-y-3">
-          <div className="flex items-center justify-between border-b border-border/40 pb-2">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-emerald-500" />
+        <div className="min-w-0 p-4 rounded-xl border border-border/70 bg-surface/80 shadow-xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
               <span className="font-bold text-foreground">Authority · PEB / Conduit</span>
             </div>
-            <span className="rounded bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 text-[10px] text-emerald-500 font-bold uppercase">
+            <span className="rounded bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 text-[10px] text-emerald-500 font-bold uppercase shrink-0">
               Receipt-Backed
             </span>
           </div>
 
           <div className="space-y-2">
-            <div className="flex items-center justify-between rounded bg-muted/40 px-2.5 py-1.5 border border-border/40">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded bg-muted/40 px-2.5 py-1.5 border border-border/40">
               <span className="text-muted-foreground text-[10px] uppercase">PEB Admission Receipt:</span>
-              <span className="font-bold text-emerald-500 text-[11px]">
+              <span className="font-bold text-emerald-500 text-[11px] min-w-0 break-all">
                 {currentResult.admissionReceiptId}
               </span>
             </div>
-            <div className="flex items-center justify-between rounded bg-muted/40 px-2.5 py-1.5 border border-border/40">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded bg-muted/40 px-2.5 py-1.5 border border-border/40">
               <span className="text-muted-foreground text-[10px] uppercase">Conduit Transition Receipt:</span>
-              <span className="font-bold text-foreground text-[11px]">
+              <span className="font-bold text-foreground text-[11px] min-w-0 break-all">
                 {currentResult.transitionReceiptId}
               </span>
             </div>
@@ -220,26 +220,26 @@ export const GovernanceWorkbenchView: React.FC<GovernanceWorkbenchViewProps> = (
 
       {/* Provenance & Replay Details */}
       <details className="p-4 rounded-xl border border-border/70 bg-surface/80 shadow-xs group">
-        <summary className="cursor-pointer list-none flex items-center justify-between font-bold text-foreground">
+        <summary className="cursor-pointer list-none flex flex-wrap items-center justify-between gap-2 font-bold text-foreground">
           <span>Provenance Lineage & Deterministic Replay</span>
           <span className="text-muted-foreground group-open:rotate-180 transition-transform">▼</span>
         </summary>
-        <div className="mt-3 pt-3 border-t border-border/40 grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
-          <div>
+        <div className="mt-3 pt-3 border-t border-border/40 grid grid-cols-[repeat(auto-fit,minmax(min(100%,330px),1fr))] gap-3 text-[11px]">
+          <div className="min-w-0">
             <span className="text-muted-foreground uppercase text-[10px] block">Envelope ID</span>
-            <span className="text-foreground font-semibold">{currentResult.envelopeId}</span>
+            <span className="text-foreground font-semibold break-words">{currentResult.envelopeId}</span>
           </div>
-          <div>
+          <div className="min-w-0">
             <span className="text-muted-foreground uppercase text-[10px] block">Replay Verification</span>
-            <span className="text-emerald-500 font-semibold">{currentResult.replayStatus}</span>
+            <span className="text-emerald-500 font-semibold break-words">{currentResult.replayStatus}</span>
           </div>
-          <div>
+          <div className="min-w-0">
             <span className="text-muted-foreground uppercase text-[10px] block">Evidence Witnesses</span>
-            <span className="text-foreground">{currentResult.evidenceIds?.join(', ')}</span>
+            <span className="text-foreground break-words">{currentResult.evidenceIds?.join(', ')}</span>
           </div>
-          <div>
+          <div className="min-w-0">
             <span className="text-muted-foreground uppercase text-[10px] block">Governance Invariant</span>
-            <span className="text-muted-foreground">UI state is never accepted as evidence without cryptographic attestation.</span>
+            <span className="text-muted-foreground break-words">UI state is never accepted as evidence without cryptographic attestation.</span>
           </div>
         </div>
       </details>
