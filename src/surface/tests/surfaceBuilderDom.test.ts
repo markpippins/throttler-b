@@ -514,9 +514,33 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
       ),
       'the compiled mount plan names the relic type the placement chose',
     );
+    equal(
+      fullView!.getAttribute('data-mount-view-binding'),
+      'fixture',
+      'the full view is marked as a fixture preview',
+    );
+    ok(fullView!.querySelector('.live-dot') === null, 'the full view carries no live indicator');
+    const fullViewHeader = fullView!.querySelector('header')?.textContent ?? '';
     ok(
-      (fullView!.textContent ?? '').includes('generic runtime widgets'),
-      'the full view labels generic rendering (option C)',
+      fullViewHeader.includes('FIXTURE PREVIEW · MOUNTED VIEWSPEC'),
+      'the full view header names the fixture preview',
+    );
+    ok(
+      fullViewHeader.includes('ruled relics: defaultProps previews'),
+      'the full view states ruled relics render from defaultProps',
+    );
+    ok(
+      fullViewHeader.includes('generic widgets: runtime fixtures'),
+      'the full view states generic widgets render from runtime fixtures',
+    );
+    ok(fullViewHeader.includes('no live feeds'), 'the full view states there are no live feeds');
+    ok(
+      !fullViewHeader.includes('generic runtime widgets'),
+      'the stale generic runtime widgets label is gone',
+    );
+    ok(
+      fullView!.querySelector('[data-feed-envelope], [data-feed-error]') === null,
+      'the full view carries no feed provenance',
     );
 
     flushSync(() => click('[data-mount-view-exit]'));

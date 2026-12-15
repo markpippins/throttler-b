@@ -152,20 +152,26 @@ export async function runRelicWidgetConformance(): Promise<{
       await import('../core/relicWidgets');
     const { widgetAbsorptionService } = await import('../widgetAbsorption');
 
-    /** A valid compiled spec whose single widget names `relicId`. */
-    function specForRelic(
-      relicId: string,
-    ): ReturnType<typeof compileBuilderSurface>['viewSpec'] {
+    /** A valid compiled spec whose widgets name each `relicId` in order. */
+    function specForRelics(relicIds: string[]): ReturnType<typeof compileBuilderSurface>['viewSpec'] {
       const palette = buildBuilderPalette(widgetAbsorptionService.getHarvestedWidgets());
       // A placement names its relic, so compiling needs the id mountable. The
       // stubs are removed right after, which keeps the "not registered ⇒
       // refused" control honest.
       return withRelicStubs(() => {
-        const model = placeRelic(seedBuilderSurface(), relicId, 'main', palette);
+        let model = seedBuilderSurface();
+        for (const relicId of relicIds) model = placeRelic(model, relicId, 'main', palette);
         return JSON.parse(JSON.stringify(compileBuilderSurface(model).viewSpec)) as ReturnType<
           typeof compileBuilderSurface
         >['viewSpec'];
       });
+    }
+
+    /** A valid compiled spec whose single widget names `relicId`. */
+    function specForRelic(
+      relicId: string,
+    ): ReturnType<typeof compileBuilderSurface>['viewSpec'] {
+      return specForRelics([relicId]);
     }
 
     // ── Before registration: a relic-named spec is refused. ──
@@ -220,49 +226,113 @@ export async function runRelicWidgetConformance(): Promise<{
     // ── DOM: each relic mounts and renders its own component markup. ──
     {
       const document = window.document as unknown as Document;
-      for (const relicId of RELIC_WIDGET_IDS) {
-        const marker = RELIC_MARKERS[relicId]!;
-        const spec = specForRelic(relicId);
-        const host = document.createElement('div');
-        document.body.appendChild(host);
-        const mounted = mountBuilderSurfaceView(spec, host);
-        equal(mounted.widgetCount, 1, `${relicId}: one widget mounted`);
-        ok(
-          host.querySelector(marker.selector) !== null,
-          `${relicId}: the real relic component rendered (${marker.selector})`,
-        );
-        ok(
-          (host.textContent ?? '').includes(marker.text),
-          `${relicId}: rendered text includes "${marker.text}"`,
-        );
-        ok(
-          !(host.textContent ?? '').includes('generic runtime widgets'),
-          `${relicId}: the generic renderer is not used`,
-        );
-        mounted.destroy();
-        equal(host.childElementCount, 0, `${relicId}: teardown empties the host`);
-        equal(
-          document.querySelectorAll(marker.selector).length,
-          0,
-          `${relicId}: teardown removes the relic DOM`,
-        );
-        host.remove();
-      }
-      equal(relicRootCount(), 0, 'every relic React root is disposed after teardown');
-      logs.push('relics dom: all five relics mount with their own DOM and tear down cleanly');
+      /** React root renders are scheduled; let the browser commit before asserting DOM. */
+      const settleHost = async (): Promise<void> => {
+        for (let tick = 0; tick < 4; tick += 1) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        }
+      };
+      const originalFetch = globalThis.fetch;
+      let hostFetchCalls = 0;
+      globalThis.fetch = (() => {
+        hostFetchCalls += 1;
+        throw new Error('host preview must not request a feed');
+      }) as typeof fetch;
+      try {
+        for (const relicId of RELIC_WIDGET_IDS) {
+          const marker = RELIC_MARKERS[relicId]!;
+          const spec = specForRelic(relicId);
+          const host = document.createElement('div');
+          document.body.appendChild(host);
+          const mounted = mountBuilderSurfaceView(spec, host);
+          await settleHost();
+          equal(mounted.widgetCount, 1, `${relicId}: one widget mounted`);
+          ok(
+            host.querySelector(marker.selector) !== null,
+            `${relicId}: the real relic component rendered (${marker.selector})`,
+          );
+          ok(
+            (host.textContent ?? '').includes(marker.text),
+            `${relicId}: rendered text includes "${marker.text}"`,
+          );
+          ok(
+            !(host.textContent ?? '').includes('generic runtime widgets'),
+            `${relicId}: the generic renderer is not used`,
+          );
+          const wrapper = host.querySelector(
+            '[data-relic-binding="fixture"][data-relic-preview="true"]',
+          );
+          ok(wrapper !== null, `${relicId}: host relic is marked as a fixture preview`);
+          const badge = wrapper!.querySelector('[data-relic-preview-badge="true"]');
+          ok(badge !== null, `${relicId}: preview badge renders`);
+          equal((badge!.textContent ?? '').trim(), 'fixture preview', `${relicId}: preview badge text`);
+          ok(
+            (badge!.getAttribute('title') ?? '').includes('no live feed'),
+            `${relicId}: preview badge title denies live data`,
+          );
+          ok(
+            host.querySelector('[data-feed-envelope], [data-feed-error]') === null,
+            `${relicId}: host preview carries no feed provenance`,
+          );
+          mounted.destroy();
+          equal(host.childElementCount, 0, `${relicId}: teardown empties the host`);
+          equal(
+            document.querySelectorAll(marker.selector).length,
+            0,
+            `${relicId}: teardown removes the relic DOM`,
+          );
+          host.remove();
+        }
+        equal(relicRootCount(), 0, 'every relic React root is disposed after teardown');
+        logs.push('relics dom: all five relics mount with their own DOM and tear down cleanly');
 
-      // ── Negative control: unwire the seam and the same spec is refused. ──
-      clearHostWidgets();
-      const spec = specForRelic('relic-wr-reducer-board');
-      const detached = document.createElement('div');
-      throwsCode(
-        () => mountBuilderSurfaceView(spec, detached),
-        'INCOMPLETE_MOUNT',
-        'with the relic registrations cleared the spec is refused again',
-      );
-      equal(detached.childElementCount, 0, 'a refused mount leaves the container empty');
-      disposeRelicWidgets();
-      logs.push('relics dom: clearing the seam refuses the same spec (negative control)');
+        // Same relic placed twice: two independent fixture previews, no polling.
+        {
+          const spec = specForRelics(['relic-wr-reducer-board', 'relic-wr-reducer-board']);
+          const host = document.createElement('div');
+          document.body.appendChild(host);
+          const mounted = mountBuilderSurfaceView(spec, host);
+          await settleHost();
+          equal(mounted.widgetCount, 2, 'the repeated relic mounts twice');
+          equal(
+            host.querySelectorAll('[data-relic-binding="fixture"][data-relic-preview="true"]').length,
+            2,
+            'each mounted relic instance carries its own fixture preview frame',
+          );
+          equal(
+            host.querySelectorAll('[data-relic-preview-badge="true"]').length,
+            2,
+            'each mounted relic instance shows its own preview badge',
+          );
+          equal(
+            host.querySelectorAll('[data-relic="WorkRequestReducerBoard"]').length,
+            2,
+            'both instances render the real relic',
+          );
+          equal(relicRootCount(), 2, 'two independent React roots exist for two instances');
+          mounted.destroy();
+          equal(host.childElementCount, 0, 'teardown removes both preview instances');
+          equal(relicRootCount(), 0, 'both roots are disposed');
+          host.remove();
+        }
+        equal(hostFetchCalls, 0, 'host previews make no feed request');
+        logs.push('relics dom: repeated host instances are independent fixture previews with no feed activity');
+
+        // ── Negative control: unwire the seam and the same spec is refused. ──
+        clearHostWidgets();
+        const spec = specForRelic('relic-wr-reducer-board');
+        const detached = document.createElement('div');
+        throwsCode(
+          () => mountBuilderSurfaceView(spec, detached),
+          'INCOMPLETE_MOUNT',
+          'with the relic registrations cleared the spec is refused again',
+        );
+        equal(detached.childElementCount, 0, 'a refused mount leaves the container empty');
+        disposeRelicWidgets();
+        logs.push('relics dom: clearing the seam refuses the same spec (negative control)');
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
     }
   });
 

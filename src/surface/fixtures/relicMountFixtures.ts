@@ -15,8 +15,9 @@
  *    a fixture Readme is supplied; the other document tabs are genuinely empty
  *    and the harvest tab renders its own absent state.
  *
- * The shell marks a selected relic with `data-relic-binding="fixture"` so the
- * provenance is visible rather than implied.
+ * The shell marks a selected non-ruled relic with `data-relic-binding="fixture"`;
+ * inventory cards and host-mounted relics also carry `data-relic-binding="fixture"`
+ * and `data-relic-preview="true"` so previews stay distinct from the live ruled detail.
  */
 
 import type { HierarchySystem } from '../relics/HierarchyNavigator';

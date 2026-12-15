@@ -170,9 +170,11 @@ export async function runSurfaceShellDomConformance(): Promise<{
       'relic-hierarchy-navigator': hierarchyPayload,
       'relic-scd4-document-inspector': scd4Payload,
     };
+    const requestedKinds: string[] = [];
     const transport: SurfaceFeedTransport = async (request) => {
       const url = new URL(request.url, 'http://localhost');
       const kind = url.searchParams.get('kind') ?? '';
+      requestedKinds.push(kind);
       const body = feedBodies[kind];
       return body
         ? { status: 200, body: JSON.stringify(body) }
@@ -228,10 +230,38 @@ export async function runSurfaceShellDomConformance(): Promise<{
 
       // ── Group A: initial tab stop ──
       equal(entries().length, order.length, 'every inventory relic has an entry');
+      const cards = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-relic-preview="true"]'),
+      );
+      equal(cards.length, order.length, 'every inventory card is a fixture preview');
+      ok(
+        cards.every((card) => card.getAttribute('data-relic-binding') === 'fixture'),
+        'every card carries the fixture binding',
+      );
+      const badges = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-relic-preview-badge="true"]'),
+      );
+      equal(badges.length, order.length, 'every card shows one fixture preview badge');
+      ok(
+        badges.every((badge) => (badge.textContent ?? '').trim() === 'fixture preview'),
+        'every preview badge has the exact fixture preview text',
+      );
+      ok(
+        badges.every((badge) =>
+          (badge.getAttribute('title') ?? '').includes('not a live feed'),
+        ),
+        'every preview badge title denies live data',
+      );
+      equal(requestedKinds.length, 0, 'inventory render makes no feed request');
+      equal(scheduled.length, 0, 'inventory render schedules no poll');
+      ok(
+        document.querySelector('[data-feed-envelope], [data-feed-error]') === null,
+        'cards carry no feed provenance',
+      );
       equal(roving().length, 1, 'exactly one relic entry is tabbable');
       equal(roving()[0]!.dataset.relicEntry, order[0], 'first entry owns the tab stop');
       equal(detail(), null, 'no detail body before selection');
-      logs.push('dom: inventory mounted with one roving tab stop and no detail body');
+      logs.push('dom: inventory mounted with one roving tab stop, labelled preview cards and no detail body');
 
       // ── Group B: pointer selection ──
       const hierarchyEntry = entry(hierarchyId)!;
@@ -265,6 +295,12 @@ export async function runSurfaceShellDomConformance(): Promise<{
       equal(selectedSection.getAttribute('data-feed-envelope'), 'none', 'hierarchy has no envelope');
       ok(selectedSection.textContent!.includes('live feed'), 'live badge shown');
       ok(!selectedSection.textContent!.includes('fixture inputs'), 'fixture badge removed');
+      equal(
+        document.querySelectorAll('[data-relic-preview="true"]').length,
+        order.length,
+        'cards stay fixture previews while the detail is live',
+      );
+      equal(requestedKinds.join(','), hierarchyId, 'only the selected detail requests a feed');
       equal(roving()[0]!.dataset.relicEntry, hierarchyId, 'click parks the roving tab stop');
       logs.push('dom: pointer click selects a relic and renders live feed props');
 

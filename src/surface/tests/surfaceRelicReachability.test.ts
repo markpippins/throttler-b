@@ -102,6 +102,16 @@ function selectedBody(markup: string): string {
   return markup.slice(start, end < 0 ? markup.length : end);
 }
 
+/** The whole selected-detail section, header included, for provenance checks. */
+function selectedPanel(markup: string): string {
+  const marker = 'data-selected-relic="';
+  const start = markup.indexOf(marker);
+  if (start < 0) return '';
+  const open = markup.lastIndexOf('<section', start);
+  const end = markup.indexOf('</section>', start);
+  return markup.slice(open < 0 ? start : open, end < 0 ? markup.length : end + '</section>'.length);
+}
+
 export function runSurfaceRelicReachabilityConformance(): { allPassed: boolean; logs: string[] } {
   const logs: string[] = [];
   const manifest = widgetRegistryManager.getManifest();
@@ -184,15 +194,40 @@ export function runSurfaceRelicReachabilityConformance(): { allPassed: boolean; 
       );
       ok(!markup.includes('data-selected-relic='), 'no detail panel until a relic is selected');
     }
-    logs.push('inventory: both relics render as card previews in the shipped shell');
+    const cardEntries = markup.match(/data-relic-entry=/g) ?? [];
+    equal(
+      cardEntries.length,
+      widgetAbsorptionService.getHarvestedWidgets().length,
+      'one card entry per harvested relic',
+    );
+    equal(
+      (markup.match(/data-relic-preview="true"/g) ?? []).length,
+      cardEntries.length,
+      'every inventory card carries the fixture preview marker',
+    );
+    equal(
+      (markup.match(/data-relic-preview-badge="true"/g) ?? []).length,
+      cardEntries.length,
+      'every inventory card shows one preview badge',
+    );
+    ok(markup.includes('>fixture preview<'), 'preview badge text is exact');
+    ok(
+      markup.includes('Relic Inventory cards are fixture previews from defaultProps, not live telemetry.'),
+      'inventory banner distinguishes fixture previews from the live detail',
+    );
+    ok(!markup.includes('live telemetry bindings'), 'inventory banner drops the misleading live binding claim');
+    ok(!markup.includes('data-relic-binding="live"'), 'no card claims a live binding before selection');
+    ok(!markup.includes('data-relic-binding="loading"'), 'no card shows a feed loading state');
+    logs.push('inventory: cards are labelled fixture previews and the banner distinguishes them from the live detail');
   }
 
   // ── Group D: selection opens the live mount in its server-rendered loading state ──
   {
     for (const relic of RELICS) {
       const markup = renderShell({ activeTab: 'relics', selectedRelicId: relic.inventoryId });
+      const panel = selectedPanel(markup);
       ok(
-        markup.includes(`data-selected-relic="${relic.inventoryId}"`),
+        panel.includes(`data-selected-relic="${relic.inventoryId}"`),
         `${relic.componentName} selection opens the detail panel`,
       );
       equal((markup.match(/data-selected-relic="/g) ?? []).length, 1, 'exactly one detail panel');
@@ -200,15 +235,16 @@ export function runSurfaceRelicReachabilityConformance(): { allPassed: boolean; 
       const body = selectedBody(markup);
       ok(body.includes('data-selected-relic-body="true"'), 'detail body present');
       ok(
-        markup.includes('data-relic-binding="loading"'),
+        panel.includes('data-relic-binding="loading"'),
         `${relic.componentName} starts in the live-feed loading state`,
       );
       ok(body.includes('data-caption="feed-loading"'), 'loading caption present');
       ok(body.includes('Loading '), 'loading caption names the relic');
       ok(!body.includes(relic.relicMarker), 'no relic renders before the first feed response');
-      ok(!markup.includes('data-relic-binding="fixture"'), 'no fixture provenance on a ruled relic');
-      ok(!markup.includes('fixture inputs'), 'fixture badge removed from the ruled detail');
-      ok(!markup.includes('data-feed-envelope'), 'no envelope before a response');
+      ok(!panel.includes('data-relic-binding="fixture"'), 'no fixture provenance on a ruled relic detail');
+      ok(!panel.includes('data-relic-preview'), 'no card preview marker on a ruled relic detail');
+      ok(!panel.includes('fixture inputs'), 'fixture badge removed from the ruled detail');
+      ok(!panel.includes('data-feed-envelope'), 'no envelope before a response');
       for (const other of RELICS.filter((candidate) => candidate !== relic)) {
         ok(
           !body.includes(other.relicMarker),

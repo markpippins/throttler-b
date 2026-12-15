@@ -277,6 +277,10 @@ export async function runWidgetTypePinConformance(): Promise<{
     document.body.appendChild(host);
     const rootsBefore = relicRootCount();
     const mounted = mountBuilderSurfaceView(boardSpec, host);
+    // React root renders are scheduled; let the browser commit before asserting DOM.
+    for (let tick = 0; tick < 4; tick += 1) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
     equal(relicRootCount(), rootsBefore + 1, 'the mount creates exactly one relic root');
     equal(mounted.widgetCount, 1, 'the named spec mounts one widget');
     ok(
