@@ -15,8 +15,16 @@ import {
   Workflow,
   X,
 } from 'lucide-react';
-import type { RelicArchetype, SurfaceRecomposedTab } from './types';
+import type { AbsorbedWidget, RelicArchetype, SurfaceRecomposedTab } from './types';
 import { widgetAbsorptionService } from './widgetAbsorption';
+import { isSurfaceFeedKind, type SurfaceFeedKind } from './core/surfaceFeed';
+import {
+  SurfaceFeedBinding,
+  surfaceFeedBadge,
+  surfaceFeedEnvelope,
+  type SurfaceFeedMountOptions,
+  type SurfaceFeedMountState,
+} from './components/RelicFeedMount';
 import { RelicArchetypesGrid } from './components/RelicArchetypesGrid';
 import { RelicCard } from './components/RelicCard';
 import { GovernanceWorkbenchView } from './components/GovernanceWorkbenchView';
@@ -54,6 +62,8 @@ interface SurfaceRecomposedViewProps {
   /** Controlled selected relic id (Relic Inventory detail). Omit to let the view own it. */
   selectedRelicId?: string | null;
   onSelectRelic?: (id: string | null) => void;
+  /** Test seam for the five live feed mounts; production omits it. */
+  feedOptions?: SurfaceFeedMountOptions;
 }
 
 /**
@@ -83,6 +93,142 @@ export function nextRelicEntryId(
   return next as unknown as string;
 }
 
+interface RelicDetailFrameProps {
+  widget: AbsorbedWidget;
+  onClose: () => void;
+  binding: 'fixture' | 'loading' | 'live' | 'refusal';
+  badge: string;
+  badgeTitle: string;
+  feedEnvelope?: string;
+  feedError?: string;
+  children: React.ReactNode;
+}
+
+/** Shared selected-relic frame; only the provenance badge and body vary. */
+const RelicDetailFrame: React.FC<RelicDetailFrameProps> = ({
+  widget,
+  onClose,
+  binding,
+  badge,
+  badgeTitle,
+  feedEnvelope,
+  feedError,
+  children,
+}) => (
+  <section
+    data-selected-relic={widget.id}
+    data-relic-binding={binding}
+    data-feed-envelope={feedEnvelope}
+    data-feed-error={feedError}
+    aria-label={`${widget.name} detail`}
+    className="rounded-xl border border-primary/40 bg-surface/90 overflow-hidden"
+  >
+    <header className="flex items-center justify-between gap-2 border-b border-border/60 bg-surface/60 px-4 py-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-mono text-[10px] uppercase tracking-wide text-primary">
+          Selected relic
+        </span>
+        <h2 className="text-sm font-semibold text-foreground">{widget.name}</h2>
+        <span className="font-mono text-[10px] text-muted-foreground">
+          {widget.componentName}
+        </span>
+        <span
+          title={badgeTitle}
+          className="rounded border border-border/60 px-1.5 py-0.2 font-mono text-[10px] text-muted-foreground"
+        >
+          {badge}
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Close relic detail"
+        className="rounded p-1 text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
+      >
+        <X className="w-3.5 h-3.5" />
+      </button>
+    </header>
+    <div data-selected-relic-body="true" className="p-4 bg-background/40">
+      {children}
+    </div>
+  </section>
+);
+
+const FixtureRelicDetail: React.FC<{ widget: AbsorbedWidget; onClose: () => void }> = ({
+  widget,
+  onClose,
+}) => (
+  <RelicDetailFrame
+    widget={widget}
+    onClose={onClose}
+    binding="fixture"
+    badge="fixture inputs"
+    badgeTitle="Rendered from a deterministic mount fixture; no live feed is wired"
+  >
+    {widget.render(widget.defaultProps ?? {})}
+  </RelicDetailFrame>
+);
+
+const LiveRelicDetailBody: React.FC<{
+  widget: AbsorbedWidget;
+  state: SurfaceFeedMountState<SurfaceFeedKind>;
+}> = ({ widget, state }) => {
+  if (state.status === 'loading') {
+    return (
+      <p data-caption="feed-loading" className="text-xs text-muted-foreground">
+        Loading {widget.name} feed…
+      </p>
+    );
+  }
+  if (state.status === 'refusal') {
+    return (
+      <div
+        data-caption="feed-refusal"
+        data-feed-error={state.error.code}
+        role="alert"
+        className="rounded border border-amber-500/60 bg-amber-500/10 px-3 py-2"
+      >
+        <p className="font-mono text-xs font-semibold text-amber-600 dark:text-amber-300">
+          {state.error.code}
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">{state.error.message}</p>
+      </div>
+    );
+  }
+  return <>{widget.render(state.props as unknown as Record<string, unknown>)}</>;
+};
+
+const LiveRelicDetail: React.FC<{
+  widget: AbsorbedWidget;
+  kind: SurfaceFeedKind;
+  onClose: () => void;
+  options?: SurfaceFeedMountOptions;
+}> = ({ widget, kind, onClose, options }) => (
+  <SurfaceFeedBinding kind={kind} options={options}>
+    {(state) => {
+      const envelope = surfaceFeedEnvelope(state);
+      return (
+        <RelicDetailFrame
+          widget={widget}
+          onClose={onClose}
+          binding={state.status}
+          badge={surfaceFeedBadge(state)}
+          badgeTitle={
+            state.status === 'live'
+              ? `Props from the live feed response${state.fetchedAt ? ` fetched ${state.fetchedAt}` : ''}`
+              : state.status === 'refusal'
+                ? `Feed refused: ${state.error.code}`
+                : 'Waiting for the live feed response'
+          }
+          feedEnvelope={state.status === 'live' ? envelope ?? 'none' : undefined}
+          feedError={state.status === 'refusal' ? state.error.code : undefined}
+        >
+          <LiveRelicDetailBody widget={widget} state={state} />
+        </RelicDetailFrame>
+      );
+    }}
+  </SurfaceFeedBinding>
+);
 
 export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
   activeTab: controlledTab,
@@ -94,6 +240,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
   vfsNodeCount = 42,
   selectedRelicId: controlledRelicId,
   onSelectRelic,
+  feedOptions,
 }) => {
   const [internalTab, setInternalTab] = useState<SurfaceRecomposedTab>('unified-toolspace');
   const activeTab = controlledTab || internalTab;
@@ -137,6 +284,8 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
   const selectedWidget = selectedRelicId
     ? widgetAbsorptionService.getWidgetById(selectedRelicId) ?? null
     : null;
+  const selectedFeedKind: SurfaceFeedKind | null =
+    selectedWidget && isSurfaceFeedKind(selectedWidget.id) ? selectedWidget.id : null;
 
   const selectRelic = (id: string | null) => {
     setInternalRelicId(id);
@@ -662,46 +811,21 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                   onSelectType={setSelectedArchetype}
                 />
 
-                {/* Selected relic detail — renders the relic itself, not just its card */}
-                {selectedWidget && (
-                  <section
-                    data-selected-relic={selectedWidget.id}
-                    data-relic-binding="fixture"
-                    aria-label={`${selectedWidget.name} detail`}
-                    className="rounded-xl border border-primary/40 bg-surface/90 overflow-hidden"
-                  >
-                    <header className="flex items-center justify-between gap-2 border-b border-border/60 bg-surface/60 px-4 py-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-[10px] uppercase tracking-wide text-primary">
-                          Selected relic
-                        </span>
-                        <h2 className="text-sm font-semibold text-foreground">
-                          {selectedWidget.name}
-                        </h2>
-                        <span className="font-mono text-[10px] text-muted-foreground">
-                          {selectedWidget.componentName}
-                        </span>
-                        <span
-                          title="Rendered from a deterministic mount fixture; no live feed is wired"
-                          className="rounded border border-border/60 px-1.5 py-0.2 font-mono text-[10px] text-muted-foreground"
-                        >
-                          fixture inputs
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => selectRelic(null)}
-                        aria-label="Close relic detail"
-                        className="rounded p-1 text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </header>
-                    <div data-selected-relic-body="true" className="p-4 bg-background/40">
-                      {selectedWidget.render(selectedWidget.defaultProps ?? {})}
-                    </div>
-                  </section>
-                )}
+                {/* Selected relic detail — live for the five ruled relics, fixture otherwise */}
+                {selectedWidget && selectedFeedKind ? (
+                  <LiveRelicDetail
+                    key={selectedWidget.id}
+                    widget={selectedWidget}
+                    kind={selectedFeedKind}
+                    onClose={() => selectRelic(null)}
+                    {...(feedOptions !== undefined ? { options: feedOptions } : {})}
+                  />
+                ) : selectedWidget ? (
+                  <FixtureRelicDetail
+                    widget={selectedWidget}
+                    onClose={() => selectRelic(null)}
+                  />
+                ) : null}
 
                 {/* Relic Cards Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
