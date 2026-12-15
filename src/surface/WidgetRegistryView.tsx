@@ -290,16 +290,16 @@ export const WidgetRegistryView: React.FC<WidgetRegistryViewProps> = ({
           onClick={() => setSelectedWidgetId(isExpanded ? null : entry.id)}
           className="p-4 flex flex-wrap items-center justify-between gap-3 cursor-pointer select-none"
         >
-          <div className="flex items-center gap-3 min-w-[280px]">
+          <div className="flex min-w-0 items-center gap-3">
             <div className="p-2 rounded-lg bg-secondary text-primary shrink-0">
               <FileCode className="w-4 h-4" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-bold text-foreground">
+                <span className="break-words text-xs font-bold text-foreground">
                   {entry.name}
                 </span>
-                <code className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
+                <code className="max-w-full break-all text-[11px] font-mono px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
                   {entry.componentName}
                 </code>
                 {/* Category Badge */}
@@ -329,12 +329,12 @@ export const WidgetRegistryView: React.FC<WidgetRegistryViewProps> = ({
           </div>
 
           {/* Capabilities List Badges & Action */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               {entry.capabilities.map((cap) => (
                 <span
                   key={cap}
-                  className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-500 border border-blue-500/20 font-medium"
+                  className="max-w-full break-all text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-500 border border-blue-500/20 font-medium"
                 >
                   {cap}
                 </span>
@@ -384,7 +384,7 @@ export const WidgetRegistryView: React.FC<WidgetRegistryViewProps> = ({
         {/* Detailed Metadata Disclosure */}
         {isExpanded && (
           <div className="p-4 border-t border-border/60 bg-card/40 space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-mono">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,254px),1fr))] gap-4 text-xs font-mono">
               {/* Left Column: Source, Version & Remote Contracts */}
               <div className="space-y-3">
                 <div className="p-3 rounded-lg border border-border bg-background/60 space-y-1.5">
@@ -491,12 +491,12 @@ export const WidgetRegistryView: React.FC<WidgetRegistryViewProps> = ({
     <div className={`flex-1 flex flex-col h-full bg-background overflow-hidden text-foreground ${className}`}>
       {/* Top Header Bar */}
       <div className="border-b border-border bg-card/60 px-6 py-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20 shrink-0">
             <Cpu className="w-5 h-5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-base font-semibold text-foreground tracking-tight">
                 Assimilated Widget Registry
               </h1>
@@ -510,7 +510,7 @@ export const WidgetRegistryView: React.FC<WidgetRegistryViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             id="btn-rescan-registry"
             onClick={handleRescan}
@@ -543,24 +543,24 @@ export const WidgetRegistryView: React.FC<WidgetRegistryViewProps> = ({
       </div>
 
       {/* Metrics Banner Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 border-b border-border bg-card/25 px-6 py-3 gap-4 text-xs font-mono">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] border-b border-border bg-card/25 px-6 py-3 gap-4 text-xs font-mono">
         <div className="flex items-center gap-2">
           <FolderGit2 className="w-4 h-4 text-primary shrink-0" />
-          <div className="truncate">
+          <div className="min-w-0 break-words">
             <span className="text-muted-foreground">Subfolders: </span>
             <span className="font-bold text-foreground">{manifest.stats.totalSubfolders}</span>
           </div>
         </div>
         <div className="flex items-center gap-2">
           <Layers className="w-4 h-4 text-emerald-500 shrink-0" />
-          <div className="truncate">
+          <div className="min-w-0 break-words">
             <span className="text-muted-foreground">Assimilated Widgets: </span>
             <span className="font-bold text-foreground">{manifest.stats.totalWidgets}</span>
           </div>
         </div>
         <div className="flex items-center gap-2">
           <Grid className="w-4 h-4 text-indigo-400 shrink-0" />
-          <div className="truncate">
+          <div className="min-w-0 break-words">
             <span className="text-muted-foreground">Categories: </span>
             <span className="font-bold text-indigo-400">
               {manifest.stats.totalCategories || 3} (UI · Data · Utility)
@@ -569,7 +569,7 @@ export const WidgetRegistryView: React.FC<WidgetRegistryViewProps> = ({
         </div>
         <div className="flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-blue-500 shrink-0" />
-          <div className="truncate">
+          <div className="min-w-0 break-words">
             <span className="text-muted-foreground">Unique Capabilities: </span>
             <span className="font-bold text-foreground">{manifest.stats.totalCapabilities}</span>
           </div>
@@ -577,9 +577,9 @@ export const WidgetRegistryView: React.FC<WidgetRegistryViewProps> = ({
       </div>
 
       {/* Main Workspace */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex flex-col xl:flex-row overflow-hidden">
         {/* Left Navigation Sidebar */}
-        <div className="w-64 border-r border-border bg-card/30 flex flex-col overflow-y-auto p-4 gap-4 shrink-0">
+        <div className="w-full xl:w-64 border-b xl:border-b-0 xl:border-r border-border bg-card/30 flex flex-col overflow-y-auto p-4 gap-4 shrink-0">
           {/* Functional Categories Section */}
           <div>
             <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2 px-1 flex items-center justify-between">
@@ -769,10 +769,10 @@ export const WidgetRegistryView: React.FC<WidgetRegistryViewProps> = ({
         </div>
 
         {/* Center Manifest Visualizer */}
-        <div className="flex-1 flex flex-col overflow-hidden">
+        <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
           {showJsonManifest ? (
             /* JSON Manifest View */
-            <div className="flex-1 flex flex-col p-6 overflow-hidden">
+            <div className="flex-1 flex flex-col p-4 xl:p-6 overflow-hidden">
               <div className="flex items-center justify-between pb-3 border-b border-border">
                 <div className="flex items-center gap-2">
                   <Terminal className="w-4 h-4 text-primary" />
@@ -792,10 +792,10 @@ export const WidgetRegistryView: React.FC<WidgetRegistryViewProps> = ({
             </div>
           ) : (
             /* Visual Widget Entries Grid / Table */
-            <div className="flex-1 flex flex-col overflow-hidden p-6 space-y-4">
+            <div className="flex-1 flex flex-col overflow-hidden p-4 xl:p-6 space-y-4">
               {/* Search & Active Filters Bar */}
               <div className="flex flex-wrap items-center gap-3">
-                <div className="relative flex-1 min-w-[240px]">
+                <div className="relative flex-1 min-w-0 basis-[200px]">
                   <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                   <input
                     type="text"
@@ -806,7 +806,7 @@ export const WidgetRegistryView: React.FC<WidgetRegistryViewProps> = ({
                   />
                 </div>
 
-                <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-muted-foreground">
                   <span>Displaying {filteredWidgets.length} of {manifest.allWidgets.length} widgets</span>
                   {(selectedCategory !== 'all' || selectedSubfolder !== 'all' || selectedCapability !== 'all' || selectedArchetype !== 'all' || searchQuery) && (
                     <button
@@ -828,7 +828,7 @@ export const WidgetRegistryView: React.FC<WidgetRegistryViewProps> = ({
               {/* Functional Category Navigation Tabs & View Mode Switcher */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
                 {/* Category Tabs */}
-                <div className="flex items-center gap-1.5 p-1 rounded-xl bg-secondary/50 border border-border">
+                <div className="flex max-w-full flex-wrap items-center gap-1.5 p-1 rounded-xl bg-secondary/50 border border-border">
                   <button
                     onClick={() => setSelectedCategory('all')}
                     className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
@@ -874,7 +874,7 @@ export const WidgetRegistryView: React.FC<WidgetRegistryViewProps> = ({
                 </div>
 
                 {/* View Mode Switcher (Grouped vs Tabbed List) */}
-                <div className="flex items-center gap-1 p-1 rounded-xl bg-secondary/50 border border-border text-xs">
+                <div className="flex max-w-full flex-wrap items-center gap-1 p-1 rounded-xl bg-secondary/50 border border-border text-xs">
                   <button
                     onClick={() => setViewMode('grouped')}
                     className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-medium transition-all cursor-pointer ${
@@ -926,14 +926,14 @@ export const WidgetRegistryView: React.FC<WidgetRegistryViewProps> = ({
                         {/* Category Section Header */}
                         <div
                           onClick={() => toggleCategoryCollapse(cat.id)}
-                          className={`p-3.5 px-4 flex items-center justify-between gap-3 ${cat.cardHeaderBg} border-b border-border/60 cursor-pointer select-none`}
+                          className={`p-3.5 px-4 flex flex-wrap items-center justify-between gap-3 ${cat.cardHeaderBg} border-b border-border/60 cursor-pointer select-none`}
                         >
-                          <div className="flex items-center gap-3">
-                            <div className={`p-2 rounded-xl border ${cat.badgeClass}`}>
+                          <div className="flex min-w-0 items-center gap-3">
+                            <div className={`p-2 rounded-xl border shrink-0 ${cat.badgeClass}`}>
                               <CatIcon className="w-4 h-4" />
                             </div>
-                            <div>
-                              <div className="flex items-center gap-2">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
                                 <h2 className="text-xs font-bold text-foreground tracking-tight">
                                   {cat.label}
                                 </h2>

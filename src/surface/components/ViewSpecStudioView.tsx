@@ -188,12 +188,12 @@ export const ViewSpecStudioView: React.FC<ViewSpecStudioViewProps> = ({
 
       {/* Header bar with Preset Switcher & Tab selector */}
       <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl border border-border/80 bg-surface/90 shadow-xs">
-        <div className="flex items-center gap-2.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
           <div className="p-1.5 rounded-lg bg-blue-500/10 text-blue-500 border border-blue-500/20">
             <Layout className="w-4 h-4" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="font-bold text-foreground text-sm">
                 Projection-Core Spatial Switchboard
               </span>
@@ -208,8 +208,8 @@ export const ViewSpecStudioView: React.FC<ViewSpecStudioViewProps> = ({
         </div>
 
         {/* Preset Selector */}
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 bg-muted/40 p-1 rounded-lg border border-border/40">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1 bg-muted/40 p-1 rounded-lg border border-border/40">
             <button
               onClick={() => setSelectedPreset('execution')}
               className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-all ${
@@ -233,7 +233,7 @@ export const ViewSpecStudioView: React.FC<ViewSpecStudioViewProps> = ({
           </div>
 
           {/* View Tab Buttons */}
-          <div className="flex items-center gap-1 bg-muted/40 p-1 rounded-lg border border-border/40">
+          <div className="flex flex-wrap items-center gap-1 bg-muted/40 p-1 rounded-lg border border-border/40">
             <button
               onClick={() => setActiveTab('layout')}
               className={`px-2 py-1 rounded text-[10px] font-semibold ${
@@ -274,7 +274,7 @@ export const ViewSpecStudioView: React.FC<ViewSpecStudioViewProps> = ({
           {selectedPreset === 'execution' ? (
             <>
               {/* Header Region: KeyMetricMatrix & Readiness */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,254px),1fr))] gap-4">
                 <ExecutionStateConsoleRelic
                   title="Nebula Execution Pipeline"
                   totalRequests={14}
@@ -288,11 +288,11 @@ export const ViewSpecStudioView: React.FC<ViewSpecStudioViewProps> = ({
               </div>
 
               {/* Main Workspace: 2-column layout (Plan Pipeline & Dependency Lattice) */}
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                <div className="lg:col-span-2">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,254px),1fr))] gap-4">
+                <div className="min-w-0">
                   <ConduitPlanKanbanRelic title="Conduit Implementation Plan Board" />
                 </div>
-                <div className="space-y-4">
+                <div className="min-w-0 space-y-4">
                   <CrossReferenceLatticeRelic title="Active Dependency Lattice" />
                   <div className="rounded-xl border border-border/60 bg-surface/80 p-3.5 space-y-2">
                     <div className="text-[10px] uppercase font-bold text-muted-foreground">
@@ -302,7 +302,7 @@ export const ViewSpecStudioView: React.FC<ViewSpecStudioViewProps> = ({
                       <span className="text-muted-foreground">Active Plan ID:</span>
                       <span className="font-bold text-primary">{selectedPlanId}</span>
                     </div>
-                    <div className="flex gap-1.5 pt-1">
+                    <div className="flex flex-wrap gap-1.5 pt-1">
                       {['PLN-101', 'PLN-102', 'PLN-103', 'PLN-104'].map((p) => (
                         <button
                           key={p}
@@ -329,7 +329,7 @@ export const ViewSpecStudioView: React.FC<ViewSpecStudioViewProps> = ({
           ) : (
             <>
               {/* VFS Projection Layout */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,140px),1fr))] gap-4">
                 <div className="rounded-xl border border-border/60 bg-surface/80 p-3.5 flex flex-col justify-between">
                   <div className="text-[10px] uppercase font-bold text-muted-foreground mb-1">
                     VFS Cache Dial
@@ -350,13 +350,13 @@ export const ViewSpecStudioView: React.FC<ViewSpecStudioViewProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,254px),1fr))] gap-4">
                 <EntityCountsMatrixRelic title="VFS Ontological Node Schema Matrix" />
                 <InventoryTableRelic />
               </div>
 
               <div className="rounded-xl border border-border/60 bg-surface/80 p-4 space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold text-foreground">
                     Filesystem Mutation Velocity (Opcodes / sec)
                   </span>

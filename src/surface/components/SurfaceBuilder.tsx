@@ -677,7 +677,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
         ))}
       </div>
 
-      <div data-builder-regions aria-label="Builder regions" className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      <div data-builder-regions aria-label="Builder regions" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))] gap-3">
         {model.regions.map((region) => (
           <div
             key={region.id}
