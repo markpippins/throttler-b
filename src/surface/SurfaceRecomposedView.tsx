@@ -363,43 +363,81 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-background text-foreground font-sans">
       {/* Top Ontological Recomposed Bar */}
-      <header className="flex items-center justify-between px-4 py-2.5 border-b border-border bg-surface/95 backdrop-blur-md z-20">
-        <div className="flex items-center gap-3">
-          {onClose && (
-            <button
-              onClick={onClose}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-muted/60 hover:bg-muted text-xs font-medium text-muted-foreground hover:text-foreground border border-border/50 transition-colors"
-              title="Return to standard Throttler Dual-Pane View"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Standard Explorer</span>
-            </button>
-          )}
+      <header className="flex flex-col gap-2 px-4 py-2.5 border-b border-border bg-surface/95 backdrop-blur-md z-20">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 basis-[260px] flex-wrap items-center gap-x-3 gap-y-1.5">
+            {onClose && (
+              <button
+                onClick={onClose}
+                className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 py-1.5 rounded-lg bg-muted/60 hover:bg-muted text-xs font-medium text-muted-foreground hover:text-foreground border border-border/50 transition-colors"
+                title="Return to standard Throttler Dual-Pane View"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Standard Explorer</span>
+              </button>
+            )}
 
-          <div className="h-4 w-px bg-border/80" />
+            <div className="h-4 w-px shrink-0 bg-border/80" />
 
-          {/* Ontological Breadcrumb */}
-          <div className="flex items-center gap-1.5 text-xs font-mono">
-            <span className="text-muted-foreground">onto://</span>
-            <span className="font-semibold text-primary">surface-ui</span>
-            <span className="text-muted-foreground">/</span>
-            <span className="text-foreground font-medium uppercase tracking-wider text-[11px]">
-              {activeTab}
+            {/* Ontological Breadcrumb */}
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs font-mono">
+              <span className="text-muted-foreground">onto://</span>
+              <span className="font-semibold text-primary">surface-ui</span>
+              <span className="text-muted-foreground">/</span>
+              <span className="text-foreground font-medium uppercase tracking-wider text-[11px]">
+                {activeTab}
+              </span>
+            </div>
+
+            <span className="hidden xl:inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 text-[10px] font-mono font-semibold">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span>PROJECTION-CORE COMPILED</span>
             </span>
           </div>
 
-          <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 text-[10px] font-mono font-semibold">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            <span>PROJECTION-CORE COMPILED</span>
-          </span>
+          {/* Right side utility */}
+          <div className="flex shrink-0 items-center gap-2">
+            <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-muted/40 border border-border/50 text-xs">
+              <Palette className="w-3.5 h-3.5 text-primary" />
+              <select
+                aria-label="Active Theme Palette"
+                value={activeThemeId}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setActiveThemeId(next);
+                  globalThemeRegistry.setTheme(next, true);
+                }}
+                className="bg-transparent text-xs font-mono text-foreground focus:outline-none cursor-pointer"
+              >
+                {globalThemeRegistry.getAllThemes().map((t) => (
+                  <option key={t.id} value={t.id} className="bg-slate-900 text-slate-100">
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              onClick={() => setShowOperator(!showOperator)}
+              className={`p-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors ${
+                showOperator
+                  ? 'bg-primary/15 border-primary/40 text-primary'
+                  : 'bg-muted/40 border-border/50 text-muted-foreground hover:text-foreground'
+              }`}
+              title="Toggle Operator Persona Co-Pilot"
+            >
+              <Bot className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">Operator</span>
+            </button>
+          </div>
         </div>
 
         {/* View Mode Switcher Pills */}
-        <div className="flex items-center gap-1 bg-muted/40 p-1 rounded-xl border border-border/50">
+        <div className="flex flex-wrap items-center gap-1 bg-muted/40 p-1 rounded-xl border border-border/50">
           <button
             id="tab-unified-toolspace"
             onClick={() => handleTabSelect('unified-toolspace')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+            className={`flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               activeTab === 'unified-toolspace'
                 ? 'bg-emerald-600 text-white shadow-xs'
                 : 'text-muted-foreground hover:text-foreground'
@@ -411,7 +449,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
 
           <button
             onClick={() => handleTabSelect('relics')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+            className={`flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               activeTab === 'relics'
                 ? 'bg-blue-600 text-white shadow-xs'
                 : 'text-muted-foreground hover:text-foreground'
@@ -426,7 +464,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
 
           <button
             onClick={() => handleTabSelect('viewspec')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+            className={`flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               activeTab === 'viewspec'
                 ? 'bg-blue-600 text-white shadow-xs'
                 : 'text-muted-foreground hover:text-foreground'
@@ -438,7 +476,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
 
           <button
             onClick={() => handleTabSelect('governance')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+            className={`flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               activeTab === 'governance'
                 ? 'bg-blue-600 text-white shadow-xs'
                 : 'text-muted-foreground hover:text-foreground'
@@ -451,7 +489,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
           <button
             id="tab-vfs-projection"
             onClick={() => handleTabSelect('vfs-projection')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+            className={`flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               activeTab === 'vfs-projection'
                 ? 'bg-blue-600 text-white shadow-xs'
                 : 'text-muted-foreground hover:text-foreground'
@@ -464,7 +502,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
           <button
             id="tab-widget-registry"
             onClick={() => handleTabSelect('registry')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+            className={`flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               activeTab === 'registry'
                 ? 'bg-blue-600 text-white shadow-xs'
                 : 'text-muted-foreground hover:text-foreground'
@@ -472,42 +510,6 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
           >
             <Cpu className="w-3.5 h-3.5" />
             <span>Subfolder Registry</span>
-          </button>
-        </div>
-
-        {/* Right side utility */}
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-muted/40 border border-border/50 text-xs">
-            <Palette className="w-3.5 h-3.5 text-primary" />
-            <select
-              aria-label="Active Theme Palette"
-              value={activeThemeId}
-              onChange={(e) => {
-                const next = e.target.value;
-                setActiveThemeId(next);
-                globalThemeRegistry.setTheme(next, true);
-              }}
-              className="bg-transparent text-xs font-mono text-foreground focus:outline-none cursor-pointer"
-            >
-              {globalThemeRegistry.getAllThemes().map((t) => (
-                <option key={t.id} value={t.id} className="bg-slate-900 text-slate-100">
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <button
-            onClick={() => setShowOperator(!showOperator)}
-            className={`p-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors ${
-              showOperator
-                ? 'bg-primary/15 border-primary/40 text-primary'
-                : 'bg-muted/40 border-border/50 text-muted-foreground hover:text-foreground'
-            }`}
-            title="Toggle Operator Persona Co-Pilot"
-          >
-            <Bot className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Operator</span>
           </button>
         </div>
       </header>
@@ -781,8 +783,8 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
             {activeTab === 'relics' && (
               <div className="space-y-5">
                 {/* Header banner */}
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-4 rounded-xl border border-border/70 bg-surface/80">
-                  <div>
+                <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border border-border/70 bg-surface/80">
+                  <div className="min-w-0 flex-1 basis-[260px]">
                     <h1 className="text-base font-bold text-foreground">
                       Harvested Surface Relics Catalog
                     </h1>
@@ -792,13 +794,13 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                   </div>
 
                   {/* Search box */}
-                  <div className="relative min-w-[240px]">
+                  <div className="relative w-full max-w-full sm:w-80 min-w-0">
                     <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                     <input
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search relics, tags, endpoints..."
+                      placeholder="Search relics, tags..."
                       className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-background border border-border text-xs focus:outline-hidden focus:border-primary font-mono"
                     />
                   </div>
