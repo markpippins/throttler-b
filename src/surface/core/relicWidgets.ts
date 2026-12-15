@@ -26,7 +26,6 @@
  */
 
 import React from 'react';
-import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 
 import { widgetAbsorptionService } from '../widgetAbsorption';
@@ -71,8 +70,32 @@ export function registerRelicWidgets(): string[] {
       id: relicId,
       render: (props, container) => {
         const root = rootFor(container);
-        const element = widget.render({ ...(widget.defaultProps ?? {}), ...props });
-        flushSync(() => root.render(element));
+        const element = React.createElement(
+          'div',
+          {
+            'data-relic-binding': 'fixture',
+            'data-relic-preview': 'true',
+          } as React.HTMLAttributes<HTMLDivElement>,
+          React.createElement(
+            'div',
+            { className: 'mb-1 flex justify-end' },
+            React.createElement(
+              'span',
+              {
+                'data-relic-preview-badge': 'true',
+                title:
+                  'Rendered from deterministic defaultProps; no live feed is bound in this host-mounted preview.',
+                className:
+                  'rounded border border-border/60 bg-muted/40 px-1.5 py-0.2 font-mono text-[10px] text-muted-foreground',
+              } as React.HTMLAttributes<HTMLSpanElement>,
+              'fixture preview',
+            ),
+          ),
+          widget.render({ ...(widget.defaultProps ?? {}), ...props }),
+        );
+        // SurfaceBuilder mounts inside a React passive effect; React defers a
+        // flushSync from there, so schedule a normal render on this root.
+        root.render(element);
       },
       destroy: (container) => disposeRelicWidgets(container),
       events: ['click', 'select'],

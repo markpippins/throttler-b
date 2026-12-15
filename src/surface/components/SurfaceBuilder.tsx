@@ -1122,6 +1122,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
         // A fixed full-view layer must not inherit the parent's `space-y-*` sibling margin.
         <div
           data-mount-view
+          data-mount-view-binding="fixture"
           role="dialog"
           aria-modal="true"
           aria-label="Mounted ViewSpec full view"
@@ -1130,8 +1131,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
         >
           <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2">
             <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
-              <span className="live-dot" />
-              <strong className="text-foreground">MOUNTED VIEWSPEC</strong>
+              <strong className="text-foreground">FIXTURE PREVIEW · MOUNTED VIEWSPEC</strong>
               <span className="text-muted-foreground">
                 {compiled.surface?.viewSpec.id ?? 'none'}
               </span>
@@ -1141,7 +1141,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
             </div>
             <div className="flex items-center gap-2">
               <span className="text-[10px] font-mono text-muted-foreground">
-                generic runtime widgets (option C)
+                ruled relics: defaultProps previews · generic widgets: runtime fixtures · no live feeds
               </span>
               <button
                 type="button"

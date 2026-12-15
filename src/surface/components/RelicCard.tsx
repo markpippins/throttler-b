@@ -36,7 +36,11 @@ export const RelicCard: React.FC<RelicCardProps> = ({
   };
 
   return (
-    <div className="flex flex-col rounded-xl border border-border/70 bg-surface/90 overflow-hidden shadow-xs hover:border-primary/60 transition-all group">
+    <div
+      data-relic-binding="fixture"
+      data-relic-preview="true"
+      className="flex flex-col rounded-xl border border-border/70 bg-surface/90 overflow-hidden shadow-xs hover:border-primary/60 transition-all group"
+    >
       {/* Header bar */}
       <div className="flex items-center justify-between border-b border-border/50 bg-surface/50 px-3.5 py-2">
         <span className="font-mono text-[11px] text-muted-foreground truncate max-w-[200px]">
@@ -50,11 +54,17 @@ export const RelicCard: React.FC<RelicCardProps> = ({
           >
             {widget.archetype.replace('-', ' ')}
           </span>
-          <span className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.8)]" />
+          <span
+            data-relic-preview-badge="true"
+            title="Rendered from deterministic defaultProps; not a live feed. Select the relic to inspect its detail."
+            className="rounded border border-border/60 bg-muted/40 px-1.5 py-0.2 font-mono text-[10px] text-muted-foreground"
+          >
+            fixture preview
+          </span>
         </div>
       </div>
 
-      {/* Interactive live preview sandbox */}
+      {/* Fixture preview sandbox — deterministic defaultProps, no live feed */}
       <div className="p-4 bg-background/40 flex items-center justify-center min-h-[160px] border-b border-border/30">
         <div className="w-full">
           {widget.render(widget.defaultProps || {})}

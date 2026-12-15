@@ -787,7 +787,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                       Harvested Surface Relics Catalog
                     </h1>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      {allWidgets.length} interactive UI relics absorbed from <code className="text-primary font-mono font-semibold">widgets/surface-ui</code>, running inside Throttler with live telemetry bindings.
+                      {allWidgets.length} interactive UI relics absorbed from <code className="text-primary font-mono font-semibold">widgets/surface-ui</code>. Relic Inventory cards are fixture previews from defaultProps, not live telemetry. Selecting a ruled relic opens the live feed in its detail; when the feed is unavailable, the detail shows a coded refusal. Non-ruled relics keep fixture inputs.
                     </p>
                   </div>
 

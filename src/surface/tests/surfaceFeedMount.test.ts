@@ -22,6 +22,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { Window } from 'happy-dom';
 
 import { SurfaceRecomposedView } from '../SurfaceRecomposedView';
+import { widgetAbsorptionService } from '../widgetAbsorption';
 import {
   SurfaceFeedBinding,
   surfaceFeedBadge,
@@ -247,7 +248,9 @@ export async function runSurfaceFeedMountConformance(): Promise<{
 }> {
   const logs: string[] = [];
   const originalFetch = globalThis.fetch;
+  let forbiddenFetchCalls = 0;
   globalThis.fetch = (() => {
+    forbiddenFetchCalls += 1;
     throw new Error('network forbidden in the surface feed mount suite');
   }) as typeof fetch;
 
@@ -267,11 +270,98 @@ export async function runSurfaceFeedMountConformance(): Promise<{
           selectedRelicId: 'relic-wr-reducer-board',
         }),
       );
-      ok(shell.includes('data-relic-binding="loading"'), 'SSR shell shows the loading binding');
-      ok(shell.includes('data-caption="feed-loading"'), 'SSR shell shows the loading caption');
-      ok(!shell.includes('fixture inputs'), 'SSR ruled detail has no fixture badge');
+      const detailStart = shell.indexOf('data-selected-relic="');
+      const detailEnd = shell.indexOf('</section>', detailStart);
+      const detail = shell.slice(detailStart, detailEnd < 0 ? undefined : detailEnd);
+      ok(detail.includes('data-relic-binding="loading"'), 'SSR shell shows the loading binding');
+      ok(detail.includes('data-caption="feed-loading"'), 'SSR shell shows the loading caption');
+      ok(!detail.includes('fixture inputs'), 'SSR ruled detail has no fixture badge');
       logs.push('ssr: loading shell, no request, no fixture props');
     }
+
+    // ── Group A2: cards and non-ruled detail issue zero feed requests ──
+    {
+      const scheduler = manualScheduler();
+      const requested: string[] = [];
+      const options: SurfaceFeedMountOptions = {
+        transport: transportFor((kind) => {
+          requested.push(kind);
+          return response('relic-hierarchy-navigator', [hierarchyItem('Feed Hierarchy One')]);
+        }),
+        scheduler: scheduler.scheduler,
+      };
+      await withDom(async (window) => {
+        const document = window.document as unknown as Document;
+        const { createRoot } = await import('react-dom/client');
+        const { flushSync } = await import('react-dom');
+        const container = document.createElement('div');
+        document.body.appendChild(container);
+        const root = createRoot(container);
+        try {
+          flushSync(() => {
+            root.render(
+              createElement(SurfaceRecomposedView, { activeTab: 'relics', feedOptions: options }),
+            );
+          });
+          await settle();
+          const cards = document.querySelectorAll('[data-relic-preview="true"]');
+          const entries = document.querySelectorAll('[data-relic-entry]');
+          equal(cards.length, entries.length, 'every inventory card is a fixture preview');
+          equal(
+            cards.length,
+            widgetAbsorptionService.getHarvestedWidgets().length,
+            'one preview card per harvested relic',
+          );
+          equal(
+            document.querySelectorAll('[data-relic-preview-badge="true"]').length,
+            entries.length,
+            'every inventory card shows one preview badge',
+          );
+          for (const card of Array.from(cards)) {
+            equal(card.getAttribute('data-relic-binding'), 'fixture', 'card binding is fixture');
+          }
+          equal(requested.length, 0, 'opening the inventory requests no feeds');
+          equal(scheduler.pending(), 0, 'opening the inventory schedules no polls');
+          equal(forbiddenFetchCalls, 0, 'opening the inventory makes no default fetch');
+
+          const nonRuled = document.querySelector<HTMLButtonElement>(
+            '[data-relic-entry="relic-sparkline"]',
+          );
+          ok(nonRuled, 'non-ruled entry present');
+          flushSync(() => nonRuled!.click());
+          await settle();
+          const selected = document.querySelector('[data-selected-relic]');
+          equal(selected?.getAttribute('data-relic-binding'), 'fixture', 'non-ruled detail is fixture');
+          ok(!selected?.hasAttribute('data-relic-preview'), 'selected detail is not a card preview');
+          equal(requested.length, 0, 'selecting a non-ruled relic requests no feed');
+          equal(scheduler.pending(), 0, 'selecting a non-ruled relic schedules no poll');
+
+          const ruled = document.querySelector<HTMLButtonElement>(
+            '[data-relic-entry="relic-hierarchy-navigator"]',
+          );
+          ok(ruled, 'ruled entry present');
+          flushSync(() => ruled!.click());
+          await settle();
+          equal(
+            requested.join(','),
+            'relic-hierarchy-navigator',
+            'only the selected ruled detail requests a feed',
+          );
+          equal(scheduler.pending(), 1, 'one poll scheduled for the selected ruled detail');
+          equal(scheduler.intervals()[0], SURFACE_FEED_POLL_MS, 'selected detail polls every 15 s');
+          ok(
+            selectedBody(document)!.querySelector('[data-relic="hierarchy-navigator"]') !== null,
+            'selected detail is live',
+          );
+          equal(forbiddenFetchCalls, 0, 'no card or host path used the default fetch');
+        } finally {
+          flushSync(() => root.unmount());
+          container.remove();
+        }
+      });
+      equal(scheduler.pending(), 0, 'zero-request control clears its poll on unmount');
+    }
+    logs.push('scope: cards and non-ruled detail make zero feed requests; only the ruled detail starts one poll');
 
     // ── Group B: each kind renders from feed props, not defaultProps ──
     for (const testCase of LIVE_CASES) {
@@ -652,6 +742,7 @@ export async function runSurfaceFeedMountConformance(): Promise<{
     }
     logs.push('badges: loading/live/demo/empty labels are truthful');
 
+    equal(forbiddenFetchCalls, 0, 'no test path used the default fetch transport');
     // The five kinds are the only live mounts; this also pins the set.
     equal(SURFACE_FEED_KINDS.length, 5, 'five live kinds');
     return { allPassed: true, logs };

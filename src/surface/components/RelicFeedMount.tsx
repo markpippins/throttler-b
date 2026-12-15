@@ -4,7 +4,8 @@
  *
  * Decisions (architect 4f8c2d42, analyst 4c5a4c9b, ratification c183e28a):
  * - Only the five `SURFACE_FEED_KINDS` use this path. Relic cards and the
- *   SurfaceBuilder host seam stay on their fixture/defaultProps path.
+ *   SurfaceBuilder host seam stay explicit fixture previews (`data-relic-preview`),
+ *   never live feeds.
  * - Each mount owns a fresh `SurfaceFeedClient`, polls immediately and every
  *   15 s, replaces the whole prop set per response, and stops/aborts on
  *   unmount. An `active` flag plus a fresh client per mount means a late
