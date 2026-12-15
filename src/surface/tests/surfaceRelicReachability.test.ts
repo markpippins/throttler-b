@@ -187,7 +187,7 @@ export function runSurfaceRelicReachabilityConformance(): { allPassed: boolean; 
     logs.push('inventory: both relics render as card previews in the shipped shell');
   }
 
-  // ── Group D: selection renders the relic through the composed shell ──
+  // ── Group D: selection opens the live mount in its server-rendered loading state ──
   {
     for (const relic of RELICS) {
       const markup = renderShell({ activeTab: 'relics', selectedRelicId: relic.inventoryId });
@@ -199,9 +199,16 @@ export function runSurfaceRelicReachabilityConformance(): { allPassed: boolean; 
 
       const body = selectedBody(markup);
       ok(body.includes('data-selected-relic-body="true"'), 'detail body present');
-      ok(body.includes(relic.relicMarker), `${relic.componentName} rendered inside the detail body`);
-      ok(body.includes(relic.uniqueMarker), `${relic.componentName} rendered its own content`);
-      ok(markup.includes('data-relic-binding="fixture"'), 'fixture provenance surfaced');
+      ok(
+        markup.includes('data-relic-binding="loading"'),
+        `${relic.componentName} starts in the live-feed loading state`,
+      );
+      ok(body.includes('data-caption="feed-loading"'), 'loading caption present');
+      ok(body.includes('Loading '), 'loading caption names the relic');
+      ok(!body.includes(relic.relicMarker), 'no relic renders before the first feed response');
+      ok(!markup.includes('data-relic-binding="fixture"'), 'no fixture provenance on a ruled relic');
+      ok(!markup.includes('fixture inputs'), 'fixture badge removed from the ruled detail');
+      ok(!markup.includes('data-feed-envelope'), 'no envelope before a response');
       for (const other of RELICS.filter((candidate) => candidate !== relic)) {
         ok(
           !body.includes(other.relicMarker),
@@ -209,23 +216,23 @@ export function runSurfaceRelicReachabilityConformance(): { allPassed: boolean; 
         );
       }
     }
-    logs.push('selection: each relic renders inside the composed shell detail panel');
+    logs.push('selection: each ruled relic opens in the live-feed loading state, with no fixture props');
   }
 
-  // ── Group E: prior-slice guarantees still hold in the mounted relic ──
+  // ── Group E: prior-slice guarantees still hold ──
   {
     const markup = renderShell({
       activeTab: 'relics',
       selectedRelicId: 'relic-scd4-document-inspector',
     });
     const body = selectedBody(markup);
-    equal((body.match(/data-readonly-marker="true"/g) ?? []).length, 7, 'all seven tabs marked read-only');
-    ok(!body.includes('data-readonly="false"'), 'no tab claims to be editable');
+    ok(body.includes('data-caption="feed-loading"'), 'scd4 waits for its feed before rendering');
+    ok(!body.includes('data-readonly-marker="true"'), 'no document tabs before the feed responds');
     ok(safeScd4Href('https://example.com'), 'https still allowed');
     ok(safeScd4Href('/docs'), 'root-relative still allowed');
     ok(!safeScd4Href('//evil.example/x'), 'protocol-relative still blocked');
     ok(!safeScd4Href('javascript:alert(1)'), 'javascript still blocked');
-    logs.push('regression: seven read-only markers and the tightened link guard still hold');
+    logs.push('regression: scd4 waits for live props and the tightened link guard still holds');
   }
 
   return { allPassed: true, logs };

@@ -30,6 +30,11 @@ import { SurfaceRecomposedView } from '../SurfaceRecomposedView';
 import { widgetAbsorptionService } from '../widgetAbsorption';
 import { safeScd4Href } from '../relics/Scd4DocumentInspector';
 import { floatingChatInset } from '../../utils/floatingChatInset';
+import type { SurfaceFeedScheduler, SurfaceFeedTransport } from '../core/surfaceFeed';
+import {
+  platformHierarchyFixture,
+  surfaceSystemDocumentFixture,
+} from '../fixtures/relicMountFixtures';
 
 function ok(condition: unknown, message: string): void {
   if (!condition) throw new Error(message);
@@ -130,9 +135,74 @@ export async function runSurfaceShellDomConformance(): Promise<{
     document.body.appendChild(container);
     const root = createRoot(container);
 
+    // Deterministic feed seam: no network, no 15 s wall-clock wait. The
+    // hierarchy and inspector payloads use feed-only names so a fixture
+    // fallback cannot satisfy the assertions below.
+    const feedIso = '2026-12-11T05:00:00.000Z';
+    const hierarchyFixture = platformHierarchyFixture();
+    const hierarchyPayload = {
+      kind: 'relic-hierarchy-navigator',
+      fetchedAt: feedIso,
+      items: [
+        {
+          systems: hierarchyFixture.systems.map((system, index) =>
+            index === 0 ? { ...system, name: 'Feed System One' } : system,
+          ),
+          expandedIds: [...hierarchyFixture.expandedIds],
+        },
+      ],
+    };
+    const documentFixture = surfaceSystemDocumentFixture();
+    const scd4Payload = {
+      kind: 'relic-scd4-document-inspector',
+      fetchedAt: feedIso,
+      items: [
+        {
+          document: {
+            ...documentFixture,
+            system: { ...documentFixture.system, id: 'feed-surface-ui', name: 'Feed Surface UI' },
+          },
+          themeId: 'theme-dark',
+        },
+      ],
+    };
+    const feedBodies: Record<string, unknown> = {
+      'relic-hierarchy-navigator': hierarchyPayload,
+      'relic-scd4-document-inspector': scd4Payload,
+    };
+    const transport: SurfaceFeedTransport = async (request) => {
+      const url = new URL(request.url, 'http://localhost');
+      const kind = url.searchParams.get('kind') ?? '';
+      const body = feedBodies[kind];
+      return body
+        ? { status: 200, body: JSON.stringify(body) }
+        : { status: 404, body: JSON.stringify({ code: 'FEED_NOT_FOUND' }) };
+    };
+    const scheduled: Array<{ handle: number; callback: () => void; ms: number }> = [];
+    let nextHandle = 1;
+    const scheduler: SurfaceFeedScheduler = {
+      set(callback, ms) {
+        const handle = nextHandle++;
+        scheduled.push({ handle, callback, ms });
+        return handle;
+      },
+      clear(handle) {
+        const index = scheduled.findIndex((entry) => entry.handle === handle);
+        if (index >= 0) scheduled.splice(index, 1);
+      },
+    };
+    const feedOptions = { transport, scheduler };
+    const settle = async (): Promise<void> => {
+      for (let tick = 0; tick < 4; tick += 1) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      }
+    };
+
     const render = () => {
       flushSync(() => {
-        root.render(createElement(SurfaceRecomposedView, { activeTab: 'relics' }));
+        root.render(
+          createElement(SurfaceRecomposedView, { activeTab: 'relics', feedOptions }),
+        );
       });
     };
 
@@ -171,24 +241,32 @@ export async function runSurfaceShellDomConformance(): Promise<{
       });
       let body = detail();
       ok(body, 'pointer click opened the detail body');
+      equal(
+        document.querySelector('[data-selected-relic]')!.getAttribute('data-relic-binding'),
+        'loading',
+        'live mount starts in the loading state',
+      );
+      ok(body!.querySelector('[data-caption="feed-loading"]') !== null, 'loading caption present');
+      await settle();
+      body = detail();
       ok(
         body!.querySelector('[data-relic="hierarchy-navigator"]') !== null,
         'clicked relic rendered inside the detail body',
       );
       ok(body!.querySelector('[data-node-id="sys-1"]') !== null, 'hierarchy content rendered');
+      ok(body!.textContent!.includes('Feed System One'), 'feed props replaced the fixture name');
       equal(
         body!.querySelector('[data-relic="Scd4DocumentInspector"]'),
         null,
         'other relic absent from the detail body',
       );
-      equal(
-        document.querySelector('[data-selected-relic]')!.getAttribute('data-relic-binding'),
-        'fixture',
-        'fixture provenance kept',
-      );
-      ok(document.body.textContent!.includes('fixture inputs'), 'fixture badge kept');
+      const selectedSection = document.querySelector('[data-selected-relic]')!;
+      equal(selectedSection.getAttribute('data-relic-binding'), 'live', 'live provenance');
+      equal(selectedSection.getAttribute('data-feed-envelope'), 'none', 'hierarchy has no envelope');
+      ok(selectedSection.textContent!.includes('live feed'), 'live badge shown');
+      ok(!selectedSection.textContent!.includes('fixture inputs'), 'fixture badge removed');
       equal(roving()[0]!.dataset.relicEntry, hierarchyId, 'click parks the roving tab stop');
-      logs.push('dom: pointer click selects a relic and renders it in the detail body');
+      logs.push('dom: pointer click selects a relic and renders live feed props');
 
       // ── Group C: roving focus by keyboard ──
       hierarchyEntry.focus();
@@ -212,11 +290,16 @@ export async function runSurfaceShellDomConformance(): Promise<{
       });
       body = detail();
       ok(body, 'Enter kept the detail body open');
+      await settle();
+      body = detail();
       ok(
         body!.querySelector('[data-relic="Scd4DocumentInspector"]') !== null,
         'Enter rendered the inspector in the detail body',
       );
-      ok(body!.querySelector('[data-system-id="surface-ui"]') !== null, 'inspector content rendered');
+      ok(
+        body!.querySelector('[data-system-id="feed-surface-ui"]') !== null,
+        'inspector rendered the feed document',
+      );
       equal(
         body!.querySelector('[data-relic="hierarchy-navigator"]'),
         null,
@@ -248,6 +331,7 @@ export async function runSurfaceShellDomConformance(): Promise<{
       flushSync(() => {
         press(window, document.activeElement!, ' ');
       });
+      await settle();
       body = detail();
       ok(
         body!.querySelector('[data-relic="hierarchy-navigator"]') !== null,
