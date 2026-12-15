@@ -41,14 +41,17 @@ export const RelicCard: React.FC<RelicCardProps> = ({
       data-relic-preview="true"
       className="flex flex-col rounded-xl border border-border/70 bg-surface/90 overflow-hidden shadow-xs hover:border-primary/60 transition-all group"
     >
-      {/* Header bar */}
-      <div className="flex items-center justify-between border-b border-border/50 bg-surface/50 px-3.5 py-2">
-        <span className="font-mono text-[11px] text-muted-foreground truncate max-w-[200px]">
+      {/* Header bar: endpoint first, badges below so neither badge wraps mid-label */}
+      <div className="flex flex-col gap-1.5 border-b border-border/50 bg-surface/50 px-3.5 py-2">
+        <span
+          className="font-mono text-[11px] text-muted-foreground truncate"
+          title={endpoint ? endpoint.signature : 'no api detected'}
+        >
           {endpoint ? endpoint.signature : 'no api detected'}
         </span>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
           <span
-            className={`rounded border px-1.5 py-0.2 font-mono text-[10px] uppercase font-semibold ${
+            className={`whitespace-nowrap rounded border px-1.5 py-0.2 font-mono text-[10px] uppercase font-semibold ${
               archetypeBadgeStyle[widget.archetype] || 'border-border text-foreground'
             }`}
           >
@@ -57,7 +60,7 @@ export const RelicCard: React.FC<RelicCardProps> = ({
           <span
             data-relic-preview-badge="true"
             title="Rendered from deterministic defaultProps; not a live feed. Select the relic to inspect its detail."
-            className="rounded border border-border/60 bg-muted/40 px-1.5 py-0.2 font-mono text-[10px] text-muted-foreground"
+            className="whitespace-nowrap rounded border border-border/60 bg-muted/40 px-1.5 py-0.2 font-mono text-[10px] text-muted-foreground"
           >
             fixture preview
           </span>
