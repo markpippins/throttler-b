@@ -52,7 +52,7 @@ export const UniversalContextInspector: React.FC<UniversalContextInspectorProps>
     );
   }
 
-  const envelope = entity.envelope || 'live';
+  const envelope = entity.envelope ?? 'unknown';
 
   const copyValue = (val: string, keyName: string) => {
     navigator.clipboard.writeText(val);
@@ -157,7 +157,13 @@ export const UniversalContextInspector: React.FC<UniversalContextInspectorProps>
             <span>Epistemic Authority Model</span>
           </div>
           <p className="text-[11px] text-slate-500">
-            Status: {envelope === 'live' ? 'Witnessed by server daemon' : 'Demo / local fixture'}
+            Status: {envelope === 'live'
+              ? 'Witnessed by server daemon'
+              : envelope === 'demo'
+                ? 'Demo / local fixture'
+                : envelope === 'degraded'
+                  ? 'Degraded — partial data'
+                  : 'Envelope unknown — not witnessed'}
           </p>
         </div>
       </div>

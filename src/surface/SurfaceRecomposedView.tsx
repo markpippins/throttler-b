@@ -33,12 +33,6 @@ import { ViewSpecStudioView } from './components/ViewSpecStudioView';
 import { SurfaceBuilder } from './components/SurfaceBuilder';
 import { previewLibrarySurface } from './core/surfaceLibrary';
 import { WidgetRegistryView } from './WidgetRegistryView';
-import {
-  GaugeRelic,
-  SparklineRelic,
-  EntityCountsMatrixRelic,
-  InventoryTableRelic,
-} from './relics/HarvestedRelics';
 import type { GovernedDirector } from '../governance/director';
 import { UniversalNavigator, NavigationItem } from '../components/navigation/UniversalNavigator';
 import { UniversalContextInspector, UniversalInspectorEntity } from '../components/inspector/UniversalContextInspector';
@@ -237,7 +231,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
   activePath = ['ontology', 'surface-ui'],
   onNavigate,
   governanceDirector,
-  vfsNodeCount = 42,
+  vfsNodeCount,
   selectedRelicId: controlledRelicId,
   onSelectRelic,
   feedOptions,
@@ -258,13 +252,10 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
     id: 'node-gov-1',
     name: 'GovernedDirector',
     type: 'sol-concept',
-    envelope: 'live',
-    lineageDigest: 'sha256:4a5d8b72c9e108a34bc789df10234acfe45691038290bc129845ef2093841029',
+    envelope: 'demo',
     properties: {
       Authority: 'PEB Governance Director',
-      Status: 'Active & Witnessed',
       AegisRegistry: 'AEGIS_FILE_MUTATION_REGISTRY',
-      SolScriptKernel: 'v2.4',
       StoragePort: 'ThrottlerVfsStorageAdapter',
     },
   });
@@ -389,10 +380,6 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
               </span>
             </div>
 
-            <span className="hidden xl:inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 text-[10px] font-mono font-semibold">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span>PROJECTION-CORE COMPILED</span>
-            </span>
           </div>
 
           {/* Right side utility */}
@@ -565,9 +552,6 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                 <span className="min-w-0 break-words text-slate-500">
                   Perceptual Channels: Double = Governance · Dashed = Sandbox · Single = Layout
                 </span>
-                <span className="shrink-0 whitespace-nowrap px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 font-bold text-[10px]">
-                  LIVE WITNESSED
-                </span>
               </div>
             </div>
 
@@ -582,8 +566,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                       id: item.id,
                       name: item.name,
                       type: item.lens === 'vfs' ? 'vfs-file' : item.lens === 'sol' ? 'sol-concept' : item.lens === 'aegis' ? 'aegis-state' : item.lens === 'uml' ? 'aegis-state' : 'shrapnel-entity',
-                      envelope: 'live',
-                      lineageDigest: `sha256:${Math.random().toString(16).slice(2, 10)}${Math.random().toString(16).slice(2, 10)}`,
+                      envelope: 'demo',
                       properties: {
                         Lens: item.lens.toUpperCase(),
                         Subsystem: item.lens === 'aegis' ? 'Aegis Formal Verification IDE & TLA+ Protocol' : item.lens === 'sol' ? 'SOL Ontology Subsystem' : 'Unified Toolspace',
@@ -608,12 +591,10 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                         id,
                         name: id.replace('node-', '').replace('cnt-', ''),
                         type: type === 'container' ? 'generic' : 'sol-concept',
-                        envelope: 'live',
-                        lineageDigest: 'sha256:8f2a1b94c03de45889abfe129845ef2093841029',
+                        envelope: 'demo',
                         properties: {
                           SurfaceType: type,
                           GraphCluster: 'MainWorkspace',
-                          WitnessStatus: id.includes('sand') ? 'Sandbox Speculation' : 'PEB Admitted',
                         },
                       });
                     }}
@@ -624,7 +605,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                         containerType: 'governance-boundary',
                         bounds: { x: 30, y: 30, width: 620, height: 260 },
                         elementIds: ['node-gov-1', 'node-gov-2'],
-                        stateEnvelope: 'live',
+                        stateEnvelope: 'demo',
                       },
                       {
                         id: 'cnt-sand',
@@ -632,7 +613,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                         containerType: 'execution-sandbox',
                         bounds: { x: 30, y: 310, width: 620, height: 260 },
                         elementIds: ['node-sand-1', 'node-sand-2'],
-                        stateEnvelope: 'live',
+                        stateEnvelope: 'demo',
                       },
                       {
                         id: 'cnt-grp',
@@ -640,7 +621,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                         containerType: 'spatial-group',
                         bounds: { x: 680, y: 30, width: 340, height: 540 },
                         elementIds: ['node-grp-1', 'node-grp-2'],
-                        stateEnvelope: 'live',
+                        stateEnvelope: 'demo',
                       },
                     ]}
                     nodes={[
@@ -650,8 +631,6 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                         type: 'service',
                         x: 60,
                         y: 90,
-                        statusBadge: 'LIVE · ADMITTED',
-                        properties: { authority: 'PEB', state: 'active' },
                       },
                       {
                         id: 'node-gov-2',
@@ -659,8 +638,6 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                         type: 'state',
                         x: 360,
                         y: 90,
-                        statusBadge: 'LIVE · WITNESSED',
-                        properties: { head: 'block_108', entries: '14' },
                       },
                       {
                         id: 'node-sand-1',
@@ -668,8 +645,6 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                         type: 'concept',
                         x: 60,
                         y: 370,
-                        statusBadge: 'ASSERTED',
-                        properties: { axioms: '3', status: 'valid' },
                       },
                       {
                         id: 'node-sand-2',
@@ -678,8 +653,6 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                         x: 360,
                         y: 370,
                         isHollow: true,
-                        statusBadge: 'HOLLOW · UNADMITTED',
-                        properties: { mode: 'dry-run', receipt: 'none' },
                       },
                       {
                         id: 'node-grp-1',
@@ -687,8 +660,6 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                         type: 'entity',
                         x: 720,
                         y: 90,
-                        statusBadge: 'PARITY 100%',
-                        properties: { inodes: '42', readSet: 'sha256:e3b0...' },
                       },
                       {
                         id: 'node-grp-2',
@@ -696,8 +667,6 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                         type: 'relic',
                         x: 720,
                         y: 370,
-                        statusBadge: 'TLC_VERIFIED',
-                        properties: { format: 'TLA+/TLC State Machine', sync: 'bidirectional', engine: 'Aegis IDE' },
                       },
                     ]}
                     edges={[
@@ -715,13 +684,11 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                         id,
                         name,
                         type: 'aegis-state',
-                        envelope: 'live',
-                        lineageDigest: 'sha256:9c8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e2d1c0b',
+                        envelope: 'demo',
                         properties: {
                           Subsystem: 'Aegis Formal Verification IDE',
                           State_Action: name,
                           TLA_Predicate: (meta?.tlaPredicate as string) || (meta?.guard as string) || 'state \\in ValidStates',
-                          TLC_ModelChecker: 'PASSED (4,892 states, 0 deadlocks)',
                           Fairness: meta?.weakFairness ? 'WF_vars' : 'Standard',
                           SelectionMode: 'Bidirectional Universal Inspector Sync',
                         },
@@ -736,8 +703,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                         id,
                         name,
                         type: 'aegis-state',
-                        envelope: 'live',
-                        lineageDigest: 'sha256:4f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a1f0e',
+                        envelope: 'demo',
                         properties: {
                           GeneratedFrom: 'Natural Language Query Prompt',
                           SelectionSource: 'Generative ViewSpec AST Instance',
@@ -892,66 +858,17 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                       Virtual Filesystem Ontological Projection
                     </h1>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Live reflection of Throttler's VFS nodes mapped to harvested relics and schema matrices.
+                      VFS ontological projection. The entry count reflects direct children of the mounted root; no live telemetry is wired.
                     </p>
                   </div>
-                  <span className="px-2 py-1 rounded-md bg-primary/10 border border-primary/20 text-primary font-mono text-xs font-bold">
-                    {vfsNodeCount} Filesystem Artifacts
+                  <span
+                    data-testid="vfs-root-entry-count"
+                    className="px-2 py-1 rounded-md bg-primary/10 border border-primary/20 text-primary font-mono text-xs font-bold"
+                  >
+                    {vfsNodeCount === undefined
+                      ? 'Root entry count unavailable'
+                      : `${vfsNodeCount} root entries (direct children)`}
                   </span>
-                </div>
-
-                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,140px),1fr))] gap-4">
-                  <div className="rounded-xl border border-border/60 bg-surface/80 p-3.5">
-                    <span className="text-[10px] uppercase font-bold text-muted-foreground">
-                      Node Allocation Dial
-                    </span>
-                    <GaugeRelic
-                      value={Math.min(vfsNodeCount * 2, 100)}
-                      label="VFS Inodes"
-                      color="#3b82f6"
-                    />
-                  </div>
-                  <div className="rounded-xl border border-border/60 bg-surface/80 p-3.5">
-                    <span className="text-[10px] uppercase font-bold text-muted-foreground">
-                      SolScript Lineage
-                    </span>
-                    <GaugeRelic value={98} label="Integrity" color="#10b981" />
-                  </div>
-                  <div className="rounded-xl border border-border/60 bg-surface/80 p-3.5">
-                    <span className="text-[10px] uppercase font-bold text-muted-foreground">
-                      Read-Set Hash
-                    </span>
-                    <GaugeRelic value={72} label="Freshness" color="#f59e0b" />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,254px),1fr))] gap-4">
-                  <EntityCountsMatrixRelic
-                    title="Active Schema Matrix"
-                    counts={{
-                      directories: 8,
-                      documents: 18,
-                      governed_files: 12,
-                      keychain_seeds: 4,
-                    }}
-                  />
-                  <InventoryTableRelic />
-                </div>
-
-                <div className="rounded-xl border border-border/60 bg-surface/80 p-4 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-foreground font-mono text-xs">
-                      Real-time I/O Telemetry
-                    </span>
-                    <span className="text-[10px] text-muted-foreground font-mono">
-                      Ops / 100ms
-                    </span>
-                  </div>
-                  <SparklineRelic
-                    data={[4, 12, 18, 9, 22, 35, 28, 45, 52, 48, 64]}
-                    color="#3b82f6"
-                    height={60}
-                  />
                 </div>
               </div>
             )}

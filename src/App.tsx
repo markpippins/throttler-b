@@ -1850,7 +1850,7 @@ export const App: React.FC = () => {
             activePath={currentActivePath}
             onNavigate={(p) => handleNavigatePane(activePane, p)}
             governanceDirector={governanceRef.current?.director}
-            vfsNodeCount={rootNode?.children?.length || 42}
+            vfsNodeCount={rootNode?.children?.length}
           />
         ) : (
           <>
