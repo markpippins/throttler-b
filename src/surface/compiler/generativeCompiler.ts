@@ -266,14 +266,19 @@ export class GenerativeViewSpecCompiler {
       }
     }
 
-    // 2. Build per-section provenance captions & multi-channel treatments
+    // 2. Build per-section provenance captions & multi-channel treatments.
+    // Demo/fixture sections never carry real server provenance records.
     const sections: GenerativeSectionProvenance[] = sectionSpecs.map((spec) => {
+      const isFixture = spec.envelope === 'demo';
+      const sectionSourceServerId = isFixture ? undefined : spec.sourceServerId;
+      const sectionRunId = isFixture ? undefined : spec.runId;
+      const sectionDigest = isFixture ? undefined : spec.digest;
       const caption = formatSectionProvenanceCaption({
         envelope: spec.envelope,
         serverStatus: spec.serverStatus,
-        sourceServerId: spec.sourceServerId,
-        runId: spec.runId,
-        digest: spec.digest,
+        sourceServerId: sectionSourceServerId,
+        runId: sectionRunId,
+        digest: sectionDigest,
         refusalReason: spec.refusalReason,
         generatedAt,
       });
@@ -307,9 +312,9 @@ export class GenerativeViewSpecCompiler {
         capabilityId,
         envelope: spec.envelope,
         serverStatus: spec.serverStatus,
-        sourceServerId: spec.sourceServerId,
-        runId: spec.runId,
-        digest: spec.digest,
+        sourceServerId: sectionSourceServerId,
+        runId: sectionRunId,
+        digest: sectionDigest,
         refusalReason: spec.refusalReason,
         generatedAt,
         compiledStateToken,
