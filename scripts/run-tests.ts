@@ -81,6 +81,7 @@ import { runSurfaceLibraryPreviewConformance } from '../src/surface/tests/surfac
 import { runSurfaceTargetConformance } from '../src/surface/tests/surfaceTarget.test.js';
 import { runSurfaceSaveConformance } from '../src/surface/tests/surfaceSave.test.js';
 import { runSurfaceOrganizeConformance } from '../src/surface/tests/surfaceOrganize.test.js';
+import { runSurfaceSessionConformance } from '../src/surface/tests/surfaceSession.test.js';
 import { runSurfaceFeedConformance } from '../src/surface/tests/surfaceFeed.test.js';
 import { runSurfaceFeedMountConformance } from '../src/surface/tests/surfaceFeedMount.test.js';
 import { runSlotGuardConformance as pcSlotGuards } from '../typescript/projection-core/src/runtime/slotGuards.test.js';
@@ -153,6 +154,7 @@ const SUITES: ReadonlyArray<{ name: string; run: Runnable }> = [
   { name: 'surface/target', run: runSurfaceTargetConformance },
   { name: 'surface/save', run: runSurfaceSaveConformance },
   { name: 'surface/organize', run: runSurfaceOrganizeConformance },
+  { name: 'surface/session', run: runSurfaceSessionConformance },
   { name: 'surface/feed', run: runSurfaceFeedConformance },
   { name: 'surface/feed-mount', run: runSurfaceFeedMountConformance },
   { name: 'surface/slot-guards', run: runSlotGuardSurfaceConformance },
