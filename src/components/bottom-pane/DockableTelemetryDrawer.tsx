@@ -103,14 +103,14 @@ export const DockableTelemetryDrawer: React.FC<DockableTelemetryDrawerProps> = (
 
   return (
     <div
-      className={`bg-slate-950 border-t border-slate-800 flex flex-col transition-all duration-200 z-30 ${heightClass} ${className}`}
+      className={`shrink-0 bg-slate-950 border-t border-slate-800 flex flex-col transition-all duration-200 z-30 ${heightClass} ${className}`}
     >
       {/* Top Bar / Tabs */}
-      <div className="px-4 py-1.5 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between">
-        <div className="flex items-center gap-1.5">
+      <div className="px-4 py-1.5 bg-slate-900/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-1">
+        <div className="flex min-w-0 max-w-full flex-1 flex-wrap items-center gap-1">
           <button
             onClick={() => setActiveTab('repl')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+            className={`px-2 xl:px-2.5 py-1 rounded-lg text-[11px] xl:text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
               activeTab === 'repl'
                 ? 'bg-slate-800 text-emerald-300 border border-slate-700'
                 : 'text-slate-400 hover:text-slate-200'
@@ -121,7 +121,7 @@ export const DockableTelemetryDrawer: React.FC<DockableTelemetryDrawerProps> = (
           </button>
           <button
             onClick={() => setActiveTab('reasoning')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+            className={`px-2 xl:px-2.5 py-1 rounded-lg text-[11px] xl:text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
               activeTab === 'reasoning'
                 ? 'bg-slate-800 text-emerald-300 border border-slate-700'
                 : 'text-slate-400 hover:text-slate-200'
@@ -132,7 +132,7 @@ export const DockableTelemetryDrawer: React.FC<DockableTelemetryDrawerProps> = (
           </button>
           <button
             onClick={() => setActiveTab('governance')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+            className={`px-2 xl:px-2.5 py-1 rounded-lg text-[11px] xl:text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
               activeTab === 'governance'
                 ? 'bg-slate-800 text-emerald-300 border border-slate-700'
                 : 'text-slate-400 hover:text-slate-200'
@@ -143,7 +143,7 @@ export const DockableTelemetryDrawer: React.FC<DockableTelemetryDrawerProps> = (
           </button>
           <button
             onClick={() => setActiveTab('read-parity')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+            className={`px-2 xl:px-2.5 py-1 rounded-lg text-[11px] xl:text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
               activeTab === 'read-parity'
                 ? 'bg-slate-800 text-emerald-300 border border-slate-700'
                 : 'text-slate-400 hover:text-slate-200'
@@ -155,7 +155,7 @@ export const DockableTelemetryDrawer: React.FC<DockableTelemetryDrawerProps> = (
         </div>
 
         {/* Drawer Window Actions */}
-        <div className="flex items-center gap-1 text-slate-400">
+        <div className="flex shrink-0 items-center gap-1 text-slate-400">
           <button
             onClick={() => setIsExpanded(!isExpanded)}
             className="p-1 hover:text-slate-200 hover:bg-slate-800 rounded transition-colors"
@@ -193,12 +193,12 @@ export const DockableTelemetryDrawer: React.FC<DockableTelemetryDrawerProps> = (
                 value={replInput}
                 onChange={(e) => setReplInput(e.target.value)}
                 placeholder="Enter SOLScript predicate assertion (e.g. check_guard(FileItem)...)"
-                className="flex-1 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+                className="min-w-0 flex-1 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
               />
               <button
                 type="submit"
                 disabled={isEvaluating}
-                className="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1"
+                className="shrink-0 whitespace-nowrap px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1"
               >
                 {isEvaluating ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
                 Run
@@ -209,7 +209,7 @@ export const DockableTelemetryDrawer: React.FC<DockableTelemetryDrawerProps> = (
 
         {activeTab === 'reasoning' && (
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-slate-400 text-[11px] pb-1 border-b border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-slate-400 text-[11px] pb-1 border-b border-slate-800">
               <span>Multi-Agent Reasoning Lineage Chain</span>
               <span>Tokens: 342 · Status: Completed</span>
             </div>
@@ -229,12 +229,12 @@ export const DockableTelemetryDrawer: React.FC<DockableTelemetryDrawerProps> = (
 
         {activeTab === 'governance' && (
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-slate-400 text-[11px] pb-1 border-b border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-slate-400 text-[11px] pb-1 border-b border-slate-800">
               <span>Resolution Governance Ledger Evidence</span>
               <span>Ledger Head: Block #108</span>
             </div>
             <div className="p-2 bg-slate-900/80 rounded border border-slate-800 space-y-1">
-              <div className="flex items-center justify-between text-emerald-300 font-bold">
+              <div className="flex flex-wrap items-center justify-between gap-1 text-emerald-300 font-bold">
                 <span>Keychain Checkpoint: chk_live_alpha</span>
                 <span className="text-[10px] text-slate-400">Timestamp: {new Date().toLocaleTimeString()}</span>
               </div>
@@ -247,32 +247,32 @@ export const DockableTelemetryDrawer: React.FC<DockableTelemetryDrawerProps> = (
 
         {activeTab === 'read-parity' && (
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-slate-400 text-[11px] pb-1 border-b border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-slate-400 text-[11px] pb-1 border-b border-slate-800">
               <span>Stage-5 Read-Parity Observation Telemetry</span>
               <button
                 onClick={copyParityReport}
-                className="flex items-center gap-1 text-slate-400 hover:text-slate-200"
+                className="flex shrink-0 items-center gap-1 whitespace-nowrap text-slate-400 hover:text-slate-200"
               >
                 {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                 {copied ? 'Copied' : 'Copy JSON'}
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div className="p-2 bg-slate-900/80 rounded border border-slate-800">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] gap-2">
+              <div className="min-w-0 p-2 bg-slate-900/80 rounded border border-slate-800">
                 <div className="text-[10px] text-slate-500">VFS SHA-256 Digest</div>
-                <div className="text-[11px] text-emerald-300 truncate mt-0.5">{DEFAULT_READ_PARITY.vfsDigest}</div>
+                <div className="min-w-0 break-all text-[11px] text-emerald-300 mt-0.5">{DEFAULT_READ_PARITY.vfsDigest}</div>
               </div>
-              <div className="p-2 bg-slate-900/80 rounded border border-slate-800">
+              <div className="min-w-0 p-2 bg-slate-900/80 rounded border border-slate-800">
                 <div className="text-[10px] text-slate-500">Schema-Daemon SHA-256 Digest</div>
-                <div className="text-[11px] text-emerald-300 truncate mt-0.5">{DEFAULT_READ_PARITY.schemaDaemonDigest}</div>
+                <div className="min-w-0 break-all text-[11px] text-emerald-300 mt-0.5">{DEFAULT_READ_PARITY.schemaDaemonDigest}</div>
               </div>
             </div>
-            <div className="flex items-center justify-between p-2 bg-emerald-950/20 border border-emerald-500/30 rounded text-emerald-300 text-xs">
-              <div className="flex items-center gap-1.5">
-                <Check className="w-4 h-4 text-emerald-400" />
-                <span>100% Read-Parity Match across {DEFAULT_READ_PARITY.sampleCount} dual-runs. Drift = 0.</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 p-2 bg-emerald-950/20 border border-emerald-500/30 rounded text-emerald-300 text-xs">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <Check className="w-4 h-4 shrink-0 text-emerald-400" />
+                <span className="min-w-0 break-words">100% Read-Parity Match across {DEFAULT_READ_PARITY.sampleCount} dual-runs. Drift = 0.</span>
               </div>
-              <span className="text-[10px] font-mono text-slate-400">Stage-5 Observation: PASS</span>
+              <span className="shrink-0 whitespace-nowrap text-[10px] font-mono text-slate-400">Stage-5 Observation: PASS</span>
             </div>
           </div>
         )}

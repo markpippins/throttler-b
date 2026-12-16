@@ -263,7 +263,7 @@ export const UniversalNavigator: React.FC<UniversalNavigatorProps> = ({
                       e.stopPropagation();
                       toggleExpand(item.id);
                     }}
-                    className="p-0.5 text-slate-500 hover:text-slate-300 rounded"
+                    className="shrink-0 p-0.5 text-slate-500 hover:text-slate-300 rounded"
                   >
                     {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                   </button>
@@ -284,10 +284,10 @@ export const UniversalNavigator: React.FC<UniversalNavigatorProps> = ({
                   <File className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                 )}
 
-                <span className="truncate flex-1 font-mono">{item.name}</span>
+                <span className="min-w-0 break-words flex-1 font-mono">{item.name}</span>
 
                 {item.badge && (
-                  <span className="text-[9px] font-mono font-medium px-1 py-0.2 rounded bg-slate-800 text-slate-400 border border-slate-700">
+                  <span className="shrink-0 whitespace-nowrap text-[9px] font-mono font-medium px-1 py-0.2 rounded bg-slate-800 text-slate-400 border border-slate-700">
                     {item.badge}
                   </span>
                 )}
@@ -309,7 +309,7 @@ export const UniversalNavigator: React.FC<UniversalNavigatorProps> = ({
   return (
     <div className={`flex flex-col bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden ${className}`}>
       {/* Header Tabs: Multimodal Lenses */}
-      <div className="p-2 bg-slate-950/80 border-b border-slate-800 flex items-center gap-1 overflow-x-auto">
+      <div className="p-2 bg-slate-950/80 border-b border-slate-800 flex flex-wrap items-center gap-1">
         <button
           onClick={() => handleTabSwitch('vfs')}
           className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
@@ -371,7 +371,7 @@ export const UniversalNavigator: React.FC<UniversalNavigatorProps> = ({
       </div>
 
       {/* Navigation Tree Content */}
-      <div className="p-2 overflow-y-auto flex-1 max-h-[500px]">
+      <div className="p-2 overflow-y-auto flex-1 max-h-64 xl:max-h-[500px]">
         {filteredItems.length > 0 ? (
           renderTree(filteredItems)
         ) : (
@@ -382,7 +382,7 @@ export const UniversalNavigator: React.FC<UniversalNavigatorProps> = ({
       </div>
 
       {/* Status Bar */}
-      <div className="p-2 bg-slate-950 border-t border-slate-800 flex items-center justify-between text-[10px] font-mono text-slate-500">
+      <div className="p-2 bg-slate-950 border-t border-slate-800 flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono text-slate-500">
         <span>Lens: {currentLens.toUpperCase()}</span>
         <span>Category A Gesture</span>
       </div>

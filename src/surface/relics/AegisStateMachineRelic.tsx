@@ -561,18 +561,18 @@ export const AegisStateMachineRelic: React.FC<AegisStateMachineProps> = ({
   return (
     <div className="flex flex-col bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl select-none w-full">
       {/* Header Toolbar */}
-      <div className="px-4 py-2.5 bg-slate-950/80 border-b border-slate-800 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <Shield className="w-4 h-4 text-emerald-400" />
-          <span className="text-xs font-semibold text-slate-200">{title}</span>
-          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-950/50 text-emerald-300 border border-emerald-500/30">
+      <div className="px-4 py-2.5 bg-slate-950/80 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <Shield className="w-4 h-4 shrink-0 text-emerald-400" />
+          <span className="min-w-0 break-words text-xs font-semibold text-slate-200">{title}</span>
+          <span className="max-w-full break-all text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-950/50 text-emerald-300 border border-emerald-500/30">
             {moduleName}
           </span>
-          <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-blue-950/50 text-blue-300 border border-blue-500/30 font-bold">
+          <span className="shrink-0 whitespace-nowrap text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-blue-950/50 text-blue-300 border border-blue-500/30 font-bold">
             TLA+ / TLC VERIFIED
           </span>
           <span
-            className={`text-[9px] font-mono px-1.5 py-0.5 rounded border uppercase font-bold ${
+            className={`shrink-0 whitespace-nowrap text-[9px] font-mono px-1.5 py-0.5 rounded border uppercase font-bold ${
               envelope === 'live'
                 ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300'
                 : 'bg-violet-950/50 border-violet-500/40 text-violet-300'
@@ -583,12 +583,12 @@ export const AegisStateMachineRelic: React.FC<AegisStateMachineProps> = ({
         </div>
 
         {/* Action Controls */}
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           {/* Spatial Rearrangement Tools */}
-          <div className="flex items-center bg-slate-900 border border-slate-700/60 rounded-lg p-0.5 text-[10px] font-mono">
+          <div className="flex max-w-full flex-wrap items-center bg-slate-900 border border-slate-700/60 rounded-lg p-0.5 text-[10px] font-mono">
             <button
               onClick={handleAutoArrange}
-              className="flex items-center gap-1 px-2 py-0.5 text-slate-300 hover:text-emerald-300 hover:bg-slate-800 rounded transition-colors"
+              className="flex items-center gap-1 whitespace-nowrap px-2 py-0.5 text-slate-300 hover:text-emerald-300 hover:bg-slate-800 rounded transition-colors"
               title="Automatically arrange state nodes in a clean topological layout"
             >
               <Sparkles className="w-3 h-3 text-emerald-400" />
@@ -596,7 +596,7 @@ export const AegisStateMachineRelic: React.FC<AegisStateMachineProps> = ({
             </button>
             <button
               onClick={() => setGridSnap(!gridSnap)}
-              className={`flex items-center gap-1 px-2 py-0.5 rounded transition-colors ${
+              className={`flex items-center gap-1 whitespace-nowrap px-2 py-0.5 rounded transition-colors ${
                 gridSnap ? 'bg-emerald-600/30 text-emerald-300 border border-emerald-500/30' : 'text-slate-400 hover:text-slate-200'
               }`}
               title="Toggle 20px Grid Snapping"
@@ -614,10 +614,10 @@ export const AegisStateMachineRelic: React.FC<AegisStateMachineProps> = ({
           </div>
 
           {/* Sub-view switcher */}
-          <div className="flex items-center bg-slate-900 border border-slate-700/60 rounded-lg p-0.5 text-[10px] font-mono">
+          <div className="flex max-w-full flex-wrap items-center bg-slate-900 border border-slate-700/60 rounded-lg p-0.5 text-[10px] font-mono">
             <button
               onClick={() => setActiveTab('visual')}
-              className={`px-2 py-0.5 rounded transition-colors ${
+              className={`whitespace-nowrap px-2 py-0.5 rounded transition-colors ${
                 activeTab === 'visual' ? 'bg-emerald-600 text-white font-bold' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -625,7 +625,7 @@ export const AegisStateMachineRelic: React.FC<AegisStateMachineProps> = ({
             </button>
             <button
               onClick={() => setActiveTab('tla_spec')}
-              className={`px-2 py-0.5 rounded transition-colors ${
+              className={`whitespace-nowrap px-2 py-0.5 rounded transition-colors ${
                 activeTab === 'tla_spec' ? 'bg-emerald-600 text-white font-bold' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -633,7 +633,7 @@ export const AegisStateMachineRelic: React.FC<AegisStateMachineProps> = ({
             </button>
             <button
               onClick={() => setActiveTab('tlc_results')}
-              className={`px-2 py-0.5 rounded transition-colors ${
+              className={`whitespace-nowrap px-2 py-0.5 rounded transition-colors ${
                 activeTab === 'tlc_results' ? 'bg-emerald-600 text-white font-bold' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -644,7 +644,7 @@ export const AegisStateMachineRelic: React.FC<AegisStateMachineProps> = ({
           {/* Simulation step */}
           <button
             onClick={stepSimulation}
-            className="flex items-center gap-1 px-2.5 py-1 bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] rounded-lg font-medium transition-colors shadow-xs"
+            className="flex shrink-0 items-center gap-1 whitespace-nowrap px-2.5 py-1 bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] rounded-lg font-medium transition-colors shadow-xs"
             title="Step State Machine Simulation"
           >
             <Play className="w-3 h-3 fill-current" />
@@ -652,7 +652,7 @@ export const AegisStateMachineRelic: React.FC<AegisStateMachineProps> = ({
           </button>
 
           {/* Zoom controls */}
-          <div className="flex items-center gap-0.5 border border-slate-700/60 bg-slate-900 rounded-lg p-0.5">
+          <div className="flex shrink-0 items-center gap-0.5 border border-slate-700/60 bg-slate-900 rounded-lg p-0.5">
             <button
               onClick={() => setZoom((z) => Math.min(2.0, z + 0.1))}
               className="p-1 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded transition-colors"
@@ -672,7 +672,7 @@ export const AegisStateMachineRelic: React.FC<AegisStateMachineProps> = ({
                 setZoom(1.0);
                 setPan({ x: 20, y: 20 });
               }}
-              className="px-1 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded text-[10px] font-mono"
+              className="whitespace-nowrap px-1 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded text-[10px] font-mono"
               title="Reset View"
             >
               100%
@@ -683,24 +683,24 @@ export const AegisStateMachineRelic: React.FC<AegisStateMachineProps> = ({
 
       {/* TLC Model Checker Diagnostic Banner */}
       {showTlcChecker && (
-        <div className="px-4 py-1.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between text-[11px] font-mono">
-          <div className="flex items-center gap-3">
-            <span className="flex items-center gap-1.5 text-emerald-400 font-semibold">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-              TLC Model Checker: PASSED
+        <div className="px-4 py-1.5 bg-slate-950 border-b border-slate-800 flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-mono">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="flex min-w-0 items-start gap-1.5 text-emerald-400 font-semibold">
+              <CheckCircle2 className="mt-0.5 w-3.5 h-3.5 shrink-0 text-emerald-400" />
+              <span className="min-w-0 break-words">TLC Model Checker: PASSED</span>
             </span>
-            <span className="text-slate-500">|</span>
-            <span className="text-slate-400">States Explored: <span className="text-slate-200 font-bold">4,892</span></span>
-            <span className="text-slate-500">|</span>
-            <span className="text-slate-400">BFS Depth: <span className="text-slate-200 font-bold">14</span></span>
-            <span className="text-slate-500">|</span>
-            <span className="text-slate-400">Deadlocks: <span className="text-emerald-400 font-bold">0</span></span>
-            <span className="text-slate-500">|</span>
-            <span className="text-slate-400">Invariants Checked: <span className="text-emerald-400 font-bold">6/6 Satisfied</span></span>
+            <span className="hidden text-slate-500 xl:inline">|</span>
+            <span className="min-w-0 break-words text-slate-400">States Explored: <span className="text-slate-200 font-bold">4,892</span></span>
+            <span className="hidden text-slate-500 xl:inline">|</span>
+            <span className="min-w-0 break-words text-slate-400">BFS Depth: <span className="text-slate-200 font-bold">14</span></span>
+            <span className="hidden text-slate-500 xl:inline">|</span>
+            <span className="min-w-0 break-words text-slate-400">Deadlocks: <span className="text-emerald-400 font-bold">0</span></span>
+            <span className="hidden text-slate-500 xl:inline">|</span>
+            <span className="min-w-0 break-words text-slate-400">Invariants Checked: <span className="text-emerald-400 font-bold">6/6 Satisfied</span></span>
           </div>
 
-          <div className="flex items-center gap-2 text-slate-400">
-            <span className="text-[10px] bg-slate-800/80 px-2 py-0.5 rounded border border-slate-700">
+          <div className="flex min-w-0 items-center gap-2 text-slate-400">
+            <span className="min-w-0 break-words text-[10px] bg-slate-800/80 px-2 py-0.5 rounded border border-slate-700">
               Active Simulation State: <strong className="text-emerald-300">{activeStep}</strong>
             </span>
           </div>
@@ -728,9 +728,9 @@ export const AegisStateMachineRelic: React.FC<AegisStateMachineProps> = ({
           />
 
           {/* Interactive Hint Overlay */}
-          <div className="absolute top-2 left-3 pointer-events-none z-40 flex items-center gap-2 text-[10px] font-mono text-slate-400 bg-slate-900/90 px-2.5 py-1 rounded-lg border border-slate-800 backdrop-blur-xs">
-            <Move className="w-3 h-3 text-emerald-400" />
-            <span>Drag container to move scope · Drag state card to move node · Drag canvas to pan</span>
+          <div className="absolute top-2 left-3 z-40 flex max-w-[calc(100%-1.5rem)] flex-wrap items-start gap-2 text-[10px] font-mono text-slate-400 bg-slate-900/90 px-2.5 py-1 rounded-lg border border-slate-800 backdrop-blur-xs pointer-events-none">
+            <Move className="mt-0.5 w-3 h-3 shrink-0 text-emerald-400" />
+            <span className="min-w-0 break-words">Drag container to move scope · Drag state card to move node · Drag canvas to pan</span>
           </div>
 
           <svg
@@ -1165,7 +1165,7 @@ export const AegisStateMachineRelic: React.FC<AegisStateMachineProps> = ({
       {/* TLA+ Specification View Tab */}
       {activeTab === 'tla_spec' && (
         <div className="p-4 bg-slate-950 font-mono text-xs text-slate-300 space-y-3 overflow-y-auto" style={{ height }}>
-          <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
             <span className="text-emerald-400 font-bold">--- MODULE AegisGovernanceProtocol ---</span>
             <span className="text-slate-500 text-[11px]">TLA+ Version 2</span>
           </div>
@@ -1246,22 +1246,22 @@ Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 text-[11px]">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] gap-3 text-[11px]">
             <div className="p-3 bg-slate-900 border border-slate-800 rounded-xl space-y-1.5">
               <span className="text-slate-400 font-semibold">Exploration Statistics</span>
-              <div className="flex justify-between text-slate-300">
+              <div className="flex flex-wrap justify-between gap-x-2 text-slate-300">
                 <span>Unique States Generated:</span>
                 <span className="font-bold text-emerald-400">4,892</span>
               </div>
-              <div className="flex justify-between text-slate-300">
+              <div className="flex flex-wrap justify-between gap-x-2 text-slate-300">
                 <span>Distinct State Transitions:</span>
                 <span className="font-bold text-emerald-400">12,410</span>
               </div>
-              <div className="flex justify-between text-slate-300">
+              <div className="flex flex-wrap justify-between gap-x-2 text-slate-300">
                 <span>Max Diameter / Depth:</span>
                 <span className="font-bold text-emerald-400">14</span>
               </div>
-              <div className="flex justify-between text-slate-300">
+              <div className="flex flex-wrap justify-between gap-x-2 text-slate-300">
                 <span>Wall Clock Duration:</span>
                 <span className="font-bold text-slate-300">0.42s</span>
               </div>
@@ -1269,19 +1269,19 @@ Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)
 
             <div className="p-3 bg-slate-900 border border-slate-800 rounded-xl space-y-1.5">
               <span className="text-slate-400 font-semibold">Verified Temporal Properties</span>
-              <div className="flex justify-between text-slate-300">
+              <div className="flex flex-wrap justify-between gap-x-2 text-slate-300">
                 <span>Deadlock Freedom:</span>
                 <span className="text-emerald-400 font-bold">SATISFIED</span>
               </div>
-              <div className="flex justify-between text-slate-300">
+              <div className="flex flex-wrap justify-between gap-x-2 text-slate-300">
                 <span>Safety Invariants (TypeOK):</span>
                 <span className="text-emerald-400 font-bold">SATISFIED</span>
               </div>
-              <div className="flex justify-between text-slate-300">
+              <div className="flex flex-wrap justify-between gap-x-2 text-slate-300">
                 <span>Liveness Property:</span>
                 <span className="text-emerald-400 font-bold">SATISFIED (Weak Fairness)</span>
               </div>
-              <div className="flex justify-between text-slate-300">
+              <div className="flex flex-wrap justify-between gap-x-2 text-slate-300">
                 <span>Cryptographic Token Seam:</span>
                 <span className="text-emerald-400 font-bold">ZERO GAPS</span>
               </div>
@@ -1291,7 +1291,7 @@ Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)
       )}
 
       {/* Footer Info */}
-      <div className="px-4 py-2 bg-slate-950 border-t border-slate-800 flex items-center justify-between text-[11px] font-mono text-slate-500">
+      <div className="px-4 py-2 bg-slate-950 border-t border-slate-800 flex flex-wrap items-center justify-between gap-1 text-[11px] font-mono text-slate-500">
         <span>Aegis Formal Verification IDE & State Machine Engine</span>
         <span>Containers & State Nodes Draggable · Foreground Badges · Grid: {gridSnap ? 'ON (20px)' : 'OFF'}</span>
       </div>
