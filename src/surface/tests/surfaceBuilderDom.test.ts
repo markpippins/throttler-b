@@ -29,6 +29,7 @@ import { Window } from 'happy-dom';
 import { SurfaceBuilder } from '../components/SurfaceBuilder';
 import { mountBuilderSurfaceView } from '../core/surfaceMountHost';
 import { widgetAbsorptionService } from '../widgetAbsorption';
+import { saveSurfaceToLibrary } from '../core/surfaceLibrary';
 import {
   assertMountableViewSpec,
   BUILDER_PALETTE_RELIC_IDS,
@@ -576,6 +577,232 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
       root.unmount();
     });
     container.remove();
+  });
+
+  // ── DOM: per-surface event wiring across session surfaces ──
+  await withDom(async (window) => {
+    const document = window.document as unknown as Document;
+    const { createRoot } = await import('react-dom/client');
+    const { flushSync } = await import('react-dom');
+    const palette = buildBuilderPalette(widgetAbsorptionService.getHarvestedWidgets());
+    const storage = window.localStorage;
+    const edgeA =
+      'edge-role-relic-wr-reducer-board:selection->role-relic-gestalt-pressure-tables:filter';
+    const edgeB =
+      'edge-role-relic-hierarchy-navigator:selection->role-relic-gestalt-pressure-tables:filter';
+
+    const tick = async () => {
+      for (let i = 0; i < 3; i += 1) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      }
+    };
+    const click = (selector: string) => {
+      const node = document.querySelector(selector) as HTMLElement | null;
+      ok(node !== null, `expected ${selector} to exist`);
+      node!.click();
+    };
+    const setSelect = (selector: string, value: string) => {
+      const node = document.querySelector(selector) as HTMLSelectElement | null;
+      ok(node !== null, `expected ${selector} to exist`);
+      const descriptor = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value');
+      descriptor?.set?.call(node, value);
+      node!.dispatchEvent(new window.Event('change', { bubbles: true }) as unknown as Event);
+    };
+    const type = (selector: string, value: string) => {
+      const node = document.querySelector(selector) as HTMLInputElement | null;
+      ok(node !== null, `expected ${selector} to exist`);
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(node, value);
+      node!.dispatchEvent(new window.Event('input', { bubbles: true }) as unknown as Event);
+    };
+    const setTextarea = (selector: string, value: string) => {
+      const node = document.querySelector(selector) as HTMLTextAreaElement | null;
+      ok(node !== null, `expected ${selector} to exist`);
+      const descriptor = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value');
+      descriptor?.set?.call(node, value);
+      node!.dispatchEvent(new window.Event('input', { bubbles: true }) as unknown as Event);
+    };
+    const connectEdge = (fromRole: string, toRole: string) => {
+      flushSync(() => setSelect('[data-wire-from]', fromRole));
+      flushSync(() => setSelect('[data-wire-to]', toRole));
+      flushSync(() => click('[data-wire-connect]'));
+    };
+    const edgeIds = () =>
+      Array.from(document.querySelectorAll('[data-wire-edge]')).map(
+        (node) => node.getAttribute('data-wire-edge') ?? '',
+      );
+    const deliveries = () =>
+      Array.from(document.querySelectorAll('[data-wire-delivery]')).map(
+        (node) => node.textContent ?? '',
+      );
+    const activeSession = () =>
+      document
+        .querySelector('[data-surface-session-active="true"]')
+        ?.getAttribute('data-surface-session-open') ?? '';
+
+    const seedLibrary = () => {
+      storage.clear();
+      let beta = seedBuilderSurface();
+      beta = placeRelic(beta, 'relic-hierarchy-navigator', 'main', palette);
+      beta = placeRelic(beta, 'relic-gestalt-pressure-tables', 'sidebar', palette);
+      let alpha = seedBuilderSurface();
+      alpha = placeRelic(alpha, 'relic-wr-reducer-board', 'main', palette);
+      alpha = placeRelic(alpha, 'relic-gestalt-pressure-tables', 'sidebar', palette);
+      saveSurfaceToLibrary(storage, 'Beta Board', beta, '2026-12-16T03:00:00.000Z');
+      saveSurfaceToLibrary(storage, 'Alpha Board', alpha, '2026-12-16T03:01:00.000Z');
+    };
+    const mount = async () => {
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const root = createRoot(container as unknown as Element);
+      flushSync(() => root.render(createElement(SurfaceBuilder, {})));
+      await tick();
+      return { root, container };
+    };
+
+    // Switch A→B→A keeps A's edge; B's edit prunes only B's wiring.
+    {
+      seedLibrary();
+      const { root, container } = await mount();
+      equal(activeSession(), 'library:alpha-board', 'wiring: Alpha restores as active');
+      connectEdge('role-relic-wr-reducer-board', 'role-relic-gestalt-pressure-tables');
+      equal(edgeIds().join(','), edgeA, 'wiring: Alpha has its edge');
+      flushSync(() => click('[data-wire-publish]'));
+      equal(deliveries().length, 1, 'wiring: Alpha publishes one delivery');
+      ok(deliveries()[0]!.includes('source=role-relic-wr-reducer-board'), 'wiring: Alpha delivery source');
+
+      flushSync(() => click('[data-library-open="beta-board"]'));
+      await tick();
+      equal(edgeIds().length, 0, 'wiring: Beta starts with no edges');
+      equal(deliveries().length, 0, 'wiring: Beta starts with no deliveries');
+      connectEdge('role-relic-hierarchy-navigator', 'role-relic-gestalt-pressure-tables');
+      equal(edgeIds().join(','), edgeB, 'wiring: Beta has its own edge');
+      flushSync(() => click('[data-wire-publish]'));
+      equal(deliveries().length, 1, 'wiring: Beta publishes one delivery');
+      ok(deliveries()[0]!.includes('source=role-relic-hierarchy-navigator'), 'wiring: Beta delivery source');
+
+      flushSync(() => click('[data-surface-session-open="library:alpha-board"]'));
+      await tick();
+      equal(edgeIds().join(','), edgeA, 'wiring: switch back restores Alpha edge only');
+      equal(deliveries().length, 1, 'wiring: switch back keeps Alpha delivery only');
+      ok(deliveries()[0]!.includes('source=role-relic-wr-reducer-board'), 'wiring: Alpha delivery history retained');
+
+      flushSync(() => click('[data-surface-session-open="library:beta-board"]'));
+      await tick();
+      equal(edgeIds().join(','), edgeB, 'wiring: Beta restores its own edge');
+      const emitted = JSON.parse(
+        document.querySelector('[data-builder-designir]')?.textContent ?? '{}',
+      ) as {
+        roles: Record<string, { capability: { id: string }; constraints: { layoutBias: string } }>;
+        layoutTree: unknown;
+      };
+      const onlyGestalt = {
+        ...emitted,
+        roles: {
+          'role-relic-gestalt-pressure-tables': emitted.roles['role-relic-gestalt-pressure-tables']!,
+        },
+      };
+      flushSync(() => setTextarea('[data-designir-editor]', JSON.stringify(onlyGestalt, null, 2)));
+      flushSync(() => click('[data-designir-apply]'));
+      ok(
+        (document.querySelector('[data-ast-status]')?.textContent ?? '').includes('1 edge(s) pruned'),
+        'wiring: Beta edit reports only its own pruned edge',
+      );
+      equal(edgeIds().length, 0, 'wiring: Beta edit prunes Beta edge');
+
+      flushSync(() => click('[data-surface-session-open="library:alpha-board"]'));
+      await tick();
+      equal(edgeIds().join(','), edgeA, 'wiring: Alpha edge survives Beta JSON edit');
+      equal(deliveries().length, 1, 'wiring: Alpha deliveries survive Beta JSON edit');
+      flushSync(() => root.unmount());
+      container.remove();
+      storage.clear();
+    }
+
+    // Duplicate starts with clean wiring; Save as new starts a clean library key.
+    {
+      seedLibrary();
+      const { root, container } = await mount();
+      equal(activeSession(), 'library:alpha-board', 'wiring: duplicate scenario starts on Alpha');
+      connectEdge('role-relic-wr-reducer-board', 'role-relic-gestalt-pressure-tables');
+      equal(edgeIds().join(','), edgeA, 'wiring: Alpha edge exists before duplicate');
+
+      flushSync(() => click('[data-surface-session-duplicate]'));
+      const draftButton = document.querySelector('[data-surface-session-kind="draft"]') as HTMLElement | null;
+      ok(draftButton !== null, 'wiring: duplicate draft exists');
+      flushSync(() => draftButton!.click());
+      await tick();
+      equal(edgeIds().length, 0, 'wiring: duplicate starts with empty wiring');
+      connectEdge('role-relic-wr-reducer-board', 'role-relic-gestalt-pressure-tables');
+      equal(edgeIds().join(','), edgeA, 'wiring: duplicate can wire the same edge independently');
+
+      flushSync(() => type('[data-library-name]', 'Gamma Board'));
+      flushSync(() => click('[data-library-save]'));
+      await tick();
+      equal(
+        document.querySelectorAll('[data-surface-session-kind="draft"]').length,
+        0,
+        'wiring: Save as new drops the active draft',
+      );
+      ok(activeSession().startsWith('library:'), 'wiring: Save as new activates the new library key');
+      equal(edgeIds().length, 0, 'wiring: Save as new does not migrate edges');
+      equal(deliveries().length, 0, 'wiring: Save as new does not copy deliveries');
+      flushSync(() => click('[data-surface-session-open="library:alpha-board"]'));
+      await tick();
+      equal(edgeIds().join(','), edgeA, 'wiring: original Alpha retains its edge');
+      flushSync(() => root.unmount());
+      container.remove();
+      storage.clear();
+    }
+
+    // Delete active Alpha drops Alpha wiring; Beta wiring survives in its session entry.
+    {
+      seedLibrary();
+      const { root, container } = await mount();
+      connectEdge('role-relic-wr-reducer-board', 'role-relic-gestalt-pressure-tables');
+      flushSync(() => click('[data-library-open="beta-board"]'));
+      await tick();
+      connectEdge('role-relic-hierarchy-navigator', 'role-relic-gestalt-pressure-tables');
+      flushSync(() => click('[data-surface-session-open="library:alpha-board"]'));
+      await tick();
+      flushSync(() => click('[data-library-delete="alpha-board"]'));
+      await tick();
+      equal(edgeIds().length, 0, 'wiring: deleting active Alpha resets to seed wiring');
+      flushSync(() => click('[data-surface-session-open="library:beta-board"]'));
+      await tick();
+      equal(edgeIds().join(','), edgeB, 'wiring: Beta edge survives deletion of active Alpha');
+      flushSync(() => root.unmount());
+      container.remove();
+      storage.clear();
+    }
+
+    // Delete non-active Beta drops only Beta wiring; active Alpha is untouched.
+    {
+      seedLibrary();
+      const { root, container } = await mount();
+      connectEdge('role-relic-wr-reducer-board', 'role-relic-gestalt-pressure-tables');
+      flushSync(() => click('[data-library-open="beta-board"]'));
+      await tick();
+      connectEdge('role-relic-hierarchy-navigator', 'role-relic-gestalt-pressure-tables');
+      flushSync(() => click('[data-surface-session-open="library:alpha-board"]'));
+      await tick();
+      flushSync(() => click('[data-library-delete="beta-board"]'));
+      await tick();
+      equal(activeSession(), 'library:alpha-board', 'wiring: deleting non-active Beta keeps Alpha active');
+      equal(edgeIds().join(','), edgeA, 'wiring: Alpha edge survives deletion of non-active Beta');
+      equal(
+        document.querySelector('[data-surface-session-open="library:beta-board"]'),
+        null,
+        'wiring: deleted Beta leaves the session',
+      );
+      flushSync(() => root.unmount());
+      container.remove();
+      storage.clear();
+    }
+
+    logs.push(
+      'per-surface wiring dom: switch isolation, edit pruning, duplicate/save-as-new fresh wiring, delete cleanup',
+    );
   });
 
   return { allPassed: true, logs };
