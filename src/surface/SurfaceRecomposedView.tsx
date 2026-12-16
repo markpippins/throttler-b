@@ -91,6 +91,63 @@ export function nextRelicEntryId(
   return next as unknown as string;
 }
 
+/**
+ * Builds the inspector entity for a selection made from the Generative Response
+ * Viewer. Only this selection source can carry live feed provenance
+ * (follow-up 0684ec47, architect ruling 95283cbc): the entity becomes live
+ * only while a live feed is active and at least one real provenance field is
+ * present. Partial provenance carries only the fields present; everything else
+ * stays a provenance-free demo entity.
+ */
+function buildGenerativeInspectorEntity(
+  id: string,
+  name: string,
+  provenance: SurfaceFeedProvenance | null,
+): UniversalInspectorEntity {
+  const present: SurfaceFeedProvenance = {};
+  if (provenance) {
+    if (typeof provenance.sourceServerId === 'string' && provenance.sourceServerId.trim() !== '') {
+      present.sourceServerId = provenance.sourceServerId;
+    }
+    if (typeof provenance.runId === 'string' && provenance.runId.trim() !== '') {
+      present.runId = provenance.runId;
+    }
+    if (typeof provenance.digest === 'string' && provenance.digest.trim() !== '') {
+      present.digest = provenance.digest;
+    }
+  }
+  const baseProperties: Record<string, unknown> = {
+    GeneratedFrom: 'Natural Language Query Prompt',
+    SelectionSource: 'Generative ViewSpec AST Instance',
+    InteractiveMode: 'Bidirectional Inspector Bound',
+  };
+  if (Object.keys(present).length === 0) {
+    return {
+      id,
+      name,
+      type: 'aegis-state',
+      envelope: 'demo',
+      properties: baseProperties,
+    };
+  }
+  const properties: Record<string, unknown> = { ...baseProperties };
+  if (present.sourceServerId !== undefined) properties.sourceServerId = present.sourceServerId;
+  if (present.runId !== undefined) properties.runId = present.runId;
+  if (present.digest !== undefined) properties.digest = present.digest;
+  return {
+    id,
+    name,
+    type: 'aegis-state',
+    envelope: 'live',
+    ...(present.sourceServerId !== undefined
+      ? { sourceServerId: present.sourceServerId }
+      : {}),
+    ...(present.runId !== undefined ? { runId: present.runId } : {}),
+    ...(present.digest !== undefined ? { digest: present.digest } : {}),
+    properties,
+  };
+}
+
 interface RelicDetailFrameProps {
   widget: AbsorbedWidget;
   onClose: () => void;
@@ -747,17 +804,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                     runId={feedProvenance?.runId}
                     digest={feedProvenance?.digest}
                     onSelectEntity={(id, name) => {
-                      setInspectedEntity({
-                        id,
-                        name,
-                        type: 'aegis-state',
-                        envelope: 'demo',
-                        properties: {
-                          GeneratedFrom: 'Natural Language Query Prompt',
-                          SelectionSource: 'Generative ViewSpec AST Instance',
-                          InteractiveMode: 'Bidirectional Inspector Bound',
-                        },
-                      });
+                      setInspectedEntity(buildGenerativeInspectorEntity(id, name, feedProvenance));
                     }}
                     className="h-full"
                   />
@@ -768,6 +815,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
               <div className="w-full min-w-0 shrink-0 border-t border-slate-800 bg-slate-950/40 p-2 xl:w-80 xl:min-w-0 xl:shrink xl:border-t-0 xl:border-l xl:overflow-y-auto">
                 <UniversalContextInspector
                   entity={inspectedEntity}
+                  feedKind={selectedFeedKind}
                   onMutationCommitted={(id, newName) => {
                     if (inspectedEntity) {
                       setInspectedEntity({
