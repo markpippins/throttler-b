@@ -882,8 +882,229 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
       storage.clear();
     }
 
+    // Failed open of a missing library entry with no session entry keeps the
+    // active surface and clears the stale library row.
+    {
+      seedLibrary();
+      const { root, container } = await mount();
+      equal(activeSession(), 'library:alpha-board', 'open-cleanup: Alpha restores as active');
+      connectEdge('role-relic-wr-reducer-board', 'role-relic-gestalt-pressure-tables');
+      flushSync(() => click('[data-wire-publish]'));
+      equal(edgeIds().join(','), edgeA, 'open-cleanup: Alpha has its edge before failed open');
+      equal(deliveries().length, 1, 'open-cleanup: Alpha has its delivery before failed open');
+      equal(
+        document.querySelector('[data-surface-session-open="library:beta-board"]'),
+        null,
+        'open-cleanup: Beta is not in session before open',
+      );
+      ok(
+        document.querySelector('[data-library-open="beta-board"]') !== null,
+        'open-cleanup: stale library list still shows Beta',
+      );
+      deleteLibrarySurface(storage, 'beta-board');
+      flushSync(() => click('[data-library-open="beta-board"]'));
+      await tick();
+      equal(
+        activeSession(),
+        'library:alpha-board',
+        'open-cleanup: fresh failed open keeps Alpha active',
+      );
+      equal(edgeIds().join(','), edgeA, 'open-cleanup: fresh failed open keeps Alpha edge');
+      equal(deliveries().length, 1, 'open-cleanup: fresh failed open keeps Alpha delivery');
+      equal(
+        document.querySelector('[data-surface-session-open="library:beta-board"]'),
+        null,
+        'open-cleanup: fresh failed open creates no Beta session entry',
+      );
+      equal(
+        document.querySelector('[data-library-open="beta-board"]'),
+        null,
+        'open-cleanup: fresh failed open refreshes the stale library row',
+      );
+      equal(
+        document.querySelector('[data-library-status]')?.textContent,
+        'Library load refused: [SurfaceLibrary] no surface "beta-board" in the library',
+        'open-cleanup: fresh failed open keeps the load error status',
+      );
+      flushSync(() => root.unmount());
+      container.remove();
+      storage.clear();
+    }
+
+    // Failed open of a non-active stale session entry removes it and disposes
+    // its wiring; a restored same-id entry reopens with fresh empty wiring.
+    {
+      seedLibrary();
+      const { root, container } = await mount();
+      equal(
+        activeSession(),
+        'library:alpha-board',
+        'open-cleanup: non-active scenario starts on Alpha',
+      );
+      connectEdge('role-relic-wr-reducer-board', 'role-relic-gestalt-pressure-tables');
+      flushSync(() => click('[data-wire-publish]'));
+      equal(edgeIds().join(','), edgeA, 'open-cleanup: Alpha has edgeA');
+      equal(deliveries().length, 1, 'open-cleanup: Alpha has one delivery');
+
+      flushSync(() => click('[data-library-open="beta-board"]'));
+      await tick();
+      equal(activeSession(), 'library:beta-board', 'open-cleanup: Beta opens');
+      connectEdge('role-relic-hierarchy-navigator', 'role-relic-gestalt-pressure-tables');
+      flushSync(() => click('[data-wire-publish]'));
+      equal(edgeIds().join(','), edgeB, 'open-cleanup: Beta has edgeB');
+      equal(deliveries().length, 1, 'open-cleanup: Beta has one delivery');
+
+      flushSync(() => click('[data-surface-session-open="library:alpha-board"]'));
+      await tick();
+      equal(
+        activeSession(),
+        'library:alpha-board',
+        'open-cleanup: Alpha active before stale open',
+      );
+      equal(edgeIds().join(','), edgeA, 'open-cleanup: Alpha edge before stale open');
+      equal(deliveries().length, 1, 'open-cleanup: Alpha delivery before stale open');
+      ok(
+        deliveries()[0]!.includes('source=role-relic-wr-reducer-board'),
+        'open-cleanup: Alpha delivery source before stale open',
+      );
+      ok(
+        document.querySelector('[data-surface-session-open="library:beta-board"]') !== null,
+        'open-cleanup: non-active Beta session entry exists before stale open',
+      );
+
+      const savedBeta = findLibrarySurface(storage, 'beta-board');
+      deleteLibrarySurface(storage, 'beta-board');
+      flushSync(() => click('[data-library-open="beta-board"]'));
+      await tick();
+
+      equal(activeSession(), 'library:alpha-board', 'open-cleanup: stale open keeps Alpha active');
+      equal(edgeIds().join(','), edgeA, 'open-cleanup: stale open keeps Alpha edge');
+      equal(deliveries().length, 1, 'open-cleanup: stale open keeps Alpha delivery');
+      ok(
+        deliveries()[0]!.includes('source=role-relic-wr-reducer-board'),
+        'open-cleanup: stale open keeps Alpha delivery source',
+      );
+      equal(
+        document.querySelector('[data-surface-session-open="library:beta-board"]'),
+        null,
+        'open-cleanup: stale open removes Beta from the session',
+      );
+      ok(
+        document.querySelector('[data-surface-session-open="library:alpha-board"]') !== null,
+        'open-cleanup: stale open preserves other session entries',
+      );
+      equal(
+        document.querySelector('[data-library-open="beta-board"]'),
+        null,
+        'open-cleanup: stale open refreshes the stale library row',
+      );
+      equal(
+        document.querySelector('[data-library-status]')?.textContent,
+        'Library load refused: [SurfaceLibrary] no surface "beta-board" in the library',
+        'open-cleanup: stale non-active open keeps the load error status',
+      );
+
+      const library = readSurfaceLibrary(storage);
+      writeSurfaceLibrary(storage, {
+        ...library,
+        entries: [...library.entries, savedBeta],
+      });
+      flushSync(() => type('[data-library-name]', 'Gamma Board'));
+      flushSync(() => click('[data-library-save]'));
+      await tick();
+      ok(
+        document.querySelector('[data-library-open="beta-board"]') !== null,
+        'open-cleanup: restored Beta is listed after library refresh',
+      );
+      flushSync(() => click('[data-library-open="beta-board"]'));
+      await tick();
+      equal(activeSession(), 'library:beta-board', 'open-cleanup: restored Beta reopens');
+      equal(
+        edgeIds().length,
+        0,
+        'open-cleanup: reopened Beta starts with fresh empty wiring',
+      );
+      equal(deliveries().length, 0, 'open-cleanup: reopened Beta has no stale deliveries');
+      flushSync(() => root.unmount());
+      container.remove();
+      storage.clear();
+    }
+
+    // Failed open of the active stale entry removes it, disposes wiring, and
+    // resets the canvas to the seed while preserving other session entries.
+    {
+      seedLibrary();
+      const { root, container } = await mount();
+      equal(
+        activeSession(),
+        'library:alpha-board',
+        'open-cleanup: active scenario starts on Alpha',
+      );
+      flushSync(() => click('[data-library-open="beta-board"]'));
+      await tick();
+      equal(
+        activeSession(),
+        'library:beta-board',
+        'open-cleanup: Beta opens before switching back',
+      );
+      flushSync(() => click('[data-surface-session-open="library:alpha-board"]'));
+      await tick();
+      equal(
+        activeSession(),
+        'library:alpha-board',
+        'open-cleanup: Alpha active before active stale open',
+      );
+      connectEdge('role-relic-wr-reducer-board', 'role-relic-gestalt-pressure-tables');
+      flushSync(() => click('[data-wire-publish]'));
+      equal(edgeIds().join(','), edgeA, 'open-cleanup: active Alpha has edgeA');
+      equal(deliveries().length, 1, 'open-cleanup: active Alpha has one delivery');
+
+      deleteLibrarySurface(storage, 'alpha-board');
+      flushSync(() => click('[data-library-open="alpha-board"]'));
+      await tick();
+
+      equal(activeSession(), '', 'open-cleanup: active stale open resets active key to null');
+      equal(
+        edgeIds().length,
+        0,
+        'open-cleanup: active stale open shows seeded canvas with no edges',
+      );
+      equal(
+        deliveries().length,
+        0,
+        'open-cleanup: active stale open shows seeded canvas with no deliveries',
+      );
+      equal(
+        document.querySelector('[data-library-active]')?.textContent?.trim(),
+        'active: none',
+        'open-cleanup: active stale open clears the active library id',
+      );
+      equal(
+        document.querySelector('[data-surface-session-open="library:alpha-board"]'),
+        null,
+        'open-cleanup: active stale open removes Alpha from the session',
+      );
+      ok(
+        document.querySelector('[data-surface-session-open="library:beta-board"]') !== null,
+        'open-cleanup: active stale open preserves other session entries',
+      );
+      equal(
+        document.querySelector('[data-library-open="alpha-board"]'),
+        null,
+        'open-cleanup: active stale open refreshes the stale library row',
+      );
+      equal(
+        document.querySelector('[data-library-status]')?.textContent,
+        'The active surface has been deleted from the library.',
+        'open-cleanup: active stale open uses the exact deletion status',
+      );
+      flushSync(() => root.unmount());
+      container.remove();
+      storage.clear();
+    }
+
     logs.push(
-      'per-surface wiring dom: switch isolation, edit pruning, duplicate/save-as-new fresh wiring, delete cleanup, LIBRARY_NOT_FOUND switch cleanup',
+      'per-surface wiring dom: switch isolation, edit pruning, duplicate/save-as-new fresh wiring, delete cleanup, LIBRARY_NOT_FOUND switch cleanup, openLibrarySurface LIBRARY_NOT_FOUND stale cleanup',
     );
   });
 

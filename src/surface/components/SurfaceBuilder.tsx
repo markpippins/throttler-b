@@ -590,6 +590,22 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
           (dropped.length > 0 ? ` ${dropped.length} edge(s) pruned with removed roles.` : ''),
       );
     } catch (caught) {
+      if (caught instanceof SurfaceBuilderError && caught.code === 'LIBRARY_NOT_FOUND') {
+        const targetKey = librarySessionKey(id);
+        const staleEntry = sessionEntryByKey(surfaceEntriesRef.current, targetKey);
+        if (staleEntry !== null) {
+          setSurfaceEntries((entries) => removeSurfaceSessionEntry(entries, targetKey));
+          disposeWiring(targetKey, staleEntry.model);
+          if (activeSurfaceKeyRef.current === targetKey) {
+            resetToSeededCanvas(storage);
+            setLibraryStatus('The active surface has been deleted from the library.');
+            return;
+          }
+        }
+        refreshLibrary(storage, activeLibraryId === id ? null : activeLibraryId);
+        setLibraryStatus(describeLibraryError('Library load', caught));
+        return;
+      }
       setLibraryStatus(describeLibraryError('Library load', caught));
     }
   };
