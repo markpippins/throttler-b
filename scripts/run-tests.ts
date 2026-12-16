@@ -64,6 +64,7 @@ import { runSurfaceRelicReachabilityConformance } from '../src/surface/tests/sur
 import { runWorkRequestReducerBoardConformance } from '../src/surface/tests/workRequestReducerBoard.test.js';
 import { runGestaltPressureTablesConformance } from '../src/surface/tests/gestaltPressureTables.test.js';
 import { runSurfaceShellDomConformance } from '../src/surface/tests/surfaceShellDom.test.js';
+import { runSurfaceProvenanceConformance } from '../src/surface/tests/surfaceProvenance.test.js';
 import { runRelicInteractionDomConformance } from '../src/surface/tests/relicInteractionDom.test.js';
 import { runSurfaceLayoutModelConformance } from '../src/surface/tests/surfaceLayoutModel.test.js';
 import { runSurfaceBuilderDomConformance } from '../src/surface/tests/surfaceBuilderDom.test.js';
@@ -134,6 +135,7 @@ const SUITES: ReadonlyArray<{ name: string; run: Runnable }> = [
   { name: 'surface/gestalt-pressure-tables', run: runGestaltPressureTablesConformance },
   { name: 'surface/relic-reachability', run: runSurfaceRelicReachabilityConformance },
   { name: 'surface/shell-dom', run: runSurfaceShellDomConformance },
+  { name: 'surface/provenance', run: runSurfaceProvenanceConformance },
   { name: 'surface/relic-interaction-dom', run: runRelicInteractionDomConformance },
   { name: 'surface/layout-model', run: runSurfaceLayoutModelConformance },
   { name: 'surface/builder-dom', run: runSurfaceBuilderDomConformance },
