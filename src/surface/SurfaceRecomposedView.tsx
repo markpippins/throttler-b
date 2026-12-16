@@ -17,7 +17,11 @@ import {
 } from 'lucide-react';
 import type { AbsorbedWidget, RelicArchetype, SurfaceRecomposedTab } from './types';
 import { widgetAbsorptionService } from './widgetAbsorption';
-import { isSurfaceFeedKind, type SurfaceFeedKind } from './core/surfaceFeed';
+import {
+  isSurfaceFeedKind,
+  type SurfaceFeedKind,
+  type SurfaceFeedProvenance,
+} from './core/surfaceFeed';
 import {
   SurfaceFeedBinding,
   surfaceFeedBadge,
@@ -192,33 +196,68 @@ const LiveRelicDetailBody: React.FC<{
   return <>{widget.render(state.props as unknown as Record<string, unknown>)}</>;
 };
 
+const FeedProvenanceForwarder: React.FC<{
+  state: SurfaceFeedMountState<SurfaceFeedKind>;
+  onProvenance?: (provenance: SurfaceFeedProvenance | null) => void;
+}> = ({ state, onProvenance }) => {
+  const status = state.status;
+  const sourceServerId = state.status === 'live' ? state.sourceServerId : undefined;
+  const runId = state.status === 'live' ? state.runId : undefined;
+  const digest = state.status === 'live' ? state.digest : undefined;
+  const callbackRef = useRef(onProvenance);
+
+  useEffect(() => {
+    callbackRef.current = onProvenance;
+  }, [onProvenance]);
+
+  useEffect(() => {
+    const callback = callbackRef.current;
+    if (!callback) return;
+    if (status !== 'live') {
+      callback(null);
+      return;
+    }
+    const provenance: SurfaceFeedProvenance = {};
+    if (sourceServerId !== undefined) provenance.sourceServerId = sourceServerId;
+    if (runId !== undefined) provenance.runId = runId;
+    if (digest !== undefined) provenance.digest = digest;
+    callback(provenance);
+  }, [status, sourceServerId, runId, digest]);
+
+  return null;
+};
+
 const LiveRelicDetail: React.FC<{
   widget: AbsorbedWidget;
   kind: SurfaceFeedKind;
   onClose: () => void;
   options?: SurfaceFeedMountOptions;
-}> = ({ widget, kind, onClose, options }) => (
+  onProvenance?: (provenance: SurfaceFeedProvenance | null) => void;
+}> = ({ widget, kind, onClose, options, onProvenance }) => (
   <SurfaceFeedBinding kind={kind} options={options}>
     {(state) => {
       const envelope = surfaceFeedEnvelope(state);
       return (
-        <RelicDetailFrame
-          widget={widget}
-          onClose={onClose}
-          binding={state.status}
-          badge={surfaceFeedBadge(state)}
-          badgeTitle={
-            state.status === 'live'
-              ? `Props from the live feed response${state.fetchedAt ? ` fetched ${state.fetchedAt}` : ''}`
-              : state.status === 'refusal'
-                ? `Feed refused: ${state.error.code}`
-                : 'Waiting for the live feed response'
-          }
-          feedEnvelope={state.status === 'live' ? envelope ?? 'none' : undefined}
-          feedError={state.status === 'refusal' ? state.error.code : undefined}
-        >
-          <LiveRelicDetailBody widget={widget} state={state} />
-        </RelicDetailFrame>
+        <>
+          <FeedProvenanceForwarder state={state} onProvenance={onProvenance} />
+          <RelicDetailFrame
+            widget={widget}
+            onClose={onClose}
+            binding={state.status}
+            badge={surfaceFeedBadge(state)}
+            badgeTitle={
+              state.status === 'live'
+                ? `Props from the live feed response${state.fetchedAt ? ` fetched ${state.fetchedAt}` : ''}`
+                : state.status === 'refusal'
+                  ? `Feed refused: ${state.error.code}`
+                  : 'Waiting for the live feed response'
+            }
+            feedEnvelope={state.status === 'live' ? envelope ?? 'none' : undefined}
+            feedError={state.status === 'refusal' ? state.error.code : undefined}
+          >
+            <LiveRelicDetailBody widget={widget} state={state} />
+          </RelicDetailFrame>
+        </>
       );
     }}
   </SurfaceFeedBinding>
@@ -261,6 +300,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
   });
 
   const [selectedArchetype, setSelectedArchetype] = useState<RelicArchetype | 'all'>('all');
+  const [feedProvenance, setFeedProvenance] = useState<SurfaceFeedProvenance | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showOperator, setShowOperator] = useState(false);
   const [internalRelicId, setInternalRelicId] = useState<string | null>(null);
@@ -279,9 +319,14 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
     selectedWidget && isSurfaceFeedKind(selectedWidget.id) ? selectedWidget.id : null;
 
   const selectRelic = (id: string | null) => {
+    if (id !== selectedRelicId) setFeedProvenance(null);
     setInternalRelicId(id);
     onSelectRelic?.(id);
   };
+
+  useEffect(() => {
+    setFeedProvenance(null);
+  }, [selectedFeedKind]);
 
   /** Selection from a card entry (pointer or keyboard) parks the roving stop there. */
   const activateRelic = (id: string) => {
@@ -698,6 +743,9 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                   />
                 ) : (
                   <GenerativeResponseViewer
+                    sourceServerId={feedProvenance?.sourceServerId}
+                    runId={feedProvenance?.runId}
+                    digest={feedProvenance?.digest}
                     onSelectEntity={(id, name) => {
                       setInspectedEntity({
                         id,
@@ -787,6 +835,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                     kind={selectedFeedKind}
                     onClose={() => selectRelic(null)}
                     {...(feedOptions !== undefined ? { options: feedOptions } : {})}
+                    onProvenance={setFeedProvenance}
                   />
                 ) : selectedWidget ? (
                   <FixtureRelicDetail

@@ -742,6 +742,227 @@ export async function runSurfaceFeedMountConformance(): Promise<{
     }
     logs.push('badges: loading/live/demo/empty labels are truthful');
 
+    // ── Group I: feed provenance reaches mount state and the viewer ──
+    {
+      const scheduler = manualScheduler();
+      const states: SurfaceFeedMountState<SurfaceFeedKind>[] = [];
+      const options: SurfaceFeedMountOptions = {
+        transport: async () => ({
+          status: 200,
+          body: JSON.stringify({
+            kind: 'relic-wr-reducer-board',
+            fetchedAt: ISO,
+            sourceServerId: 'feed-state-srv',
+            runId: 'feed-state-run',
+            digest: 'sha256:statemount',
+            items: [],
+          }),
+        }),
+        scheduler: scheduler.scheduler,
+      };
+      await withDom(async (window) => {
+        const document = window.document as unknown as Document;
+        const { createRoot } = await import('react-dom/client');
+        const { flushSync } = await import('react-dom');
+        const container = document.createElement('div');
+        document.body.appendChild(container);
+        const root = createRoot(container);
+        try {
+          flushSync(() => {
+            root.render(
+              createElement(SurfaceFeedBinding, {
+                kind: 'relic-wr-reducer-board',
+                options,
+                children: (state) => {
+                  states.push(state);
+                  return null;
+                },
+              }),
+            );
+          });
+          await settle();
+          const live = states.find((state) => state.status === 'live');
+          ok(live, 'feed mount reaches live state');
+          if (live && live.status === 'live') {
+            equal(live.sourceServerId, 'feed-state-srv', 'mount state carries sourceServerId');
+            equal(live.runId, 'feed-state-run', 'mount state carries runId');
+            equal(live.digest, 'sha256:statemount', 'mount state carries digest');
+          }
+        } finally {
+          flushSync(() => root.unmount());
+          container.remove();
+        }
+      });
+      logs.push('provenance: live mount state carries source, runId and digest');
+    }
+
+    // ── Group J: unified toolspace makes no hidden feed request ──
+    {
+      const scheduler = manualScheduler();
+      const requestedKinds: string[] = [];
+      const options: SurfaceFeedMountOptions = {
+        transport: transportFor((kind) => {
+          requestedKinds.push(kind);
+          return response('relic-hierarchy-navigator', []);
+        }),
+        scheduler: scheduler.scheduler,
+      };
+      await withDom(async (window) => {
+        const document = window.document as unknown as Document;
+        const { createRoot } = await import('react-dom/client');
+        const { flushSync } = await import('react-dom');
+        const container = document.createElement('div');
+        document.body.appendChild(container);
+        const root = createRoot(container);
+        const clickButton = (text: string) => {
+          const button = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
+            (candidate) => (candidate.textContent ?? '').includes(text),
+          );
+          ok(button, `button ${text} present`);
+          flushSync(() => button!.click());
+        };
+        try {
+          flushSync(() => {
+            root.render(createElement(SurfaceRecomposedView, { feedOptions: options }));
+          });
+          await settle();
+          clickButton('AI Vocabulary Studio');
+          await settle();
+          equal(requestedKinds.length, 0, 'unified toolspace issues no feed request');
+          const select = document.querySelector<HTMLSelectElement>(
+            '[aria-label="Epistemic Envelope"]',
+          );
+          ok(select, 'viewer envelope select present in unified toolspace');
+          const descriptor = Object.getOwnPropertyDescriptor(
+            window.HTMLSelectElement.prototype,
+            'value',
+          );
+          descriptor?.set?.call(select, 'live:complete');
+          const ChangeEvent = window.Event as unknown as new (
+            type: string,
+            opts?: { bubbles: boolean },
+          ) => Event;
+          flushSync(() => select!.dispatchEvent(new ChangeEvent('change', { bubbles: true })));
+          await settle();
+          ok(
+            document.querySelector('[data-testid="ungrounded-provenance"]') !== null,
+            'viewer live without feed provenance shows ungrounded state',
+          );
+          equal(requestedKinds.length, 0, 'selecting live makes no hidden feed request');
+        } finally {
+          flushSync(() => root.unmount());
+          container.remove();
+        }
+      });
+      logs.push('unified: viewer live mode never starts a hidden feed');
+    }
+
+    // ── Group K: feed provenance flows into the viewer through explicit props ──
+    {
+      const scheduler = manualScheduler();
+      const requestedKinds: string[] = [];
+      const options: SurfaceFeedMountOptions = {
+        transport: transportFor((kind) => {
+          requestedKinds.push(kind);
+          return {
+            status: 200,
+            body: JSON.stringify({
+              kind,
+              fetchedAt: ISO,
+              sourceServerId: 'feed-provenance-srv',
+              runId: 'feed-run-42',
+              digest: 'sha256:feeddigest',
+              items: [hierarchyItem('Feed Provenance One')],
+            }),
+          };
+        }),
+        scheduler: scheduler.scheduler,
+      };
+      await withDom(async (window) => {
+        const document = window.document as unknown as Document;
+        const { createRoot } = await import('react-dom/client');
+        const { flushSync } = await import('react-dom');
+        const container = document.createElement('div');
+        document.body.appendChild(container);
+        const root = createRoot(container);
+        const clickButton = (text: string) => {
+          const button = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
+            (candidate) => (candidate.textContent ?? '').includes(text),
+          );
+          ok(button, `button ${text} present`);
+          flushSync(() => button!.click());
+        };
+        try {
+          flushSync(() => {
+            root.render(createElement(SurfaceRecomposedView, { feedOptions: options }));
+          });
+          await settle();
+          clickButton('Relic Inventory');
+          await settle();
+          equal(requestedKinds.length, 0, 'relic inventory requests no feed before selection');
+          const entry = document.querySelector<HTMLButtonElement>(
+            '[data-relic-entry="relic-hierarchy-navigator"]',
+          );
+          ok(entry, 'hierarchy relic entry present');
+          flushSync(() => entry!.click());
+          await settle();
+          equal(
+            requestedKinds.join(','),
+            'relic-hierarchy-navigator',
+            'selected relic requests exactly its feed',
+          );
+          equal(
+            selectedSection(document)!.getAttribute('data-relic-binding'),
+            'live',
+            'selected feed is live',
+          );
+
+          flushSync(() => {
+            const unifiedTab = document.querySelector<HTMLButtonElement>('#tab-unified-toolspace');
+            ok(unifiedTab, 'unified toolspace tab present');
+            unifiedTab!.click();
+          });
+          await settle();
+          clickButton('AI Vocabulary Studio');
+          await settle();
+          equal(requestedKinds.length, 1, 'unified toolspace makes no hidden feed request');
+          const select = document.querySelector<HTMLSelectElement>(
+            '[aria-label="Epistemic Envelope"]',
+          );
+          ok(select, 'viewer envelope select present');
+          const descriptor = Object.getOwnPropertyDescriptor(
+            window.HTMLSelectElement.prototype,
+            'value',
+          );
+          descriptor?.set?.call(select, 'live:complete');
+          const ChangeEvent = window.Event as unknown as new (
+            type: string,
+            opts?: { bubbles: boolean },
+          ) => Event;
+          flushSync(() => select!.dispatchEvent(new ChangeEvent('change', { bubbles: true })));
+          await settle();
+          const section = document.querySelector<HTMLElement>(
+            '[data-testid="section-provenance-sec_aegis_authority"]',
+          );
+          ok(section, 'viewer renders section provenance from feed provenance');
+          const sectionText = section!.textContent ?? '';
+          ok(
+            sectionText.includes('LIVE · source=feed-provenance-srv · runId=feed-run-42'),
+            'viewer live section uses the feed source and runId',
+          );
+          ok(
+            !sectionText.includes('anchor=unavailable'),
+            'feed provenance replaces the unavailable anchor',
+          );
+          equal(requestedKinds.length, 1, 'viewer compile makes no additional feed request');
+        } finally {
+          flushSync(() => root.unmount());
+          container.remove();
+        }
+      });
+      logs.push('provenance: selected feed source, runId and digest reach the viewer captions');
+    }
+
     equal(forbiddenFetchCalls, 0, 'no test path used the default fetch transport');
     // The five kinds are the only live mounts; this also pins the set.
     equal(SURFACE_FEED_KINDS.length, 5, 'five live kinds');

@@ -11,6 +11,7 @@ import {
   globalGenerativeCompiler,
   GenerativeWidgetInstance,
   GenerativeSectionProvenance,
+  type GenerativeCompileOptions,
 } from '../compiler/generativeCompiler';
 import { EpistemicEnvelope, WitnessedServerStatus } from '../types';
 import { globalThemeRegistry } from '../core/themeRegistry';
@@ -25,6 +26,10 @@ import {
 export interface GenerativeResponseViewerProps {
   onSelectEntity?: (id: string, name: string) => void;
   className?: string;
+  /** Real source provenance from the live feed (optional). */
+  sourceServerId?: string;
+  runId?: string;
+  digest?: string;
 }
 
 const SectionProvenanceFooter: React.FC<{ section: GenerativeSectionProvenance }> = ({
@@ -65,7 +70,33 @@ const SectionProvenanceFooter: React.FC<{ section: GenerativeSectionProvenance }
 export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> = ({
   onSelectEntity,
   className = '',
+  sourceServerId,
+  runId,
+  digest,
 }) => {
+  const sourceServerIdValue = typeof sourceServerId === 'string' ? sourceServerId.trim() : '';
+  const runIdValue = typeof runId === 'string' ? runId.trim() : '';
+  const digestValue = typeof digest === 'string' ? digest.trim() : '';
+  const hasSource = sourceServerIdValue.length > 0;
+  const requiresProvenance = (
+    envelope: EpistemicEnvelope,
+    status: WitnessedServerStatus
+  ): boolean => !(envelope === 'demo' || envelope === 'unknown' || status === 'missing_lineage');
+  const canCompile = (envelope: EpistemicEnvelope, status: WitnessedServerStatus): boolean =>
+    !requiresProvenance(envelope, status) || hasSource;
+  const compileOptionsFor = (
+    envelope: EpistemicEnvelope,
+    status: WitnessedServerStatus,
+    themeId: string
+  ): GenerativeCompileOptions => ({
+    envelope,
+    serverStatus: status,
+    themeId,
+    ...(sourceServerIdValue ? { sourceServerId: sourceServerIdValue } : {}),
+    ...(runIdValue ? { runId: runIdValue } : {}),
+    ...(digestValue ? { digest: digestValue } : {}),
+  });
+
   const [prompt, setPrompt] = useState<string>(
     'Show me the Aegis State Machine for Governed Director'
   );
@@ -80,39 +111,46 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
     });
   }, []);
 
-  const [activeInstance, setActiveInstance] = useState<GenerativeWidgetInstance>(() =>
-    globalGenerativeCompiler.compileQuery(
-      'Show me the Aegis State Machine for Governed Director',
-      {
-        envelope: 'demo',
-        serverStatus: 'complete',
-        themeId: globalThemeRegistry.getActiveThemeId(),
-      }
-    )
+  const [activeInstance, setActiveInstance] = useState<GenerativeWidgetInstance | null>(() =>
+    canCompile('demo', 'complete')
+      ? globalGenerativeCompiler.compileQuery(
+          'Show me the Aegis State Machine for Governed Director',
+          compileOptionsFor('demo', 'complete', globalThemeRegistry.getActiveThemeId())
+        )
+      : null
   );
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
 
   // Re-compile instance when theme or envelope/status toggles so stateTokens stay live-bound
   useEffect(() => {
-    const next = globalGenerativeCompiler.compileQuery(prompt, {
-      envelope: selectedEnvelope,
-      serverStatus: selectedStatus,
-      themeId: activeTheme.id,
-    });
+    if (!canCompile(selectedEnvelope, selectedStatus)) {
+      setActiveInstance(null);
+      return;
+    }
+    const next = globalGenerativeCompiler.compileQuery(
+      prompt,
+      compileOptionsFor(selectedEnvelope, selectedStatus, activeTheme.id)
+    );
     setActiveInstance(next);
-  }, [activeTheme.id, selectedEnvelope, selectedStatus]);
+  }, [
+    activeTheme.id,
+    selectedEnvelope,
+    selectedStatus,
+    sourceServerIdValue,
+    runIdValue,
+    digestValue,
+  ]);
 
   const handleGenerate = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!prompt.trim()) return;
+    if (!prompt.trim() || !canCompile(selectedEnvelope, selectedStatus)) return;
 
     setIsGenerating(true);
     setTimeout(() => {
-      const instance = globalGenerativeCompiler.compileQuery(prompt, {
-        envelope: selectedEnvelope,
-        serverStatus: selectedStatus,
-        themeId: activeTheme.id,
-      });
+      const instance = globalGenerativeCompiler.compileQuery(
+        prompt,
+        compileOptionsFor(selectedEnvelope, selectedStatus, activeTheme.id)
+      );
       setActiveInstance(instance);
       setIsGenerating(false);
     }, 150);
@@ -126,26 +164,36 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
     setPrompt(q);
     setSelectedEnvelope(env);
     setSelectedStatus(status);
+    if (!canCompile(env, status)) {
+      setActiveInstance(null);
+      setIsGenerating(false);
+      return;
+    }
     setIsGenerating(true);
     setTimeout(() => {
-      const instance = globalGenerativeCompiler.compileQuery(q, {
-        envelope: env,
-        serverStatus: status,
-        themeId: activeTheme.id,
-      });
+      const instance = globalGenerativeCompiler.compileQuery(
+        q,
+        compileOptionsFor(env, status, activeTheme.id)
+      );
       setActiveInstance(instance);
       setIsGenerating(false);
     }, 120);
   };
 
-  const primarySection = activeInstance.sections[0];
+  const isUngrounded = requiresProvenance(selectedEnvelope, selectedStatus) && !hasSource;
+  const primarySection = activeInstance?.sections[0];
   const primaryStateToken =
     primarySection?.themeStateToken ||
     globalThemeRegistry.resolveStateToken(
-      activeInstance.envelope,
-      activeInstance.serverStatus,
+      activeInstance?.envelope ?? selectedEnvelope,
+      activeInstance?.serverStatus ?? selectedStatus,
       activeTheme.id
     );
+  const ungroundedStateToken = globalThemeRegistry.resolveStateToken(
+    'unknown',
+    'missing_lineage',
+    activeTheme.id
+  );
 
   return (
     <div
@@ -207,7 +255,7 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
                 }`}
               >
                 <Code2 className="w-3 h-3" />
-                ViewSpec AST ({activeInstance.viewSpecAst.widgets.length})
+                ViewSpec AST ({activeInstance?.viewSpecAst.widgets.length ?? 0})
               </button>
               <button
                 type="button"
@@ -305,6 +353,33 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
 
       {/* Rendered Generative Widget Payload */}
       <div className="p-4 space-y-3 flex-1 overflow-y-auto">
+        {isUngrounded || activeInstance === null ? (
+          <div
+            data-testid="ungrounded-provenance"
+            data-envelope={selectedEnvelope}
+            data-status={selectedStatus}
+            className={`p-3 rounded-xl font-mono text-[11px] border ${ungroundedStateToken.border} ${ungroundedStateToken.surfaceTint}`}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`shrink-0 whitespace-nowrap px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${ungroundedStateToken.badgeClass}`}
+              >
+                UNGROUNDED
+              </span>
+              <span
+                className="font-semibold"
+                style={{ color: ungroundedStateToken.color }}
+              >
+                [source=unavailable · anchor=unavailable · status={selectedStatus}]
+              </span>
+            </div>
+            <p className="mt-1.5 text-[11px] text-[rgb(var(--color-text-muted))]">
+              No authoritative source provenance was supplied for {selectedEnvelope} mode. Choose
+              DEMO or supply the feed sourceServerId, runId, or digest.
+            </p>
+          </div>
+        ) : (
+          <>
         {/* Top Authority & Theme Multi-Channel Banner */}
         <div
           className={`flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl font-mono text-xs ${primaryStateToken.border} ${primaryStateToken.surfaceTint}`}
@@ -476,6 +551,8 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
             {activeInstance.viewSpecAst.layout.nodes.length}
           </span>
         </div>
+          </>
+        )}
       </div>
     </div>
   );

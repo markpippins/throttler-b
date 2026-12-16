@@ -141,6 +141,12 @@ function setInputValue(window: Window, input: HTMLInputElement, value: string): 
   input.dispatchEvent(new window.Event('input', { bubbles: true }) as unknown as Event);
 }
 
+function setSelectValue(window: Window, select: HTMLSelectElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')!.set!;
+  setter.call(select, value);
+  select.dispatchEvent(new window.Event('change', { bubbles: true }) as unknown as Event);
+}
+
 export async function runSurfaceProvenanceConformance(): Promise<{
   allPassed: boolean;
   logs: string[];
@@ -948,6 +954,200 @@ export async function runSurfaceProvenanceConformance(): Promise<{
       } finally {
         container.remove();
       }
+    }
+
+    // ── Group I: viewer passes real provenance or renders ungrounded state ──
+    {
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const root = createRoot(container);
+      const setSelectedEnvelope = (value: string) => {
+        const select = container.querySelector<HTMLSelectElement>('[aria-label="Epistemic Envelope"]');
+        ok(select, 'envelope select present');
+        flushSync(() => setSelectValue(window, select!, value));
+      };
+      try {
+        flushSync(() => {
+          root.render(
+            createElement(GenerativeResponseViewer, {
+              sourceServerId: 'feed-source-srv',
+              runId: 'feed-run-1',
+              digest: 'sha256:feeddigest',
+            }),
+          );
+        });
+        setSelectedEnvelope('live:complete');
+        await settle();
+        const liveSection = container.querySelector<HTMLElement>(
+          '[data-testid="section-provenance-sec_aegis_authority"]',
+        );
+        ok(liveSection, 'viewer renders a live section provenance footer');
+        const liveText = liveSection!.textContent ?? '';
+        ok(
+          liveText.includes('LIVE · source=feed-source-srv · runId=feed-run-1'),
+          'viewer live section uses supplied source and runId',
+        );
+        ok(!liveText.includes('anchor=unavailable'), 'supplied provenance has no unavailable anchor');
+        ok(
+          container.querySelector('[data-testid="ungrounded-provenance"]') === null,
+          'sourced live mode is not ungrounded',
+        );
+
+        setSelectedEnvelope('degraded:stale');
+        await settle();
+        const degradedSection = container.querySelector<HTMLElement>(
+          '[data-testid="section-provenance-sec_aegis_authority"]',
+        );
+        ok(degradedSection, 'viewer renders a degraded section provenance footer');
+        const degradedText = degradedSection!.textContent ?? '';
+        ok(
+          degradedText.includes('DEGRADED (STALE) · source=feed-source-srv · runId=feed-run-1'),
+          'viewer degraded section uses supplied source and runId',
+        );
+        ok(!degradedText.includes('digest='), 'viewer runId wins over digest on degraded caption');
+      } finally {
+        flushSync(() => {
+          root.unmount();
+        });
+        container.remove();
+      }
+
+      const digestContainer = document.createElement('div');
+      document.body.appendChild(digestContainer);
+      const digestRoot = createRoot(digestContainer);
+      try {
+        flushSync(() => {
+          digestRoot.render(
+            createElement(GenerativeResponseViewer, {
+              sourceServerId: 'feed-source-srv',
+              digest: 'sha256:feeddigest',
+            }),
+          );
+        });
+        const select = digestContainer.querySelector<HTMLSelectElement>(
+          '[aria-label="Epistemic Envelope"]',
+        );
+        ok(select, 'digest viewer envelope select present');
+        flushSync(() => setSelectValue(window, select!, 'degraded:drift'));
+        await settle();
+        const digestSection = digestContainer.querySelector<HTMLElement>(
+          '[data-testid="section-provenance-sec_aegis_authority"]',
+        );
+        ok(digestSection, 'digest viewer renders a degraded section footer');
+        const digestText = digestSection!.textContent ?? '';
+        ok(
+          digestText.includes('DEGRADED (DRIFT) · source=feed-source-srv · digest=sha256:feeddigest'),
+          'viewer degraded section uses supplied source and digest',
+        );
+        ok(!digestText.includes('anchor=unavailable'), 'supplied digest has no unavailable anchor');
+      } finally {
+        flushSync(() => {
+          digestRoot.unmount();
+        });
+        digestContainer.remove();
+      }
+      logs.push('viewer: supplied provenance renders real live/degraded captions');
+    }
+
+    // ── Group J: missing or blank provenance renders coded ungrounded state ──
+    {
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const root = createRoot(container);
+      const setSelectedEnvelope = (value: string) => {
+        const select = container.querySelector<HTMLSelectElement>('[aria-label="Epistemic Envelope"]');
+        ok(select, 'envelope select present');
+        flushSync(() => setSelectValue(window, select!, value));
+      };
+      try {
+        flushSync(() => {
+          root.render(createElement(GenerativeResponseViewer, {}));
+        });
+        setSelectedEnvelope('live:complete');
+        await settle();
+        const ungrounded = container.querySelector<HTMLElement>(
+          '[data-testid="ungrounded-provenance"]',
+        );
+        ok(ungrounded, 'live without provenance renders the ungrounded state');
+        const ungroundedText = ungrounded!.textContent ?? '';
+        ok(ungroundedText.includes('UNGROUNDED'), 'ungrounded badge present');
+        ok(
+          ungroundedText.includes('source=unavailable') &&
+            ungroundedText.includes('anchor=unavailable'),
+          'ungrounded state names unavailable source and anchor',
+        );
+        equal(ungrounded!.getAttribute('data-envelope'), 'live', 'ungrounded state names live envelope');
+        equal(
+          container.querySelectorAll('[data-testid^="section-provenance-"]').length,
+          0,
+          'no section provenance renders while ungrounded',
+        );
+        equal(
+          container.querySelector('[data-testid="composite-provenance-summary"]'),
+          null,
+          'no stale composite summary renders while ungrounded',
+        );
+        ok(
+          !(container.textContent ?? '').includes('LIVE · source='),
+          'no fabricated live caption renders while ungrounded',
+        );
+
+        setSelectedEnvelope('degraded:stale');
+        await settle();
+        const degraded = container.querySelector<HTMLElement>(
+          '[data-testid="ungrounded-provenance"]',
+        );
+        ok(degraded, 'degraded without provenance stays ungrounded');
+        equal(degraded!.getAttribute('data-status'), 'stale', 'ungrounded state names degraded status');
+
+        setSelectedEnvelope('demo:unknown');
+        await settle();
+        equal(
+          container.querySelector('[data-testid="ungrounded-provenance"]'),
+          null,
+          'ungrounded state clears when returning to demo',
+        );
+        const demoSection = container.querySelector<HTMLElement>(
+          '[data-testid="section-provenance-sec_aegis_authority"]',
+        );
+        ok(demoSection, 'demo section renders again');
+        ok(
+          (demoSection!.textContent ?? '').includes('DEMO · fixture · non-authoritative'),
+          'demo caption remains honest after leaving ungrounded state',
+        );
+      } finally {
+        flushSync(() => {
+          root.unmount();
+        });
+        container.remove();
+      }
+
+      const blankContainer = document.createElement('div');
+      document.body.appendChild(blankContainer);
+      const blankRoot = createRoot(blankContainer);
+      try {
+        flushSync(() => {
+          blankRoot.render(
+            createElement(GenerativeResponseViewer, { sourceServerId: '   ' }),
+          );
+        });
+        const select = blankContainer.querySelector<HTMLSelectElement>(
+          '[aria-label="Epistemic Envelope"]',
+        );
+        ok(select, 'blank-source viewer envelope select present');
+        flushSync(() => setSelectValue(window, select!, 'live:complete'));
+        await settle();
+        ok(
+          blankContainer.querySelector('[data-testid="ungrounded-provenance"]') !== null,
+          'whitespace-only source is treated as missing provenance',
+        );
+      } finally {
+        flushSync(() => {
+          blankRoot.unmount();
+        });
+        blankContainer.remove();
+      }
+      logs.push('viewer: missing or blank provenance renders coded ungrounded state, demo recovers');
     }
   });
 

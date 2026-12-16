@@ -11,6 +11,9 @@
  *  - a response kind mismatch, a non-ISO `fetchedAt`, a non-array `items`, two
  *    items (the whole-payload cardinality rule) and a bad item path all refuse
  *    `INVALID_PAYLOAD`/`FEED_KIND_MISMATCH` with no partial props;
+ *  - optional envelope `sourceServerId`/`runId`/`digest` decode on the result,
+ *    absent/empty/whitespace become undefined, and non-strings refuse
+ *    `INVALID_PAYLOAD` with their path;
  *  - HTTP 400 (plain and body-coded), 401, 404 and 5xx, a transport throw and
  *    an abort map to their coded results;
  *  - an older refresh cannot overwrite a newer one, polling replaces the
@@ -363,6 +366,62 @@ export async function runSurfaceFeedConformance(): Promise<{
     logs.push('clients: five kinds decode one item into props; empty is success with empty props');
   }
 
+  // ── Feed envelope provenance ─────────────────────────────────────────────
+  {
+    const kind = 'relic-wr-reducer-board' as const;
+    const withProvenance = await fetchWith(kind, {
+      kind,
+      fetchedAt: ISO,
+      sourceServerId: 'feed-source-srv',
+      runId: 'feed-run-1',
+      digest: 'sha256:feeddigest',
+      items: [],
+    });
+    equal(withProvenance.result.sourceServerId, 'feed-source-srv', 'envelope sourceServerId decodes');
+    equal(withProvenance.result.runId, 'feed-run-1', 'envelope runId decodes');
+    equal(withProvenance.result.digest, 'sha256:feeddigest', 'envelope digest decodes');
+
+    const absent = await fetchWith(kind, envelopeFor(kind, []));
+    equal(absent.result.sourceServerId, undefined, 'absent sourceServerId stays undefined');
+    equal(absent.result.runId, undefined, 'absent runId stays undefined');
+    equal(absent.result.digest, undefined, 'absent digest stays undefined');
+
+    const empty = await fetchWith(kind, {
+      kind,
+      fetchedAt: ISO,
+      sourceServerId: '',
+      runId: '   ',
+      digest: null,
+      items: [],
+    });
+    equal(empty.result.sourceServerId, undefined, 'empty sourceServerId is absent');
+    equal(empty.result.runId, undefined, 'whitespace-only runId is absent');
+    equal(empty.result.digest, undefined, 'null digest is absent');
+
+    const badSource = await rejectsCode(
+      () =>
+        fetchWith(kind, { kind, fetchedAt: ISO, sourceServerId: 7, items: [] }).then((r) => r.result),
+      'INVALID_PAYLOAD',
+      'a non-string sourceServerId',
+    );
+    ok(badSource.includes('response.sourceServerId'), 'the source refusal names its path');
+    const badRun = await rejectsCode(
+      () =>
+        fetchWith(kind, { kind, fetchedAt: ISO, runId: true, items: [] }).then((r) => r.result),
+      'INVALID_PAYLOAD',
+      'a non-string runId',
+    );
+    ok(badRun.includes('response.runId'), 'the run refusal names its path');
+    const badDigest = await rejectsCode(
+      () =>
+        fetchWith(kind, { kind, fetchedAt: ISO, digest: {}, items: [] }).then((r) => r.result),
+      'INVALID_PAYLOAD',
+      'a non-string digest',
+    );
+    ok(badDigest.includes('response.digest'), 'the digest refusal names its path');
+    logs.push('provenance: envelope source/run/digest decode, empty is absent, non-strings refuse');
+  }
+
   // ── Envelope and item refusals ───────────────────────────────────────────
   {
     const kind = 'relic-wr-reducer-board' as const;
@@ -613,6 +672,11 @@ export async function runSurfaceFeedConformance(): Promise<{
       const body = handled.body as { kind?: string; fetchedAt?: string; items?: unknown[] };
       equal(body.kind, kind, 'the dev envelope names the kind');
       equal(isIsoTimestamp(body.fetchedAt ?? ''), true, 'the dev envelope has an ISO fetchedAt');
+      const rawBody = body as Record<string, unknown>;
+      ok(
+        !('sourceServerId' in rawBody) && !('runId' in rawBody) && !('digest' in rawBody),
+        'the dev envelope emits no provenance fields',
+      );
       if (kind === 'relic-scd4-document-inspector') {
         equal(body.items?.length, 0, 'the inspector kind is the empty case');
       } else {
