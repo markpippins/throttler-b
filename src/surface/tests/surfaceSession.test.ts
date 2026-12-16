@@ -204,6 +204,7 @@ export async function runSurfaceSessionConformance(): Promise<{
     );
 
     const takenNames = [saved.entry.name];
+    const storageBeforeDuplicate = storage.getItem(SURFACE_LIBRARY_STORAGE_KEY);
     const copy = duplicateSessionEntry(appended, libraryEntry.key, {
       takenNames,
       takenIds: [saved.entry.id],
@@ -211,11 +212,23 @@ export async function runSurfaceSessionConformance(): Promise<{
     equal(copy.entries.length, 3, 'duplicate appends a session copy');
     equal(copy.entry.kind, 'draft', 'duplicate is a session-only draft');
     ok(copy.entry.surfaceId !== saved.entry.id, 'duplicate mints a new DesignIR surface id');
+    ok(
+      copy.entry.model.surfaceId !== libraryEntry.model.surfaceId,
+      'duplicate model mints its own surface id',
+    );
+    ok(copy.entry.model.surfaceId !== draft.surfaceId, 'duplicate model surface id differs from source draft id');
+    equal(copy.entry.model.surfaceId, copy.entry.surfaceId, 'duplicate model and entry share the new surface id');
+    equal(libraryEntry.model.surfaceId, draft.surfaceId, 'duplicate leaves the source model surface id untouched');
     ok(copy.entry.name !== saved.entry.name, 'duplicate gets a unique name against library names');
     equal(copy.entry.dirty, true, 'duplicate starts dirty');
     equal(placementsOf(copy.entry.model), placementsOf(libraryEntry.model), 'duplicate copies the layout');
     equal(placementsOf(libraryEntry.model), 1, 'duplicate leaves the source model untouched');
-    equal(storage.getItem(SURFACE_LIBRARY_STORAGE_KEY), JSON.stringify(readSurfaceLibrary(storage)), 'storage model unchanged by pure helpers');
+    equal(storage.getItem(SURFACE_LIBRARY_STORAGE_KEY), storageBeforeDuplicate, 'storage bytes unchanged by pure helpers');
+    equal(
+      storage.getItem(SURFACE_LIBRARY_STORAGE_KEY),
+      JSON.stringify(readSurfaceLibrary(storage)),
+      'storage model unchanged by pure helpers',
+    );
     logs.push('session/pure: keys, targets, upsert/remove, missing refusal, session-only duplicate');
   }
 
@@ -243,6 +256,23 @@ export async function runSurfaceSessionConformance(): Promise<{
       const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
       setter.call(input, value);
       input!.dispatchEvent(new window.Event('input', { bubbles: true }) as unknown as Event);
+    };
+    const setTextarea = (selector: string, value: string) => {
+      const node = document.querySelector(selector) as HTMLTextAreaElement | null;
+      ok(node !== null, `expected ${selector} to exist`);
+      const descriptor = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value');
+      descriptor?.set?.call(node, value);
+      node!.dispatchEvent(new window.Event('input', { bubbles: true }) as unknown as Event);
+    };
+    const applyJsonRemovingRole = (roleId: string) => {
+      const canonical = document.querySelector('[data-builder-designir]')?.textContent ?? '{}';
+      const edited = JSON.parse(canonical) as {
+        roles: Record<string, { capability: { id: string }; constraints: { layoutBias: string } }>;
+      };
+      const roles = { ...edited.roles };
+      delete roles[roleId];
+      flushSync(() => setTextarea('[data-designir-editor]', JSON.stringify({ ...edited, roles }, null, 2)));
+      flushSync(() => click('[data-designir-apply]'));
     };
     const placedCount = () => document.querySelectorAll('[data-placed-role]').length;
     const status = () => document.querySelector('[data-library-status]')?.textContent ?? '';
@@ -328,6 +358,71 @@ export async function runSurfaceSessionConformance(): Promise<{
     );
     equal(sessionDirty('library:alpha-board'), 'true', 'Alpha Board stays dirty in the session');
 
+    // Direct DesignIR edit isolation: editing Beta leaves Alpha and storage untouched.
+    const libraryBeforeEdit = window.localStorage.getItem(SURFACE_LIBRARY_STORAGE_KEY);
+    const alphaBeforeEdit = placementsOf(
+      findLibrarySurface(window.localStorage, 'alpha-board').bundle.designIR.layoutTree,
+    );
+    const betaBeforeEdit = placementsOf(
+      findLibrarySurface(window.localStorage, 'beta-board').bundle.designIR.layoutTree,
+    );
+    applyJsonRemovingRole('role-relic-hierarchy-navigator');
+    ok(
+      (document.querySelector('[data-ast-status]')?.textContent ?? '').includes('Applied'),
+      'DesignIR edit applies on active Beta Board',
+    );
+    equal(placedCount(), 2, 'DesignIR edit changes only Beta Board placements');
+    equal(sessionDirty('library:beta-board'), 'true', 'DesignIR edit marks Beta Board dirty');
+    equal(sessionDirty('library:alpha-board'), 'true', 'DesignIR edit on Beta keeps Alpha dirty flag');
+    equal(
+      window.localStorage.getItem(SURFACE_LIBRARY_STORAGE_KEY),
+      libraryBeforeEdit,
+      'DesignIR edit does not write browser storage',
+    );
+    flushSync(() => click('[data-surface-session-open="library:alpha-board"]'));
+    await tick();
+    equal(placedCount(), 2, 'Alpha Board model is untouched by Beta DesignIR edit');
+    equal(sessionDirty('library:alpha-board'), 'true', 'Alpha Board dirty state survives Beta DesignIR edit');
+    equal(
+      placementsOf(findLibrarySurface(window.localStorage, 'alpha-board').bundle.designIR.layoutTree),
+      alphaBeforeEdit,
+      'stored Alpha Board placements remain unchanged by Beta DesignIR edit',
+    );
+    equal(
+      placementsOf(findLibrarySurface(window.localStorage, 'beta-board').bundle.designIR.layoutTree),
+      betaBeforeEdit,
+      'stored Beta Board placements remain unchanged by DesignIR edit',
+    );
+
+    // Active-edit variant: editing Alpha leaves Beta session model untouched.
+    const libraryBeforeAlphaEdit = window.localStorage.getItem(SURFACE_LIBRARY_STORAGE_KEY);
+    applyJsonRemovingRole('role-relic-gestalt-pressure-tables');
+    ok(
+      (document.querySelector('[data-ast-status]')?.textContent ?? '').includes('Applied'),
+      'DesignIR edit applies on active Alpha Board',
+    );
+    equal(placedCount(), 1, 'DesignIR edit changes Alpha Board placements only');
+    equal(sessionDirty('library:alpha-board'), 'true', 'DesignIR edit keeps active Alpha dirty');
+    equal(sessionDirty('library:beta-board'), 'true', 'DesignIR edit on Alpha keeps Beta dirty flag');
+    equal(
+      window.localStorage.getItem(SURFACE_LIBRARY_STORAGE_KEY),
+      libraryBeforeAlphaEdit,
+      'Alpha DesignIR edit does not write browser storage',
+    );
+    flushSync(() => click('[data-surface-session-open="library:beta-board"]'));
+    await tick();
+    equal(placedCount(), 2, 'Beta Board model is untouched by Alpha DesignIR edit');
+    equal(
+      placementsOf(findLibrarySurface(window.localStorage, 'alpha-board').bundle.designIR.layoutTree),
+      alphaBeforeEdit,
+      'stored Alpha Board placements remain unchanged after both DesignIR edits',
+    );
+    equal(
+      placementsOf(findLibrarySurface(window.localStorage, 'beta-board').bundle.designIR.layoutTree),
+      betaBeforeEdit,
+      'stored Beta Board placements remain unchanged after both DesignIR edits',
+    );
+
     // Rename updates storage and the session selector label.
     flushSync(() => type('[data-library-name]', 'Beta Renamed'));
     flushSync(() => click('[data-library-rename]'));
@@ -338,8 +433,14 @@ export async function runSurfaceSessionConformance(): Promise<{
       'rename updates the session label',
     );
     equal(sessionActive(), 'library:beta-board', 'rename keeps Beta active');
+    equal(
+      findLibrarySurface(window.localStorage, 'beta-board').name,
+      'Beta Renamed',
+      'rename persists the new name in browser storage',
+    );
 
-    // Delete the active surface: session drops it and the canvas returns to seed.
+    // Delete the active surface: session drops it, storage removes it, canvas returns to seed.
+    const entriesBeforeDelete = readSurfaceLibrary(window.localStorage).entries.length;
     flushSync(() => click('[data-library-delete="beta-board"]'));
     equal(
       document.querySelector('[data-surface-session-open="library:beta-board"]'),
@@ -357,11 +458,45 @@ export async function runSurfaceSessionConformance(): Promise<{
       (document.querySelector('[data-library-active]')?.textContent ?? '').includes('none'),
       'deleting the active entry clears the active pointer',
     );
+    throwsCode(
+      () => findLibrarySurface(window.localStorage, 'beta-board'),
+      'LIBRARY_NOT_FOUND',
+      'deleting the active surface removes its library entry from storage',
+    );
+    equal(
+      readSurfaceLibrary(window.localStorage).entries.length,
+      entriesBeforeDelete - 1,
+      'deleting the active surface drops one library entry',
+    );
+    equal(
+      readSurfaceLibrary(window.localStorage).entries.some((entry) => entry.id === 'beta-board'),
+      false,
+      'the deleted active entry is absent from stored library entries',
+    );
+
+    // Delete non-active Alpha: storage removal is verified explicitly too.
+    const entriesBeforeNonActiveDelete = readSurfaceLibrary(window.localStorage).entries.length;
+    flushSync(() => click('[data-library-delete="alpha-board"]'));
+    equal(
+      document.querySelector('[data-surface-session-open="library:alpha-board"]'),
+      null,
+      'deleting the non-active surface removes it from the session',
+    );
+    throwsCode(
+      () => findLibrarySurface(window.localStorage, 'alpha-board'),
+      'LIBRARY_NOT_FOUND',
+      'deleting the non-active surface removes its library entry from storage',
+    );
+    equal(
+      readSurfaceLibrary(window.localStorage).entries.length,
+      entriesBeforeNonActiveDelete - 1,
+      'deleting the non-active surface drops one library entry',
+    );
 
     flushSync(() => root.unmount());
     container.remove();
     window.localStorage.clear();
-    logs.push('session/dom: switch retention, isolation, save, rename and delete');
+    logs.push('session/dom: switch retention, DesignIR edit isolation, save, rename/delete storage assertions');
   });
 
   // ── DOM: dirty seeded draft snapshot + session duplicate + orphan fallback ─
