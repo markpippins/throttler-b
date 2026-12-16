@@ -860,6 +860,35 @@ export async function runSurfaceProvenanceConformance(): Promise<{
         'live caption uses supplied runId',
       );
 
+      const demoWithProvenance = compiler.compileQuery(
+        'Inspect storage health gauges and heterogeneous sparkline',
+        {
+          envelope: 'demo',
+          serverStatus: 'complete',
+          themeId: 'theme-dark',
+          sourceServerId: 'real-srv',
+          runId: 'real-run',
+          digest: 'real-digest',
+        },
+      );
+      equal(demoWithProvenance.envelope, 'demo', 'explicit demo envelope stays demo');
+      ok(
+        demoWithProvenance.sections.every(
+          (s) => s.sourceServerId === undefined && s.runId === undefined && s.digest === undefined,
+        ),
+        'demo compile drops supplied source/runId/digest from section records',
+      );
+      ok(
+        demoWithProvenance.sections.every((s) =>
+          s.caption.includes('DEMO · fixture · non-authoritative'),
+        ),
+        'demo compile keeps the fixture caption with provenance options supplied',
+      );
+      const demoWithProvenanceJson = JSON.stringify(demoWithProvenance);
+      for (const value of ['real-srv', 'real-run', 'real-digest']) {
+        ok(!demoWithProvenanceJson.includes(value), `demo compile serializes no ${value}`);
+      }
+
       const anchored = formatSectionProvenanceCaption({
         envelope: 'live',
         serverStatus: 'complete',
@@ -976,6 +1005,22 @@ export async function runSurfaceProvenanceConformance(): Promise<{
             }),
           );
         });
+        await settle();
+        const demoSection = container.querySelector<HTMLElement>(
+          '[data-testid="section-provenance-sec_aegis_authority"]',
+        );
+        ok(demoSection, 'viewer default demo section renders with provenance props supplied');
+        ok(
+          (demoSection!.textContent ?? '').includes('DEMO · fixture · non-authoritative'),
+          'viewer demo caption stays a fixture caption',
+        );
+        const demoViewerText = container.textContent ?? '';
+        for (const value of ['feed-source-srv', 'feed-run-1', 'sha256:feeddigest']) {
+          ok(
+            !demoViewerText.includes(value),
+            `viewer demo mode does not display supplied provenance ${value}`,
+          );
+        }
         setSelectedEnvelope('live:complete');
         await settle();
         const liveSection = container.querySelector<HTMLElement>(

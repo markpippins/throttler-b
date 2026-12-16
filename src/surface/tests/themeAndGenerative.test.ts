@@ -93,7 +93,7 @@ export function runThemeAndGenerativeTests(): { allPassed: boolean; logs: string
   logs.push('✔ Verified degraded, refusal, unknown, and demo states never normalize across theme switches');
 
   // 4. Verify GenerativeViewSpecCompiler compiles real DesignIR into ViewSpec AST with SurfaceContext & B-2 stateToken
-  // Explicit provenance opts pass through; the compiler invents no fixture provenance.
+  // Demo compiles keep fixture records provenance-free; explicit live provenance passes through.
   const compiler = new GenerativeViewSpecCompiler();
   const aegisInstance = compiler.compileQuery(
     'Show me the Aegis State Machine for Governed Director',
@@ -117,12 +117,35 @@ export function runThemeAndGenerativeTests(): { allPassed: boolean; logs: string
     `Expected state.DEMO on SurfaceContext widget, got ${String(surfaceCtxWidget.widget.props?.stateToken)}`
   );
   assert(aegisInstance.sections.length === 2, 'Expected 2 provenance sections on Aegis response');
-  assert(aegisInstance.sections[0].sourceServerId === 'real-srv', 'Explicit sourceServerId passes through');
-  assert(aegisInstance.sections[0].runId === 'real-run', 'Explicit runId passes through');
-  assert(aegisInstance.sections[0].digest === 'real-digest', 'Explicit digest passes through');
+  assert(
+    aegisInstance.sections.every(
+      (s) => s.sourceServerId === undefined && s.runId === undefined && s.digest === undefined
+    ),
+    'Demo compile drops supplied source/runId/digest from section records'
+  );
   assert(
     aegisInstance.sections[0].caption.includes('DEMO · fixture · non-authoritative'),
     'Demo caption is labeled fixture/non-authoritative'
+  );
+
+  const liveAegisInstance = compiler.compileQuery(
+    'Show me the Aegis State Machine for Governed Director',
+    {
+      envelope: 'live',
+      serverStatus: 'complete',
+      themeId: 'theme-solarized',
+      sourceServerId: 'real-srv',
+      runId: 'real-run',
+      digest: 'real-digest',
+    }
+  );
+  assert(liveAegisInstance.envelope === 'live', 'Explicit live envelope passes through');
+  assert(liveAegisInstance.sections[0].sourceServerId === 'real-srv', 'Explicit sourceServerId passes through on live');
+  assert(liveAegisInstance.sections[0].runId === 'real-run', 'Explicit runId passes through on live');
+  assert(liveAegisInstance.sections[0].digest === 'real-digest', 'Explicit digest passes through on live');
+  assert(
+    liveAegisInstance.sections[0].caption.includes('LIVE · source=real-srv · runId=real-run'),
+    'Live caption uses supplied provenance'
   );
 
   // Default compile (no provenance opts) is honest demo with no fixture anchors.
@@ -156,6 +179,12 @@ export function runThemeAndGenerativeTests(): { allPassed: boolean; logs: string
   assert(metricsInstance.sections[0].caption.includes('DEMO · fixture · non-authoritative'), 'Expected demo caption on Section A');
   assert(metricsInstance.sections[1].compiledStateToken === 'state.DEMO', 'Expected Section B state.DEMO');
   assert(metricsInstance.sections[1].envelope === 'demo', 'Demo metrics sections stay demo even with heterogeneous query');
+  assert(
+    metricsInstance.sections.every(
+      (s) => s.sourceServerId === undefined && s.runId === undefined && s.digest === undefined
+    ),
+    'Demo metrics sections must not carry supplied source/runId/digest'
+  );
   assert(
     metricsInstance.compositeSummary.summaryCaption.includes(
       'COMPOSITE VIEW · 0 live sources · 0 degraded · 2 fixtures · validated'

@@ -88,14 +88,18 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
     envelope: EpistemicEnvelope,
     status: WitnessedServerStatus,
     themeId: string
-  ): GenerativeCompileOptions => ({
-    envelope,
-    serverStatus: status,
-    themeId,
-    ...(sourceServerIdValue ? { sourceServerId: sourceServerIdValue } : {}),
-    ...(runIdValue ? { runId: runIdValue } : {}),
-    ...(digestValue ? { digest: digestValue } : {}),
-  });
+  ): GenerativeCompileOptions => {
+    // Demo compiles are fixtures: never attach real feed provenance to them.
+    const attachProvenance = envelope !== 'demo';
+    return {
+      envelope,
+      serverStatus: status,
+      themeId,
+      ...(attachProvenance && sourceServerIdValue ? { sourceServerId: sourceServerIdValue } : {}),
+      ...(attachProvenance && runIdValue ? { runId: runIdValue } : {}),
+      ...(attachProvenance && digestValue ? { digest: digestValue } : {}),
+    };
+  };
 
   const [prompt, setPrompt] = useState<string>(
     'Show me the Aegis State Machine for Governed Director'
