@@ -24,10 +24,6 @@ import {
   ConduitPlanKanbanRelic,
   CrossReferenceLatticeRelic,
   AgentRecordTelemetryRelic,
-  SparklineRelic,
-  GaugeRelic,
-  EntityCountsMatrixRelic,
-  InventoryTableRelic,
 } from '../relics/HarvestedRelics';
 
 export interface ViewSpecStudioViewProps {
@@ -328,45 +324,15 @@ export const ViewSpecStudioView: React.FC<ViewSpecStudioViewProps> = ({
             </>
           ) : (
             <>
-              {/* VFS Projection Layout */}
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,140px),1fr))] gap-4">
-                <div className="rounded-xl border border-border/60 bg-surface/80 p-3.5 flex flex-col justify-between">
-                  <div className="text-[10px] uppercase font-bold text-muted-foreground mb-1">
-                    VFS Cache Dial
-                  </div>
-                  <GaugeRelic value={82} label="VFS Buffer" color="#3b82f6" />
-                </div>
-                <div className="rounded-xl border border-border/60 bg-surface/80 p-3.5 flex flex-col justify-between">
-                  <div className="text-[10px] uppercase font-bold text-muted-foreground mb-1">
-                    SolScript Attestation
-                  </div>
-                  <GaugeRelic value={96} label="Safety Quota" color="#10b981" />
-                </div>
-                <div className="rounded-xl border border-border/60 bg-surface/80 p-3.5 flex flex-col justify-between">
-                  <div className="text-[10px] uppercase font-bold text-muted-foreground mb-1">
-                    Keychain Checkpoints
-                  </div>
-                  <GaugeRelic value={64} label="Checkpoint Fill" color="#f59e0b" />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,254px),1fr))] gap-4">
-                <EntityCountsMatrixRelic title="VFS Ontological Node Schema Matrix" />
-                <InventoryTableRelic />
-              </div>
-
-              <div className="rounded-xl border border-border/60 bg-surface/80 p-4 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-foreground">
-                    Filesystem Mutation Velocity (Opcodes / sec)
-                  </span>
-                  <span className="text-[10px] text-muted-foreground">Rolling 60s window</span>
-                </div>
-                <SparklineRelic
-                  data={[18, 24, 15, 30, 42, 38, 55, 48, 62, 70, 65, 84]}
-                  color="#10b981"
-                  height={56}
-                />
+              {/* VFS Projection Layout: no data source connected, so no gauges or charts. */}
+              <div
+                data-testid="viewspec-vfs-empty-state"
+                className="rounded-xl border border-border/60 bg-surface/80 p-4 space-y-1"
+              >
+                <div className="font-semibold text-foreground">VFS Projection</div>
+                <p className="text-[11px] text-muted-foreground font-sans">
+                  No VFS projection data source connected.
+                </p>
               </div>
             </>
           )}
