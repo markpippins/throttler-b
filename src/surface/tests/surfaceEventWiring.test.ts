@@ -198,6 +198,46 @@ export async function runSurfaceEventWiringConformance(): Promise<{
     logs.push('prune: edges for roles removed by an edit are unsubscribed and dropped');
   }
 
+  // ── Per-surface isolation: separate wiring instances ─────────────────────
+  {
+    const model = twoRoleModel();
+    const edge: WireEdge = {
+      fromRoleId: 'role-relic-hierarchy-navigator',
+      fromPort: 'selection',
+      toRoleId: 'role-relic-gestalt-pressure-tables',
+      toPort: 'filter',
+    };
+    const surfaceA = createEventWiring();
+    const surfaceB = createEventWiring();
+    const idA = surfaceA.connect(model, edge);
+    equal(surfaceA.edges().length, 1, 'surface A has its own edge');
+    equal(surfaceB.edges().length, 0, 'surface B does not see surface A edge');
+    equal(surfaceA.publish('role-relic-hierarchy-navigator', 'selection'), 1, 'surface A delivers');
+    equal(surfaceB.publish('role-relic-hierarchy-navigator', 'selection'), 0, 'surface B publishes nothing');
+    equal(surfaceA.deliveries().length, 1, 'surface A keeps its own delivery');
+    equal(surfaceB.deliveries().length, 0, 'surface B keeps its own delivery log');
+
+    // The same deterministic edge is allowed on a different surface.
+    const idB = surfaceB.connect(model, edge);
+    equal(idB, idA, 'the deterministic edge id is unchanged');
+    equal(surfaceB.edges().length, 1, 'surface B accepts the same edge independently');
+    const palette = buildBuilderPalette(widgetAbsorptionService.getHarvestedWidgets());
+    const rebuilt = placeRelic(seedBuilderSurface(), 'relic-wr-reducer-board', 'main', palette);
+    equal(surfaceA.prune(rebuilt).length, 1, 'pruning surface A drops only surface A edges');
+    equal(surfaceA.edges().length, 0, 'surface A has no edges after its prune');
+    equal(surfaceB.edges().length, 1, 'surface B edge survives prune of surface A');
+    equal(surfaceB.publish('role-relic-hierarchy-navigator', 'selection'), 1, 'surface B still delivers after A prunes');
+
+    // edges() and deliveries() return copies, not internal arrays.
+    const edgesCopy = surfaceB.edges();
+    edgesCopy.pop();
+    equal(surfaceB.edges().length, 1, 'mutating the edges copy does not change internal edges');
+    const deliveriesCopy = surfaceB.deliveries();
+    deliveriesCopy.pop();
+    equal(surfaceB.deliveries().length, 1, 'mutating the deliveries copy does not change internal deliveries');
+    logs.push('isolation: separate wiring instances keep edges, prune, and deliveries independent');
+  }
+
   // ── P5-D: applyDesignIREdit round-trip + roles/layoutTree edits ──
   {
     const model = twoRoleModel();

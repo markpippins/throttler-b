@@ -66,6 +66,7 @@ import {
   inputPortsForRole,
   outputPortsForRole,
   SurfaceEventWiringError,
+  type EventWiring,
 } from '../core/surfaceEventWiring';
 
 export interface SurfaceBuilderProps {
@@ -147,6 +148,26 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
   surfaceEntriesRef.current = surfaceEntries;
   const saveSequenceRef = useRef(0);
   const saveTokensRef = useRef<Map<string, number>>(new Map());
+  const wiringByKeyRef = useRef<Map<string | null, EventWiring>>(new Map());
+  const setActiveKey = (key: string | null): void => {
+    activeSurfaceKeyRef.current = key;
+    setActiveSurfaceKey(key);
+  };
+  const getOrCreateWiring = (key: string | null): EventWiring => {
+    const existing = wiringByKeyRef.current.get(key);
+    if (existing) return existing;
+    const created = createEventWiring();
+    wiringByKeyRef.current.set(key, created);
+    return created;
+  };
+  const activeWiring = (): EventWiring => getOrCreateWiring(activeSurfaceKeyRef.current);
+  const disposeWiring = (key: string | null, lastModel?: SurfaceLayoutModel): string[] => {
+    const instance = wiringByKeyRef.current.get(key);
+    if (!instance) return [];
+    const dropped = lastModel ? instance.prune(lastModel) : [];
+    wiringByKeyRef.current.delete(key);
+    return dropped;
+  };
   const commitActiveModel = (next: SurfaceLayoutModel, dirty = true): void => {
     setModel(next);
     store.save(next);
@@ -221,7 +242,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     try {
       const loaded = loadBuilderViewSpec(storage, model);
       commitActiveModel(loaded.model, true);
-      const dropped = wiring.prune(loaded.model);
+      const dropped = activeWiring().prune(loaded.model);
       onEmitDesignIR?.(builderToDesignIR(loaded.model));
       setWiringTick((tick) => tick + 1);
       setPersistenceStatus(
@@ -292,7 +313,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     try {
       const next = applyDesignIREdit(parsed, model);
       commitActiveModel(next, true);
-      const dropped = wiring.prune(next);
+      const dropped = activeWiring().prune(next);
       setAstStatus(
         dropped.length > 0
           ? `Applied. ${dropped.length} edge(s) pruned with removed roles: ${dropped.join(', ')}`
@@ -309,8 +330,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     }
   };
 
-  // ── P5-C: event wiring ────────────────────────────────────────────────────
-  const wiring = useMemo(() => createEventWiring(), []);
+  // ── P5-C: event wiring (one isolated instance per session surface) ────────
   const [wiringTick, setWiringTick] = useState(0);
   void wiringTick;
   const [fromRole, setFromRole] = useState('');
@@ -380,12 +400,17 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
   /** Empty/session-deleted surface falls back to the seeded canvas. */
   const resetToSeededCanvas = (storage: BuilderViewSpecStorage): void => {
     const seed = seedBuilderSurface();
+    const leavingKey = activeSurfaceKeyRef.current;
+    if (leavingKey !== null) {
+      const leaving = sessionEntryByKey(surfaceEntriesRef.current, leavingKey);
+      disposeWiring(leavingKey, leaving?.model ?? model);
+    }
     store.save(seed);
     setModel(seed);
     setSurfaceDirty(false);
-    setActiveSurfaceKey(null);
+    setActiveKey(null);
     setActiveLibraryId(null);
-    wiring.prune(seed);
+    getOrCreateWiring(null).prune(seed);
     onEmitDesignIR?.(builderToDesignIR(seed));
     setWiringTick((tick) => tick + 1);
     setLibraryEntries(listLibrarySurfaces(storage));
@@ -403,15 +428,17 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       // the new entry and the next "Save changes" resolves to it.
       const restored = restoreBuilderViewSpec(saved.entry.bundle, model);
       let nextEntries = surfaceEntries;
-      if (activeSurfaceKey !== null) {
-        const activeEntry = sessionEntryByKey(surfaceEntries, activeSurfaceKey);
+      const previousActiveKey = activeSurfaceKeyRef.current;
+      if (previousActiveKey !== null) {
+        const activeEntry = sessionEntryByKey(surfaceEntries, previousActiveKey);
         if (activeEntry?.kind === 'draft') {
-          // The saved canvas becomes a library surface; drop the draft copy so
-          // the same canvas is not listed twice in the session.
+          // The saved canvas becomes a library surface; drop the draft copy and
+          // its wiring so the same canvas is not listed twice in the session.
+          disposeWiring(previousActiveKey, activeEntry.model);
           nextEntries = removeSurfaceSessionEntry(nextEntries, activeEntry.key);
         } else {
           nextEntries = nextEntries.map((entry) =>
-            entry.key === activeSurfaceKey
+            entry.key === previousActiveKey
               ? { ...entry, model, dirty: surfaceDirty }
               : entry,
           );
@@ -422,10 +449,13 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
         createLibrarySessionEntry(saved.entry, restored.model, false),
       );
       setSurfaceEntries(nextEntries);
-      setActiveSurfaceKey(librarySessionKey(saved.entry.id));
+      const newKey = librarySessionKey(saved.entry.id);
+      wiringByKeyRef.current.delete(newKey);
+      setActiveKey(newKey);
       setSurfaceDirty(false);
       setModel(restored.model);
       store.save(restored.model);
+      setWiringTick((tick) => tick + 1);
       refreshLibrary(storage, saved.entry.id);
       setLibraryStatus(
         `Saved "${saved.entry.name}" (${saved.entry.bundle.viewSpec.widgets.length} widget(s), id ${saved.entry.id}).`,
@@ -503,10 +533,12 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
         if (saveTokensRef.current.get(entryKey) !== token) return;
         if (caught instanceof SurfaceBuilderError && caught.code === 'LIBRARY_NOT_FOUND') {
           setSurfaceEntries((entries) => removeSurfaceSessionEntry(entries, entryKey));
+          disposeWiring(entryKey, modelAtStart);
           if (activeSurfaceKeyRef.current === entryKey) {
             resetToSeededCanvas(storage);
             setLibraryStatus('The active surface has been deleted from the library.');
           } else {
+            setWiringTick((tick) => tick + 1);
             setLibraryStatus(describeLibraryError('Save changes', caught));
           }
           return;
@@ -542,12 +574,12 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       const nextEntries = upsertSurfaceSessionEntry(snapshot, entry);
       const nextDirty = existing ? existing.dirty : false;
       setSurfaceEntries(nextEntries);
-      setActiveSurfaceKey(targetKey);
+      setActiveKey(targetKey);
       setActiveLibraryId(loaded.entry.id);
       setSurfaceDirty(nextDirty);
       setModel(entryModel);
       store.save(entryModel);
-      const dropped = wiring.prune(entryModel);
+      const dropped = getOrCreateWiring(targetKey).prune(entryModel);
       onEmitDesignIR?.(builderToDesignIR(entryModel));
       setWiringTick((tick) => tick + 1);
       setLibraryEntries(listLibrarySurfaces(storage));
@@ -587,12 +619,12 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
           savedAt: loaded.entry.savedAt,
         });
         setSurfaceEntries(nextEntries);
-        setActiveSurfaceKey(key);
+        setActiveKey(key);
         setActiveLibraryId(currentEntry.surfaceId);
         setSurfaceDirty(currentEntry.dirty);
         setModel(currentEntry.model);
         store.save(currentEntry.model);
-        const dropped = wiring.prune(currentEntry.model);
+        const dropped = getOrCreateWiring(key).prune(currentEntry.model);
         onEmitDesignIR?.(builderToDesignIR(currentEntry.model));
         setWiringTick((tick) => tick + 1);
         setLibraryEntries(listLibrarySurfaces(storage));
@@ -611,12 +643,12 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       return;
     }
     setSurfaceEntries(snapshot);
-    setActiveSurfaceKey(key);
+    setActiveKey(key);
     setActiveLibraryId(null);
     setSurfaceDirty(currentEntry.dirty);
     setModel(currentEntry.model);
     store.save(currentEntry.model);
-    const dropped = wiring.prune(currentEntry.model);
+    const dropped = getOrCreateWiring(key).prune(currentEntry.model);
     onEmitDesignIR?.(builderToDesignIR(currentEntry.model));
     setWiringTick((tick) => tick + 1);
     setLibraryStatus(
@@ -770,12 +802,15 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     }
     try {
       const key = librarySessionKey(id);
+      const entry = sessionEntryByKey(surfaceEntries, key);
       const wasActive = activeSurfaceKey === key || activeLibraryId === id;
       removeSurfaceAtTarget(storage, librarySurfaceTarget(id), null);
       setSurfaceEntries((entries) => removeSurfaceSessionEntry(entries, key));
+      disposeWiring(key, entry?.model);
       if (wasActive) {
         resetToSeededCanvas(storage);
       } else {
+        setWiringTick((tick) => tick + 1);
         refreshLibrary(storage, activeLibraryId === id ? null : activeLibraryId);
       }
       setLibraryStatus(`Deleted surface "${id}".`);
@@ -807,10 +842,11 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       setModel(loaded.model);
       store.save(loaded.model);
       setSurfaceEntries([createLibrarySessionEntry(loaded.entry, loaded.model, false)]);
-      setActiveSurfaceKey(librarySessionKey(loaded.entry.id));
+      const restoredKey = librarySessionKey(loaded.entry.id);
+      setActiveKey(restoredKey);
       setActiveLibraryId(loaded.entry.id);
       setSurfaceDirty(false);
-      const dropped = wiring.prune(loaded.model);
+      const dropped = getOrCreateWiring(restoredKey).prune(loaded.model);
       onEmitDesignIR?.(builderToDesignIR(loaded.model));
       setWiringTick((tick) => tick + 1);
       setLibraryStatus(
@@ -856,7 +892,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       return;
     }
     try {
-      wiring.connect(model, { fromRoleId: fromRole, fromPort, toRoleId: toRole, toPort });
+      activeWiring().connect(model, { fromRoleId: fromRole, fromPort, toRoleId: toRole, toPort });
       setWireError(null);
       setWiringTick((tick) => tick + 1);
     } catch (caught) {
@@ -873,11 +909,12 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       setWireError('Select a source role (and its output port) to publish from.');
       return;
     }
-    wiring.publish(fromRole, fromPort, { at: fromRole });
+    activeWiring().publish(fromRole, fromPort, { at: fromRole });
     setWireError(null);
     setWiringTick((tick) => tick + 1);
   };
 
+  const wiring = activeWiring();
   const edges = wiring.edges();
   const deliveries = wiring.deliveries();
 
