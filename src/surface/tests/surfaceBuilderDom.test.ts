@@ -29,7 +29,13 @@ import { Window } from 'happy-dom';
 import { SurfaceBuilder } from '../components/SurfaceBuilder';
 import { mountBuilderSurfaceView } from '../core/surfaceMountHost';
 import { widgetAbsorptionService } from '../widgetAbsorption';
-import { saveSurfaceToLibrary } from '../core/surfaceLibrary';
+import {
+  deleteLibrarySurface,
+  findLibrarySurface,
+  readSurfaceLibrary,
+  saveSurfaceToLibrary,
+  writeSurfaceLibrary,
+} from '../core/surfaceLibrary';
 import {
   assertMountableViewSpec,
   BUILDER_PALETTE_RELIC_IDS,
@@ -800,8 +806,84 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
       storage.clear();
     }
 
+    // Failed switch to a library entry deleted from storage removes the entry
+    // and disposes its wiring; a later re-open of the same id starts empty.
+    {
+      seedLibrary();
+      const { root, container } = await mount();
+      equal(activeSession(), 'library:alpha-board', 'orphan: Alpha restores as active');
+      connectEdge('role-relic-wr-reducer-board', 'role-relic-gestalt-pressure-tables');
+      flushSync(() => click('[data-wire-publish]'));
+      equal(edgeIds().join(','), edgeA, 'orphan: Alpha has its edge');
+      equal(deliveries().length, 1, 'orphan: Alpha has its delivery');
+
+      flushSync(() => click('[data-library-open="beta-board"]'));
+      await tick();
+      equal(activeSession(), 'library:beta-board', 'orphan: Beta opens');
+      connectEdge('role-relic-hierarchy-navigator', 'role-relic-gestalt-pressure-tables');
+      equal(edgeIds().join(','), edgeB, 'orphan: Beta has its own edge');
+      flushSync(() => click('[data-wire-publish]'));
+      equal(deliveries().length, 1, 'orphan: Beta has its own delivery');
+      ok(deliveries()[0]!.includes('source=role-relic-hierarchy-navigator'), 'orphan: Beta delivery source');
+
+      flushSync(() => click('[data-surface-session-open="library:alpha-board"]'));
+      await tick();
+      equal(activeSession(), 'library:alpha-board', 'orphan: Alpha active before failed switch');
+      equal(edgeIds().join(','), edgeA, 'orphan: Alpha edge before failed switch');
+      equal(deliveries().length, 1, 'orphan: Alpha delivery before failed switch');
+
+      const savedBeta = findLibrarySurface(storage, 'beta-board');
+      deleteLibrarySurface(storage, 'beta-board');
+      flushSync(() => click('[data-surface-session-open="library:beta-board"]'));
+      await tick();
+
+      equal(activeSession(), 'library:alpha-board', 'orphan: failed switch keeps Alpha active');
+      equal(edgeIds().join(','), edgeA, 'orphan: failed switch keeps Alpha edge');
+      equal(deliveries().length, 1, 'orphan: failed switch keeps Alpha delivery');
+      ok(
+        deliveries()[0]!.includes('source=role-relic-wr-reducer-board'),
+        'orphan: failed switch keeps Alpha delivery source',
+      );
+      equal(
+        document.querySelector('[data-surface-session-open="library:beta-board"]'),
+        null,
+        'orphan: failed switch removes Beta from the session',
+      );
+      ok(
+        document.querySelector('[data-surface-session-open="library:alpha-board"]') !== null,
+        'orphan: failed switch preserves other session entries',
+      );
+      equal(
+        document.querySelector('[data-library-status]')?.textContent,
+        'The active surface has been deleted from the library.',
+        'orphan: failed switch uses the exact status message',
+      );
+
+      const library = readSurfaceLibrary(storage);
+      writeSurfaceLibrary(storage, {
+        ...library,
+        entries: [...library.entries, savedBeta],
+      });
+      flushSync(() => type('[data-library-name]', 'Gamma Board'));
+      flushSync(() => click('[data-library-save]'));
+      await tick();
+      ok(
+        document.querySelector('[data-library-open="beta-board"]') !== null,
+        'orphan: restored Beta is listed after library refresh',
+      );
+      flushSync(() => click('[data-library-open="beta-board"]'));
+      await tick();
+      equal(activeSession(), 'library:beta-board', 'orphan: restored Beta reopens');
+      equal(edgeIds().length, 0, 'orphan: reopened Beta starts with fresh empty wiring');
+      equal(deliveries().length, 0, 'orphan: reopened Beta has no stale deliveries');
+
+      flushSync(() => root.unmount());
+      container.remove();
+      storage.clear();
+    }
+
     logs.push(
-      'per-surface wiring dom: switch isolation, edit pruning, duplicate/save-as-new fresh wiring, delete cleanup',
+      'per-surface wiring dom: switch isolation, edit pruning, duplicate/save-as-new fresh wiring, delete cleanup, LIBRARY_NOT_FOUND switch cleanup',
     );
   });
 

@@ -635,6 +635,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       } catch (caught) {
         if (caught instanceof SurfaceBuilderError && caught.code === 'LIBRARY_NOT_FOUND') {
           setSurfaceEntries(removeSurfaceSessionEntry(surfaceEntries, key));
+          disposeWiring(key, currentEntry.model);
           setLibraryStatus('The active surface has been deleted from the library.');
           return;
         }
