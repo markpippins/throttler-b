@@ -27,6 +27,7 @@ import {
   type SurfaceFeedError,
   type SurfaceFeedKind,
   type SurfaceFeedPropsMap,
+  type SurfaceFeedProvenance,
   type SurfaceFeedScheduler,
   type SurfaceFeedTransport,
 } from '../core/surfaceFeed';
@@ -40,7 +41,12 @@ export interface SurfaceFeedMountOptions {
 
 export type SurfaceFeedMountState<K extends SurfaceFeedKind> =
   | { status: 'loading'; props: null; fetchedAt: null; error: null }
-  | { status: 'live'; props: SurfaceFeedPropsMap[K]; fetchedAt: string; error: null }
+  | ({
+      status: 'live';
+      props: SurfaceFeedPropsMap[K];
+      fetchedAt: string;
+      error: null;
+    } & SurfaceFeedProvenance)
   | { status: 'refusal'; props: null; fetchedAt: null; error: SurfaceFeedError };
 
 function loadingState<K extends SurfaceFeedKind>(): SurfaceFeedMountState<K> {
@@ -96,6 +102,11 @@ export function useSurfaceFeedMount<K extends SurfaceFeedKind>(
           props: result.props,
           fetchedAt: result.fetchedAt,
           error: null,
+          ...(result.sourceServerId !== undefined
+            ? { sourceServerId: result.sourceServerId }
+            : {}),
+          ...(result.runId !== undefined ? { runId: result.runId } : {}),
+          ...(result.digest !== undefined ? { digest: result.digest } : {}),
         });
       },
       (error) => {

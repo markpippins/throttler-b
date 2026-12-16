@@ -173,6 +173,19 @@ export function runThemeAndGenerativeTests(): { allPassed: boolean; logs: string
     anchoredCaption.includes('LIVE · source=real-srv · anchor=unavailable'),
     `Expected unavailable-anchor live caption, got ${anchoredCaption}`
   );
+  const degradedCaption = formatSectionProvenanceCaption({
+    envelope: 'degraded',
+    serverStatus: 'stale',
+    sourceServerId: 'real-srv',
+    runId: 'real-run',
+    digest: 'real-digest',
+    generatedAt: '2026-10-16T00:00:00Z',
+  });
+  assert(
+    degradedCaption.includes('DEGRADED (STALE) · source=real-srv · runId=real-run'),
+    `Expected runId to win over digest on degraded caption, got ${degradedCaption}`
+  );
+  assert(!degradedCaption.includes('digest='), 'runId caption must not also print digest');
   logs.push('✔ Verified heterogeneous composite per-section provenance captions (F-4 / Condition 4)');
 
   // 6. Verify ungrounded non-demo data without server provenance is deterministically rejected (Condition 1)

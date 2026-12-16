@@ -4,7 +4,13 @@
  * Contract (decision f0d3b3ce, section 5):
  *
  *   GET /api/feed?kind=<relic-id>
- *   { kind, fetchedAt, items: [...] }
+ *   { kind, fetchedAt, sourceServerId?, runId?, digest?, items: [...] }
+ *
+ * The three provenance fields are optional and live on the response envelope,
+ * not on individual items. They are exposed on `SurfaceFeedResult` and the
+ * live `SurfaceFeedMountState`; a response without them decodes to undefined.
+ * Empty or whitespace-only values are treated as absent, and a non-string
+ * value refuses `INVALID_PAYLOAD` with its path. The dev handler emits none.
  *
  * The five kinds are the real relic ids, and each item is a whole payload for
  * that relic, not a row: hierarchy `{systems, expandedIds}`, work requests
@@ -116,7 +122,13 @@ export interface SurfaceFeedPropsMap {
   };
 }
 
-export interface SurfaceFeedResult<K extends SurfaceFeedKind> {
+export interface SurfaceFeedProvenance {
+  sourceServerId?: string;
+  runId?: string;
+  digest?: string;
+}
+
+export interface SurfaceFeedResult<K extends SurfaceFeedKind> extends SurfaceFeedProvenance {
   kind: K;
   fetchedAt: string;
   url: string;
@@ -788,9 +800,18 @@ function decodeProps<K extends SurfaceFeedKind>(
   throw new SurfaceFeedError('UNKNOWN_FEED_KIND', `[SurfaceFeed] no decoder for ${String(kind)}`);
 }
 
-interface DecodedEnvelope {
+interface DecodedEnvelope extends SurfaceFeedProvenance {
   fetchedAt: string;
   items: unknown[];
+}
+
+function optionalProvenanceStringAt(
+  envelope: JsonObject,
+  key: 'sourceServerId' | 'runId' | 'digest',
+): string | undefined {
+  const value = optionalNullableStringAt(envelope, key, 'response');
+  if (value === undefined || value === null) return undefined;
+  return value.trim() === '' ? undefined : value;
 }
 
 function decodeEnvelope(kind: SurfaceFeedKind, parsed: unknown): DecodedEnvelope {
@@ -806,7 +827,16 @@ function decodeEnvelope(kind: SurfaceFeedKind, parsed: unknown): DecodedEnvelope
   if (!isIsoTimestamp(fetchedAt)) {
     invalidPayload('response.fetchedAt', 'expected an ISO-8601 timestamp');
   }
-  return { fetchedAt, items: arrayAt(envelope.items, 'response.items') };
+  const sourceServerId = optionalProvenanceStringAt(envelope, 'sourceServerId');
+  const runId = optionalProvenanceStringAt(envelope, 'runId');
+  const digest = optionalProvenanceStringAt(envelope, 'digest');
+  return {
+    fetchedAt,
+    items: arrayAt(envelope.items, 'response.items'),
+    ...(sourceServerId !== undefined ? { sourceServerId } : {}),
+    ...(runId !== undefined ? { runId } : {}),
+    ...(digest !== undefined ? { digest } : {}),
+  };
 }
 
 function httpRefusal(url: string, response: SurfaceFeedResponse): SurfaceFeedError {
@@ -895,8 +925,16 @@ export async function fetchSurfaceFeed<K extends SurfaceFeedKind>(
   } catch {
     invalidPayload('response', 'expected JSON');
   }
-  const { fetchedAt, items } = decodeEnvelope(kind, parsed);
-  return { kind, fetchedAt, url, props: decodeProps(kind, items) };
+  const { fetchedAt, items, sourceServerId, runId, digest } = decodeEnvelope(kind, parsed);
+  return {
+    kind,
+    fetchedAt,
+    url,
+    props: decodeProps(kind, items),
+    ...(sourceServerId !== undefined ? { sourceServerId } : {}),
+    ...(runId !== undefined ? { runId } : {}),
+    ...(digest !== undefined ? { digest } : {}),
+  };
 }
 
 const defaultScheduler: SurfaceFeedScheduler = {
