@@ -53,6 +53,8 @@ import {
   createFetchTransport,
   resolveSurfaceServiceConfig,
   saveSurfaceAtTarget,
+  type SurfacePublishTransport,
+  type SurfaceServiceConfig,
 } from '../core/surfaceSave';
 import {
   moveSurfaceAtTarget,
@@ -77,6 +79,13 @@ export interface SurfaceBuilderProps {
    * passes `previewLibrarySurface(storage, id)`, which reads without writing.
    */
   previewSurface?: (id: string) => SurfaceLibraryPreview;
+  /**
+   * Optional test seam for Save changes publish. When omitted, the service is
+   * read from VITE_SURFACE_SRV_URL as before.
+   */
+  publishService?: SurfaceServiceConfig | null;
+  /** Optional test seam for Save changes publish; defaults to fetch. */
+  publishTransport?: SurfacePublishTransport;
 }
 
 /**
@@ -112,6 +121,8 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
   vfs,
   onEmitDesignIR,
   previewSurface,
+  publishService,
+  publishTransport,
 }) => {
   const palette = useMemo(
     () => buildBuilderPalette(widgetAbsorptionService.getHarvestedWidgets()),
@@ -130,6 +141,12 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
   const [surfaceEntries, setSurfaceEntries] = useState<SurfaceSessionEntry[]>([]);
   const [activeSurfaceKey, setActiveSurfaceKey] = useState<string | null>(null);
   const [surfaceDirty, setSurfaceDirty] = useState(false);
+  const activeSurfaceKeyRef = useRef<string | null>(activeSurfaceKey);
+  activeSurfaceKeyRef.current = activeSurfaceKey;
+  const surfaceEntriesRef = useRef<SurfaceSessionEntry[]>(surfaceEntries);
+  surfaceEntriesRef.current = surfaceEntries;
+  const saveSequenceRef = useRef(0);
+  const saveTokensRef = useRef<Map<string, number>>(new Map());
   const commitActiveModel = (next: SurfaceLayoutModel, dirty = true): void => {
     setModel(next);
     store.save(next);
@@ -422,7 +439,9 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
    * Saves the edited model back to the active library surface. The target is
    * resolved once, from `activeLibraryId`; the save reuses that resolution and
    * refuses a target that disappeared. Publishing is best-effort and reported
-   * separately, so a missing service never loses the local save.
+   * separately, so a missing service never loses the local save. Completion is
+   * race-safe: switching surfaces or editing during the publish await must not
+   * move the active pointer or discard newer session edits.
    */
   const saveActiveLibraryEdits = () => {
     const storage = browserStorage();
@@ -436,29 +455,43 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     }
     const entryId = activeLibraryId;
     const entryKey = librarySessionKey(entryId);
-    const activeKeyAtStart = activeSurfaceKey;
+    const modelAtStart = model;
+    const token = ++saveSequenceRef.current;
+    saveTokensRef.current.set(entryKey, token);
+    const service = publishService !== undefined ? publishService : resolveSurfaceServiceConfig();
+    const transport = publishTransport ?? createFetchTransport();
     void (async () => {
       try {
-        const resolved = resolveSurfaceTarget(storage, model, librarySurfaceTarget(entryId), null);
-        const saved = await saveSurfaceAtTarget(storage, resolved, model, {
-          service: resolveSurfaceServiceConfig(),
-          transport: createFetchTransport(),
+        const resolved = resolveSurfaceTarget(storage, modelAtStart, librarySurfaceTarget(entryId), null);
+        const saved = await saveSurfaceAtTarget(storage, resolved, modelAtStart, {
+          service,
+          transport,
         });
-        setSurfaceEntries((entries) =>
-          entries.map((entry) =>
-            entry.key === entryKey
-              ? {
-                  ...entry,
-                  model,
-                  dirty: false,
-                  name: saved.entry.name,
-                  savedAt: saved.entry.savedAt,
-                }
-              : entry,
-          ),
-        );
-        if (activeKeyAtStart === entryKey) setSurfaceDirty(false);
-        refreshLibrary(storage, entryId);
+        if (saveTokensRef.current.get(entryKey) !== token) return;
+        const currentEntry = sessionEntryByKey(surfaceEntriesRef.current, entryKey);
+        if (currentEntry !== null) {
+          const modelChanged =
+            JSON.stringify(currentEntry.model) !== JSON.stringify(modelAtStart);
+          setSurfaceEntries((entries) =>
+            entries.map((entry) =>
+              entry.key === entryKey
+                ? {
+                    ...entry,
+                    model: modelChanged ? entry.model : modelAtStart,
+                    dirty: modelChanged,
+                    name: saved.entry.name,
+                    savedAt: saved.entry.savedAt,
+                  }
+                : entry,
+            ),
+          );
+          if (activeSurfaceKeyRef.current === entryKey && !modelChanged) {
+            setSurfaceDirty(false);
+          }
+        }
+        // Refresh the library list without moving the active pointer: the user
+        // may have switched to another surface or draft while publish was in flight.
+        setLibraryEntries(listLibrarySurfaces(storage));
         const publish =
           saved.publish.status === 'sent'
             ? 'published'
@@ -467,9 +500,10 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
           `Saved changes to "${saved.entry.name}" (${saved.entry.bundle.viewSpec.widgets.length} widget(s)); ${publish}.`,
         );
       } catch (caught) {
+        if (saveTokensRef.current.get(entryKey) !== token) return;
         if (caught instanceof SurfaceBuilderError && caught.code === 'LIBRARY_NOT_FOUND') {
           setSurfaceEntries((entries) => removeSurfaceSessionEntry(entries, entryKey));
-          if (activeKeyAtStart === entryKey) {
+          if (activeSurfaceKeyRef.current === entryKey) {
             resetToSeededCanvas(storage);
             setLibraryStatus('The active surface has been deleted from the library.');
           } else {

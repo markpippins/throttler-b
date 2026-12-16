@@ -16,7 +16,10 @@
  *    surface is opened, and can be switched back to;
  *  - DOM: session duplicate adds a copy without any storage write, and
  *    deleting the active library entry from storage then saving falls back to
- *    the seeded canvas with the ruled message.
+ *    the seeded canvas with the ruled message;
+ *  - DOM: a delayed publish race keeps the newly selected library or draft
+ *    surface active, and preserves newer edits and dirty state made during the
+ *    save await.
  */
 
 import { Window } from 'happy-dom';
@@ -464,6 +467,177 @@ export async function runSurfaceSessionConformance(): Promise<{
     logs.push('session/dom: seeded draft snapshot, session duplicate, orphan fallback');
   });
 
-  logs.push('surface/session: 3 groups passed');
+  // ── DOM: async Save changes race guards ───────────────────────────────────
+  await withDom(async (window) => {
+    const document = window.document as unknown as Document;
+    const { createRoot } = await import('react-dom/client');
+    const { flushSync } = await import('react-dom');
+    const { createElement } = await import('react');
+    const { SurfaceBuilder } = await import('../components/SurfaceBuilder');
+    const storage = window.localStorage as unknown as BuilderViewSpecStorage;
+
+    const tick = async () => {
+      for (let i = 0; i < 3; i += 1) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      }
+    };
+    const click = (selector: string) => {
+      const node = document.querySelector(selector) as HTMLElement | null;
+      ok(node !== null, `expected ${selector} to exist`);
+      node!.click();
+    };
+    const placedCount = () => document.querySelectorAll('[data-placed-role]').length;
+    const libraryActive = () => document.querySelector('[data-library-active]')?.textContent ?? '';
+    const sessionActive = () =>
+      document
+        .querySelector('[data-surface-session-active="true"]')
+        ?.getAttribute('data-surface-session-open') ?? '';
+    const sessionDirty = (key: string) =>
+      document
+        .querySelector(`[data-surface-session-open="${key}"]`)
+        ?.getAttribute('data-surface-session-dirty') ?? '';
+
+    const makeDeferredTransport = () => {
+      let releasePublish: (status: number) => void = () => {};
+      let markStarted: () => void = () => {};
+      const started = new Promise<void>((resolve) => {
+        markStarted = resolve;
+      });
+      const transport = async () => {
+        markStarted();
+        return await new Promise<{ status: number }>((resolve) => {
+          releasePublish = (status) => resolve({ status });
+        });
+      };
+      return { transport, started, release: (status: number) => releasePublish(status) };
+    };
+
+    const clearStorage = () => window.localStorage.clear();
+    const seedLibrary = (withBeta: boolean) => {
+      clearStorage();
+      if (withBeta) {
+        saveSurfaceToLibrary(storage, 'Beta Board', draft, '2026-12-16T02:00:00.000Z');
+      }
+      saveSurfaceToLibrary(storage, 'Alpha Board', draft, '2026-12-16T02:01:00.000Z');
+    };
+
+    const renderBuilder = async (transport?: () => Promise<{ status: number }>) => {
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const root = createRoot(container as unknown as Element);
+      const props =
+        transport === undefined
+          ? {}
+          : {
+              publishService: { baseUrl: 'http://surface.test' },
+              publishTransport: transport,
+            };
+      flushSync(() => root.render(createElement(SurfaceBuilder, props)));
+      await tick();
+      return { root, container };
+    };
+
+    // R1: switching to another library surface during publish keeps that selection.
+    {
+      seedLibrary(true);
+      const delayed = makeDeferredTransport();
+      const { root, container } = await renderBuilder(delayed.transport);
+      equal(sessionActive(), 'library:alpha-board', 'R1 starts on Alpha Board');
+      flushSync(() => click('[data-builder-region="main"]'));
+      flushSync(() => click('[data-palette-entry="relic-gestalt-pressure-tables"]'));
+      equal(placedCount(), 2, 'R1 Alpha Board has two placements before save');
+      equal(sessionDirty('library:alpha-board'), 'true', 'R1 Alpha Board is dirty before save');
+      flushSync(() => click('[data-library-save-edits]'));
+      await delayed.started;
+      flushSync(() => click('[data-library-open="beta-board"]'));
+      await tick();
+      equal(sessionActive(), 'library:beta-board', 'R1 switch selects Beta while publish is pending');
+      equal(placedCount(), 1, 'R1 Beta Board has one placement');
+      delayed.release(200);
+      await new Promise<void>((resolve) => setTimeout(resolve, 30));
+      await tick();
+      equal(
+        sessionActive(),
+        'library:beta-board',
+        'R1 completed publish does not move the session back to Alpha',
+      );
+      ok(libraryActive().includes('beta-board'), 'R1 active library pointer stays on Beta Board');
+      ok(!libraryActive().includes('alpha-board'), 'R1 active library pointer is not hijacked to Alpha Board');
+      equal(placedCount(), 1, 'R1 Beta Board canvas stays loaded');
+      equal(sessionDirty('library:alpha-board'), 'false', 'R1 saved Alpha entry is clean');
+      equal(
+        placementsOf(findLibrarySurface(storage, 'alpha-board').bundle.designIR.layoutTree),
+        2,
+        'R1 Alpha Board saved its two placements',
+      );
+      flushSync(() => root.unmount());
+      container.remove();
+      clearStorage();
+    }
+
+    // R2: switching to a session draft during publish keeps the draft active.
+    {
+      seedLibrary(false);
+      const delayed = makeDeferredTransport();
+      const { root, container } = await renderBuilder(delayed.transport);
+      equal(sessionActive(), 'library:alpha-board', 'R2 starts on Alpha Board');
+      flushSync(() => click('[data-surface-session-duplicate]'));
+      const draftButton = document.querySelector('[data-surface-session-kind="draft"]') as HTMLElement | null;
+      ok(draftButton !== null, 'R2 has a session draft to switch to');
+      const draftKey = draftButton!.getAttribute('data-surface-session-open') ?? '';
+      ok(draftKey.length > 0, 'R2 draft has a session key');
+      flushSync(() => click('[data-library-save-edits]'));
+      await delayed.started;
+      flushSync(() => draftButton!.click());
+      await tick();
+      equal(sessionActive(), draftKey, 'R2 draft becomes active while publish is pending');
+      ok(libraryActive().includes('active: none'), 'R2 draft switch clears the active library pointer');
+      delayed.release(200);
+      await new Promise<void>((resolve) => setTimeout(resolve, 30));
+      await tick();
+      equal(sessionActive(), draftKey, 'R2 completed publish keeps the draft selected');
+      ok(libraryActive().includes('active: none'), 'R2 completed publish does not restore the library pointer');
+      flushSync(() => root.unmount());
+      container.remove();
+      clearStorage();
+    }
+
+    // R3: editing the saved surface during publish keeps the newer model and dirty flag.
+    {
+      seedLibrary(false);
+      const delayed = makeDeferredTransport();
+      const { root, container } = await renderBuilder(delayed.transport);
+      equal(sessionActive(), 'library:alpha-board', 'R3 starts on Alpha Board');
+      flushSync(() => click('[data-library-save-edits]'));
+      await delayed.started;
+      flushSync(() => click('[data-builder-region="main"]'));
+      flushSync(() => click('[data-palette-entry="relic-gestalt-pressure-tables"]'));
+      equal(placedCount(), 2, 'R3 newer edit adds a second placement during publish');
+      equal(sessionDirty('library:alpha-board'), 'true', 'R3 newer edit is dirty');
+      delayed.release(200);
+      await new Promise<void>((resolve) => setTimeout(resolve, 30));
+      await tick();
+      equal(placedCount(), 2, 'R3 completed publish keeps the newer model');
+      equal(sessionDirty('library:alpha-board'), 'true', 'R3 completed publish keeps the newer edit dirty');
+      equal(
+        placementsOf(findLibrarySurface(storage, 'alpha-board').bundle.designIR.layoutTree),
+        1,
+        'R3 completed publish saved only the pre-edit snapshot',
+      );
+      ok(
+        (document.querySelector('[data-library-status]')?.textContent ?? '').startsWith(
+          'Saved changes to "Alpha Board"',
+        ),
+        'R3 save still reports the completed save',
+      );
+      flushSync(() => root.unmount());
+      container.remove();
+      clearStorage();
+    }
+
+    logs.push('session/dom: delayed Save changes race guards (surface, draft, concurrent edit)');
+  });
+
+  logs.push('surface/session: 4 groups passed');
   return { allPassed: true, logs };
 }
