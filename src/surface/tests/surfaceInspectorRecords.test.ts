@@ -166,6 +166,16 @@ function feedOptions(
   return { transport, scheduler };
 }
 
+function pendingFeedOptions(): SurfaceFeedMountOptions {
+  const scheduler: SurfaceFeedScheduler = {
+    set: () => 1,
+    clear: () => {},
+  };
+  const transport: SurfaceFeedTransport = () =>
+    new Promise<{ status: number; body: string }>(() => {});
+  return { transport, scheduler };
+}
+
 function buttons(root: ParentNode): HTMLButtonElement[] {
   return Array.from(root.querySelectorAll<HTMLButtonElement>('button'));
 }
@@ -283,6 +293,8 @@ export async function runSurfaceInspectorRecordsConformance(): Promise<{
     equal(Object.keys(demo.provenance).length, 0, 'demo record carries no provenance');
     equal(demo.feedKind, null, 'demo record carries no live feed kind');
     equal(demo.version, 1, 'saved record version is 1');
+    equal(demo.name, 'GovernedDirector 2026-12-16T08:00:00.000Z', 'saved record preserves supplied name');
+    ok(!('lineageDigest' in demo), 'saved record omits absent lineageDigest');
     equal(demo.savedAt, ISO, 'saved record stores the supplied timestamp');
     ok(demo.id.startsWith('governeddirector-'), 'record id is a slug of the name');
     const storedAfterDemo = savedDocumentLike(empty);
@@ -298,11 +310,13 @@ export async function runSurfaceInspectorRecordsConformance(): Promise<{
         envelope: 'live',
         properties: { sourceServerId: 'feed-srv-1' },
         provenance: { sourceServerId: 'feed-srv-1' },
+        lineageDigest: 'sha256:live-lineage-digest',
         feedKind: 'relic-hierarchy-navigator',
       },
       ISO,
     );
     equal(live.envelope, 'live', 'live record keeps the live envelope');
+    equal(live.lineageDigest, 'sha256:live-lineage-digest', 'live record preserves supplied lineageDigest');
     equal(live.provenance.sourceServerId, 'feed-srv-1', 'live record carries its source id');
     equal(
       live.provenance.runId,
@@ -537,7 +551,13 @@ export async function runSurfaceInspectorRecordsConformance(): Promise<{
         copied.length = 0;
         flushSync(() => copyButtons[0]!.click());
         equal(copied[0], 'feed-srv-42', 'Feed Provenance copy copies sourceServerId');
+        flushSync(() => copyButtons[1]!.click());
+        equal(copied[1], 'feed-run-7', 'Feed Provenance copy copies runId');
+        flushSync(() => copyButtons[2]!.click());
+        equal(copied[2], 'sha256:livefeeddigest', 'Feed Provenance copy copies digest');
 
+        const entityName = inspector.querySelector('h3')?.textContent?.trim() ?? '';
+        ok(entityName.length > 0, 'inspector header shows the selected entity name');
         const saveButton = container.querySelector<HTMLButtonElement>(
           '[data-testid="inspector-save-record"]',
         );
@@ -561,6 +581,11 @@ export async function runSurfaceInspectorRecordsConformance(): Promise<{
         ok(
           typeof liveRecord.savedAt === 'string' && !Number.isNaN(Date.parse(String(liveRecord.savedAt))),
           'live record savedAt is an ISO timestamp',
+        );
+        equal(
+          liveRecord.name,
+          `${entityName} ${String(liveRecord.savedAt)}`,
+          'saved record name combines the selected entity name and savedAt',
         );
         ok(
           (liveRecord.properties as Record<string, unknown>).sourceServerId === 'feed-srv-42',
@@ -615,6 +640,42 @@ export async function runSurfaceInspectorRecordsConformance(): Promise<{
         logs.push(
           'dom: generative selection carries full live provenance, copy works, saves append truthfully',
         );
+      } finally {
+        flushSync(() => root.unmount());
+        container.remove();
+        window.localStorage.clear();
+      }
+    }
+
+    // ── DOM 2b: direct inspector save preserves optional lineageDigest ──
+    {
+      window.localStorage.clear();
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const root = createRoot(container);
+      try {
+        const entity = {
+          id: 's_lineage',
+          name: 'Lineage Digest Entity',
+          type: 'aegis-state' as const,
+          envelope: 'demo' as const,
+          properties: {},
+          lineageDigest: 'sha256:direct-lineage-digest',
+        };
+        flushSync(() => {
+          root.render(createElement(UniversalContextInspector, { entity }));
+        });
+        await settle();
+        const saveButton = container.querySelector<HTMLButtonElement>(
+          '[data-testid="inspector-save-record"]',
+        );
+        ok(saveButton, 'Save Record button present on direct inspector render');
+        flushSync(() => saveButton!.click());
+        await settle();
+        const record = savedDocument(window).records[0]!;
+        equal(record.name, `Lineage Digest Entity ${String(record.savedAt)}`, 'direct inspector save names the record');
+        equal(record.lineageDigest, 'sha256:direct-lineage-digest', 'direct inspector save preserves lineageDigest');
+        logs.push('dom: direct inspector save keeps name and lineageDigest');
       } finally {
         flushSync(() => root.unmount());
         container.remove();
@@ -719,6 +780,72 @@ export async function runSurfaceInspectorRecordsConformance(): Promise<{
         equal(Object.keys(record.provenance as Record<string, unknown>).length, 0, 'demo record has no provenance fields');
         equal(record.feedKind, null, 'demo record has no live feed kind');
         logs.push('dom: not-live feed keeps generative selection demo and provenance-free');
+      } finally {
+        flushSync(() => root.unmount());
+        container.remove();
+        window.localStorage.clear();
+      }
+    }
+
+    // ── DOM 4b: loading feed keeps generative selection demo and shows loading caption ──
+    {
+      window.localStorage.clear();
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const root = createRoot(container);
+      try {
+        flushSync(() => {
+          root.render(createElement(SurfaceRecomposedView, { feedOptions: pendingFeedOptions() }));
+        });
+        await settle();
+        const relicTab = buttonContaining(container, 'Relic Inventory');
+        ok(relicTab, 'Relic Inventory tab present');
+        flushSync(() => relicTab!.click());
+        await settle();
+        const entry = container.querySelector<HTMLButtonElement>(
+          '[data-relic-entry="relic-hierarchy-navigator"]',
+        );
+        ok(entry, 'hierarchy relic entry present');
+        flushSync(() => entry!.click());
+        await settle(20);
+        ok(
+          container.querySelector('[data-caption="feed-loading"]') !== null,
+          'loading feed shows the loading caption',
+        );
+        ok(
+          container.querySelector('[data-relic-binding="loading"]') !== null,
+          'loading feed stays in the loading binding',
+        );
+        ok(
+          container.querySelector('[data-relic-binding="refusal"]') === null,
+          'loading feed is not rendered as refusal',
+        );
+
+        const unified = container.querySelector<HTMLButtonElement>('#tab-unified-toolspace');
+        ok(unified, 'Unified toolspace tab present');
+        flushSync(() => unified!.click());
+        await settle();
+        const generative = buttonContaining(container, 'AI Vocabulary Studio');
+        ok(generative, 'AI Vocabulary Studio mode button present');
+        flushSync(() => generative!.click());
+        await settle();
+        const node = container.querySelector('[data-node="true"]');
+        ok(node, 'generative viewer renders a selectable entity while loading');
+        flushSync(() => dispatchMouseDown(window, node!));
+        await settle();
+
+        const inspector = inspectorOf(container);
+        equal(envelopeOf(container), 'demo', 'loading feed generative selection stays demo');
+        equal(
+          inspector.querySelector('[data-testid="inspector-feed-provenance"]'),
+          null,
+          'loading feed renders no Feed Provenance card',
+        );
+        const text = inspector.textContent ?? '';
+        ok(!text.includes('sourceServerId'), 'loading feed shows no sourceServerId key name');
+        ok(!text.includes('runId'), 'loading feed shows no runId key name');
+        ok(!text.includes('digest'), 'loading feed shows no digest key name');
+        logs.push('dom: loading feed stays demo, provenance-free, with the loading caption');
       } finally {
         flushSync(() => root.unmount());
         container.remove();
@@ -860,6 +987,9 @@ export async function runSurfaceInspectorRecordsConformance(): Promise<{
           ok(!text.includes('live-srv-structural'), `${label} selection shows no real source`);
           ok(!text.includes('live-run-structural'), `${label} selection shows no real run id`);
           ok(!text.includes('sha256:structuraldigest'), `${label} selection shows no real digest`);
+          ok(!text.includes('sourceServerId'), `${label} selection shows no sourceServerId key name`);
+          ok(!text.includes('runId'), `${label} selection shows no runId key name`);
+          ok(!text.includes('digest'), `${label} selection shows no digest key name`);
         };
 
         const navItem = exactTextDiv(container, 'App.tsx');
