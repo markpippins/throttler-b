@@ -40,18 +40,18 @@ const SectionProvenanceFooter: React.FC<{ section: GenerativeSectionProvenance }
       data-stroke-pattern={themeStateToken.strokePattern}
       data-state-token={compiledStateToken}
     >
-      <div className="flex items-center gap-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <span aria-hidden="true">{themeStateToken.glyph}</span>
         <span
-          className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${themeStateToken.badgeClass}`}
+          className={`shrink-0 whitespace-nowrap px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${themeStateToken.badgeClass}`}
         >
           {treatment.statusBadge}
         </span>
-        <span className="font-semibold" style={{ color: themeStateToken.color }}>
+        <span className="min-w-0 break-words font-semibold" style={{ color: themeStateToken.color }}>
           [{caption}]
         </span>
       </div>
-      <div className="flex items-center gap-2 text-[9px] opacity-80">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 break-all text-[9px] opacity-80">
         <span>role={roleId}</span>
         <span>·</span>
         <span>cap={capabilityId}</span>
@@ -154,14 +154,14 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
       {/* Header Prompt Form */}
       <div className="p-3.5 bg-[rgb(var(--color-surface-muted))] border-b border-[rgb(var(--color-border-base))] space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-emerald-500" />
-            <span className="text-xs font-semibold">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <Sparkles className="w-4 h-4 shrink-0 text-emerald-500" />
+            <span className="min-w-0 break-words text-xs font-semibold">
               Generative ViewSpec Vocabulary (DesignIR → ViewSpec AST Compiler)
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
             {/* Envelope / ServerStatus Simulator Controls (Condition 1 / EAC-4) */}
             <select
               aria-label="Epistemic Envelope"
@@ -174,7 +174,7 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
                 setSelectedEnvelope(env);
                 setSelectedStatus(st);
               }}
-              className="px-2 py-0.5 rounded bg-[rgb(var(--color-surface-input))] border border-[rgb(var(--color-border-input))] text-[10px] font-mono"
+              className="max-w-full px-2 py-0.5 rounded bg-[rgb(var(--color-surface-input))] border border-[rgb(var(--color-border-input))] text-[10px] font-mono"
             >
               <option value="live:complete">🟢 LIVE · complete</option>
               <option value="degraded:stale">⚠️ DEGRADED · stale</option>
@@ -185,11 +185,11 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
             </select>
 
             {/* Inspection Mode Switcher */}
-            <div className="flex items-center gap-0.5 bg-[rgb(var(--color-surface-base))] p-0.5 rounded-lg border border-[rgb(var(--color-border-base))] text-[10px] font-mono">
+            <div className="flex max-w-full flex-wrap items-center gap-0.5 bg-[rgb(var(--color-surface-base))] p-0.5 rounded-lg border border-[rgb(var(--color-border-base))] text-[10px] font-mono">
               <button
                 type="button"
                 onClick={() => setViewMode('rendered')}
-                className={`px-2 py-0.5 rounded ${
+                className={`whitespace-nowrap px-2 py-0.5 rounded ${
                   viewMode === 'rendered'
                     ? 'bg-emerald-600 text-white font-semibold'
                     : 'text-[rgb(var(--color-text-muted))]'
@@ -200,7 +200,7 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
               <button
                 type="button"
                 onClick={() => setViewMode('viewspec-ast')}
-                className={`px-2 py-0.5 rounded flex items-center gap-1 ${
+                className={`whitespace-nowrap px-2 py-0.5 rounded flex items-center gap-1 ${
                   viewMode === 'viewspec-ast'
                     ? 'bg-emerald-600 text-white font-semibold'
                     : 'text-[rgb(var(--color-text-muted))]'
@@ -212,7 +212,7 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
               <button
                 type="button"
                 onClick={() => setViewMode('design-ir')}
-                className={`px-2 py-0.5 rounded flex items-center gap-1 ${
+                className={`whitespace-nowrap px-2 py-0.5 rounded flex items-center gap-1 ${
                   viewMode === 'design-ir'
                     ? 'bg-emerald-600 text-white font-semibold'
                     : 'text-[rgb(var(--color-text-muted))]'
@@ -226,8 +226,8 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
         </div>
 
         {/* Input Form */}
-        <form onSubmit={handleGenerate} className="flex items-center gap-2">
-          <div className="relative flex-1">
+        <form onSubmit={handleGenerate} className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-0 flex-1 basis-[180px]">
             <input
               type="text"
               value={prompt}
@@ -239,7 +239,7 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
           <button
             type="submit"
             disabled={isGenerating}
-            className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm"
+            className="shrink-0 whitespace-nowrap px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm"
           >
             {isGenerating ? (
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -251,7 +251,7 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
         </form>
 
         {/* Quick Sample Query Buttons */}
-        <div className="flex items-center gap-1.5 overflow-x-auto text-[11px] pt-0.5">
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] pt-0.5">
           <span className="text-[rgb(var(--color-text-muted))] font-mono text-[10px]">
             Quick Presets:
           </span>
@@ -264,7 +264,7 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
                 'complete'
               )
             }
-            className="px-2 py-0.5 rounded-lg bg-[rgb(var(--color-surface-base))] hover:bg-[rgb(var(--color-surface-hover))] border border-[rgb(var(--color-border-base))] font-mono text-[10px] flex items-center gap-1"
+            className="max-w-full break-words px-2 py-0.5 rounded-lg bg-[rgb(var(--color-surface-base))] hover:bg-[rgb(var(--color-surface-hover))] border border-[rgb(var(--color-border-base))] font-mono text-[10px] flex items-center gap-1"
           >
             <Shield className="w-3 h-3 text-emerald-500" />
             Aegis State Machine (LIVE)
@@ -278,7 +278,7 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
                 'complete'
               )
             }
-            className="px-2 py-0.5 rounded-lg bg-[rgb(var(--color-surface-base))] hover:bg-[rgb(var(--color-surface-hover))] border border-[rgb(var(--color-border-base))] font-mono text-[10px]"
+            className="max-w-full break-words px-2 py-0.5 rounded-lg bg-[rgb(var(--color-surface-base))] hover:bg-[rgb(var(--color-surface-hover))] border border-[rgb(var(--color-border-base))] font-mono text-[10px]"
           >
             Composite Metrics (Per-Section Provenance)
           </button>
@@ -287,7 +287,7 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
             onClick={() =>
               setSampleQuery('Show me conduit plan kanban under stale telemetry', 'degraded', 'stale')
             }
-            className="px-2 py-0.5 rounded-lg bg-[rgb(var(--color-surface-base))] hover:bg-[rgb(var(--color-surface-hover))] border border-[rgb(var(--color-border-base))] font-mono text-[10px]"
+            className="max-w-full break-words px-2 py-0.5 rounded-lg bg-[rgb(var(--color-surface-base))] hover:bg-[rgb(var(--color-surface-hover))] border border-[rgb(var(--color-border-base))] font-mono text-[10px]"
           >
             Degraded Stale Board
           </button>
@@ -296,7 +296,7 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
             onClick={() =>
               setSampleQuery('Show me refused governance telemetry stream', 'live', 'refusal')
             }
-            className="px-2 py-0.5 rounded-lg bg-[rgb(var(--color-surface-base))] hover:bg-[rgb(var(--color-surface-hover))] border border-[rgb(var(--color-border-base))] font-mono text-[10px]"
+            className="max-w-full break-words px-2 py-0.5 rounded-lg bg-[rgb(var(--color-surface-base))] hover:bg-[rgb(var(--color-surface-hover))] border border-[rgb(var(--color-border-base))] font-mono text-[10px]"
           >
             Live Refusal (F-1)
           </button>
@@ -309,18 +309,18 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
         <div
           className={`flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl font-mono text-xs ${primaryStateToken.border} ${primaryStateToken.surfaceTint}`}
         >
-          <div className="flex items-center gap-2">
-            <span aria-hidden="true" className="text-sm">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span aria-hidden="true" className="shrink-0 text-sm">
               {primaryStateToken.glyph}
             </span>
-            <span className="font-bold">{activeInstance.title}</span>
+            <span className="min-w-0 break-words font-bold">{activeInstance.title}</span>
             <span
-              className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${primaryStateToken.badgeClass}`}
+              className={`shrink-0 whitespace-nowrap px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${primaryStateToken.badgeClass}`}
             >
               {primarySection?.treatment.statusBadge || activeInstance.envelope.toUpperCase()}
             </span>
           </div>
-          <div className="flex items-center gap-2 text-[10px]">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 break-words text-[10px]">
             <span>Theme: {activeTheme.name}</span>
             <span>·</span>
             <span>Stroke: {primaryStateToken.strokePattern}</span>
@@ -403,7 +403,7 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
                     <div className="text-[11px] font-mono font-bold uppercase tracking-wider">
                       {activeInstance.sections[0]?.title || 'Composite Section A — Gauges'}
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,110px),1fr))] gap-3">
                       {activeInstance.metricsPayload.gauges.map((g, idx) => (
                         <div
                           key={idx}

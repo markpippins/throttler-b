@@ -518,19 +518,19 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* TAB 0: UNIFIED TOOLSPACE & CANVAS ENGINE (Phase 2 Master Shell) */}
         {activeTab === 'unified-toolspace' && (
-          <div className="flex-1 flex flex-col overflow-hidden">
+          <div className="flex-1 flex flex-col min-h-0 overflow-y-auto xl:overflow-hidden">
             {/* Toolspace Sub-Header Controls */}
-            <div className="px-4 py-2 bg-slate-950/80 border-b border-slate-800 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="flex items-center gap-1.5 text-xs font-mono text-slate-300">
+            <div className="px-4 py-2 bg-slate-950/80 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-mono text-slate-300">
                   <Workflow className="w-4 h-4 text-emerald-400" />
                   <span className="font-bold text-slate-100">Unified Canvas Engine</span>
                 </div>
-                <div className="h-4 w-px bg-slate-800" />
-                <div className="flex items-center gap-1 bg-slate-900 p-0.5 rounded-lg border border-slate-800">
+                <div className="hidden h-4 w-px shrink-0 bg-slate-800 xl:block" />
+                <div className="flex max-w-full flex-wrap items-center gap-1 bg-slate-900 p-0.5 rounded-lg border border-slate-800">
                   <button
                     onClick={() => setCanvasViewMode('diagram')}
-                    className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+                    className={`px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap transition-colors ${
                       canvasViewMode === 'diagram'
                         ? 'bg-emerald-600 text-white font-semibold shadow'
                         : 'text-slate-400 hover:text-slate-200'
@@ -540,7 +540,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                   </button>
                   <button
                     onClick={() => setCanvasViewMode('aegis')}
-                    className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+                    className={`px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap transition-colors ${
                       canvasViewMode === 'aegis' || canvasViewMode === 'uml'
                         ? 'bg-emerald-600 text-white font-semibold shadow'
                         : 'text-slate-400 hover:text-slate-200'
@@ -550,7 +550,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                   </button>
                   <button
                     onClick={() => setCanvasViewMode('generative')}
-                    className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+                    className={`px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap transition-colors ${
                       canvasViewMode === 'generative'
                         ? 'bg-emerald-600 text-white font-semibold shadow'
                         : 'text-slate-400 hover:text-slate-200'
@@ -561,20 +561,20 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 text-xs font-mono">
-                <span className="text-slate-500">
+              <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-mono">
+                <span className="min-w-0 break-words text-slate-500">
                   Perceptual Channels: Double = Governance · Dashed = Sandbox · Single = Layout
                 </span>
-                <span className="px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 font-bold text-[10px]">
+                <span className="shrink-0 whitespace-nowrap px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 font-bold text-[10px]">
                   LIVE WITNESSED
                 </span>
               </div>
             </div>
 
             {/* Tripartite Master Workspace */}
-            <div className="flex-1 flex overflow-hidden">
+            <div className="flex flex-col xl:flex-1 xl:min-h-0 xl:flex-row xl:overflow-hidden">
               {/* Left: Universal Multimodal Navigator */}
-              <div className="w-72 border-r border-slate-800 bg-slate-950/40 p-2 overflow-y-auto shrink-0 flex flex-col">
+              <div className="flex w-full min-w-0 shrink-0 flex-col border-b border-slate-800 bg-slate-950/40 p-2 xl:w-72 xl:min-w-0 xl:shrink xl:border-b-0 xl:border-r xl:overflow-y-auto">
                 <UniversalNavigator
                   selectedId={inspectedEntity?.id}
                   onSelect={(item) => {
@@ -598,7 +598,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
               </div>
 
               {/* Center: High-Performance Canvas Surface */}
-              <div className="flex-1 p-3 bg-slate-950/20 overflow-hidden flex flex-col">
+              <div className="flex w-full min-w-0 flex-none flex-col overflow-hidden bg-slate-950/20 p-3 min-h-[420px] xl:min-h-0 xl:min-w-[300px] xl:flex-1">
                 {canvasViewMode === 'diagram' ? (
                   <DiagramSurface
                     height="100%"
@@ -751,7 +751,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
               </div>
 
               {/* Right: Universal Context Inspector */}
-              <div className="w-80 border-l border-slate-800 bg-slate-950/40 p-2 overflow-y-auto shrink-0">
+              <div className="w-full min-w-0 shrink-0 border-t border-slate-800 bg-slate-950/40 p-2 xl:w-80 xl:min-w-0 xl:shrink xl:border-t-0 xl:border-l xl:overflow-y-auto">
                 <UniversalContextInspector
                   entity={inspectedEntity}
                   onMutationCommitted={(id, newName) => {

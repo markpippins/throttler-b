@@ -351,65 +351,70 @@ export const DiagramSurface: React.FC<DiagramSurfaceProps> = ({
         }}
       />
 
-      {/* Floating Canvas Controls */}
-      <div className="absolute top-4 right-4 z-40 flex items-center gap-1.5 bg-slate-900/90 border border-slate-800 rounded-xl p-1 shadow-xl backdrop-blur-md">
-        <button
-          onClick={handleAutoArrange}
-          className="flex items-center gap-1 px-2.5 py-1 text-slate-300 hover:text-emerald-300 hover:bg-slate-800 rounded-lg text-xs font-mono transition-colors"
-          title="Auto-Arrange Layout"
-        >
-          <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-          <span>Auto-Arrange</span>
-        </button>
-        <button
-          onClick={() => setGridSnap(!gridSnap)}
-          className={`flex items-center gap-1 px-2 py-1 text-xs font-mono rounded-lg transition-colors ${
-            gridSnap ? 'bg-emerald-600/30 text-emerald-300 border border-emerald-500/30' : 'text-slate-400 hover:text-slate-200'
-          }`}
-          title="Toggle Grid Snapping"
-        >
-          <Grid className="w-3.5 h-3.5" />
-          <span>Grid</span>
-        </button>
-        <div className="h-4 w-px bg-slate-800" />
+      {/* Top Overlay Bars */}
+      <div className="pointer-events-none absolute top-4 left-4 right-4 z-40 flex flex-wrap items-start justify-between gap-2">
+        {/* Epistemic Authority Header Legend */}
+        <div className="pointer-events-auto flex max-w-full min-w-0 flex-wrap items-center gap-2 bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-1.5 shadow-xl backdrop-blur-md text-xs font-mono">
+          <Layers className="w-4 h-4 shrink-0 text-emerald-400" />
+          <span className="whitespace-nowrap font-semibold text-slate-200">Diagram Surface</span>
+          <span className="shrink-0 whitespace-nowrap text-[10px] uppercase px-1.5 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 font-bold">
+            {envelope}
+          </span>
+          <span className="flex min-w-0 items-start gap-1 border-l border-slate-700/80 pl-2 text-[10px] text-slate-400">
+            <Move className="mt-0.5 w-3 h-3 shrink-0 text-emerald-400" />
+            <span className="min-w-0 break-words">
+              Drag container or node to rearrange · Canvas drag to pan
+            </span>
+          </span>
+        </div>
 
-        <button
-          onClick={() => setZoom((z) => Math.min(3.0, z + 0.15))}
-          className="p-1.5 text-slate-400 hover:text-slate-100 hover:bg-slate-800 rounded-lg transition-colors"
-          title="Zoom In"
-        >
-          <ZoomIn className="w-4 h-4" />
-        </button>
-        <button
-          onClick={() => setZoom((z) => Math.max(0.2, z - 0.15))}
-          className="p-1.5 text-slate-400 hover:text-slate-100 hover:bg-slate-800 rounded-lg transition-colors"
-          title="Zoom Out"
-        >
-          <ZoomOut className="w-4 h-4" />
-        </button>
-        <button
-          onClick={handleResetLayout}
-          className="p-1.5 text-slate-400 hover:text-slate-100 hover:bg-slate-800 rounded-lg transition-colors"
-          title="Reset Layout & View"
-        >
-          <RotateCcw className="w-4 h-4" />
-        </button>
-        <span className="text-[11px] font-mono font-medium text-slate-400 px-1.5">
-          {Math.round(zoom * 100)}%
-        </span>
-      </div>
+        {/* Floating Canvas Controls */}
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1.5 bg-slate-900/90 border border-slate-800 rounded-xl p-1 shadow-xl backdrop-blur-md">
+          <button
+            onClick={handleAutoArrange}
+            className="flex items-center gap-1 whitespace-nowrap px-2.5 py-1 text-slate-300 hover:text-emerald-300 hover:bg-slate-800 rounded-lg text-xs font-mono transition-colors"
+            title="Auto-Arrange Layout"
+          >
+            <Sparkles className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+            <span>Auto-Arrange</span>
+          </button>
+          <button
+            onClick={() => setGridSnap(!gridSnap)}
+            className={`flex items-center gap-1 whitespace-nowrap px-2 py-1 text-xs font-mono rounded-lg transition-colors ${
+              gridSnap ? 'bg-emerald-600/30 text-emerald-300 border border-emerald-500/30' : 'text-slate-400 hover:text-slate-200'
+            }`}
+            title="Toggle Grid Snapping"
+          >
+            <Grid className="w-3.5 h-3.5 shrink-0" />
+            <span>Grid</span>
+          </button>
+          <div className="hidden h-4 w-px bg-slate-800 xl:block" />
 
-      {/* Epistemic Authority Header Legend */}
-      <div className="absolute top-4 left-4 z-40 flex items-center gap-2 bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-1.5 shadow-xl backdrop-blur-md text-xs font-mono">
-        <Layers className="w-4 h-4 text-emerald-400" />
-        <span className="font-semibold text-slate-200">Diagram Surface</span>
-        <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 font-bold">
-          {envelope}
-        </span>
-        <span className="text-[10px] text-slate-400 pl-2 flex items-center gap-1 border-l border-slate-700/80">
-          <Move className="w-3 h-3 text-emerald-400" />
-          Drag container or node to rearrange · Canvas drag to pan
-        </span>
+          <button
+            onClick={() => setZoom((z) => Math.min(3.0, z + 0.15))}
+            className="shrink-0 p-1.5 text-slate-400 hover:text-slate-100 hover:bg-slate-800 rounded-lg transition-colors"
+            title="Zoom In"
+          >
+            <ZoomIn className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => setZoom((z) => Math.max(0.2, z - 0.15))}
+            className="shrink-0 p-1.5 text-slate-400 hover:text-slate-100 hover:bg-slate-800 rounded-lg transition-colors"
+            title="Zoom Out"
+          >
+            <ZoomOut className="w-4 h-4" />
+          </button>
+          <button
+            onClick={handleResetLayout}
+            className="shrink-0 p-1.5 text-slate-400 hover:text-slate-100 hover:bg-slate-800 rounded-lg transition-colors"
+            title="Reset Layout & View"
+          >
+            <RotateCcw className="w-4 h-4" />
+          </button>
+          <span className="whitespace-nowrap text-[11px] font-mono font-medium text-slate-400 px-1.5">
+            {Math.round(zoom * 100)}%
+          </span>
+        </div>
       </div>
 
       {/* Interactive Canvas Transform Layer */}
