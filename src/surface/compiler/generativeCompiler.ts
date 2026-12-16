@@ -174,11 +174,11 @@ export function formatSectionProvenanceCaption(params: {
   }
 
   if (envelope === 'degraded' || serverStatus === 'stale' || serverStatus === 'drift' || serverStatus === 'duplicate_retry') {
-    const anchor = runId ? `runId=${runId}` : `digest=${digest || 'sha256-pending'}`;
+    const anchor = runId ? `runId=${runId}` : digest ? `digest=${digest}` : 'anchor=unavailable';
     return `DEGRADED (${serverStatus.toUpperCase()}) · source=${sourceServerId} · ${anchor} · generatedAt=${generatedAt}`;
   }
 
-  const anchor = runId ? `runId=${runId}` : `digest=${digest || 'sha256-4b8a'}`;
+  const anchor = runId ? `runId=${runId}` : digest ? `digest=${digest}` : 'anchor=unavailable';
   return `LIVE · source=${sourceServerId} · ${anchor} · generatedAt=${generatedAt}`;
 }
 
@@ -367,7 +367,7 @@ export class GenerativeViewSpecCompiler {
    */
   public compileQuery(
     query: string,
-    envelopeOrOptions: EpistemicEnvelope | GenerativeCompileOptions = 'live'
+    envelopeOrOptions: EpistemicEnvelope | GenerativeCompileOptions = 'demo'
   ): GenerativeWidgetInstance {
     const opts: GenerativeCompileOptions =
       typeof envelopeOrOptions === 'string'
@@ -379,7 +379,7 @@ export class GenerativeViewSpecCompiler {
     const generatedAt = opts.generatedAt || new Date().toISOString();
 
     // Detect envelope / status overrides from query keywords if not explicitly passed
-    let envelope: EpistemicEnvelope = opts.envelope || 'live';
+    let envelope: EpistemicEnvelope = opts.envelope || 'demo';
     let serverStatus: WitnessedServerStatus = opts.serverStatus || 'complete';
     let refusalReason = opts.refusalReason;
 
@@ -430,8 +430,8 @@ export class GenerativeViewSpecCompiler {
             { name: 'candidate_name', type: 'String', value: '"target.sol"' },
           ],
           invariants: [
-            { id: 'inv_1', name: 'Inv_TypeOK', formula: 'state \\in ValidStates', satisfied: true },
-            { id: 'inv_2', name: 'Inv_NoStaleReceipt', formula: 'active_receipt = NULL', satisfied: true },
+            { id: 'inv_1', name: 'Inv_TypeOK', formula: 'state \\in ValidStates' },
+            { id: 'inv_2', name: 'Inv_NoStaleReceipt', formula: 'active_receipt = NULL' },
           ],
         },
         {
@@ -446,11 +446,11 @@ export class GenerativeViewSpecCompiler {
           tlaPredicate: 'state = "evaluating" /\\ CheckGuardsRunning(candidate_name)',
           variables: [
             { name: 'state', type: 'String', value: '"evaluating"' },
-            { name: 'guard_evals', type: 'Set(GuardVerdict)', value: '{g1: true, g2: true, g3: true}' },
-            { name: 'vision_readset', type: 'Snapshot', value: 'Ref(0x89ab...)' },
+            { name: 'guard_evals', type: 'Set(GuardVerdict)', value: '{g1: UNSET, g2: UNSET, g3: UNSET}' },
+            { name: 'vision_readset', type: 'Snapshot', value: 'UNSET' },
           ],
           invariants: [
-            { id: 'inv_3', name: 'Inv_ConstitutionalGuards', formula: '\\A g \\in SolScriptGuards : Satisfies(g)', satisfied: true },
+            { id: 'inv_3', name: 'Inv_ConstitutionalGuards', formula: '\\A g \\in SolScriptGuards : Satisfies(g)' },
           ],
         },
         {
@@ -465,12 +465,12 @@ export class GenerativeViewSpecCompiler {
           tlaPredicate: 'state = "peb_admitted" /\\ active_receipt # NULL',
           variables: [
             { name: 'state', type: 'String', value: '"peb_admitted"' },
-            { name: 'active_receipt', type: 'CryptographicReceipt', value: 'sha256:4f9e...20b1' },
-            { name: 'admission_nonce', type: 'Nat', value: '1048576' },
+            { name: 'active_receipt', type: 'CryptographicReceipt', value: 'UNSET' },
+            { name: 'admission_nonce', type: 'Nat', value: 'UNSET' },
           ],
           invariants: [
-            { id: 'inv_4', name: 'Inv_SignedAuthority', formula: 'ValidAdmissionReceipt(active_receipt)', satisfied: true },
-            { id: 'inv_5', name: 'Inv_ImmutableSnapshot', formula: 'ReadSetChecksumUnchanged(vision_readset)', satisfied: true },
+            { id: 'inv_4', name: 'Inv_SignedAuthority', formula: 'ValidAdmissionReceipt(active_receipt)' },
+            { id: 'inv_5', name: 'Inv_ImmutableSnapshot', formula: 'ReadSetChecksumUnchanged(vision_readset)' },
           ],
         },
         {
@@ -489,7 +489,7 @@ export class GenerativeViewSpecCompiler {
             { name: 'transaction_epoch', type: 'Nat', value: '42' },
           ],
           invariants: [
-            { id: 'inv_6', name: 'Inv_AtomicCommit', formula: 'storage_synced = TRUE /\\ FileExists(candidate_name)', satisfied: true },
+            { id: 'inv_6', name: 'Inv_AtomicCommit', formula: 'storage_synced = TRUE /\\ FileExists(candidate_name)' },
           ],
         },
       ];
@@ -580,7 +580,7 @@ export class GenerativeViewSpecCompiler {
         title: 'Aegis State Machine & TLA+ Formal Specification',
         widgetType: 'aegis-state-machine',
         explanation:
-          'Compiled governed DesignIR via @nexus/projection-core into an interactive Aegis State Machine AST with TLA+ specifications and TLC model checking validation (4,892 states explored, zero deadlocks).',
+          'Compiled governed DesignIR via @nexus/projection-core into an interactive Aegis State Machine AST with TLA+ specifications.',
         designIr,
         generatedAt,
         themeId: opts.themeId,
@@ -591,9 +591,9 @@ export class GenerativeViewSpecCompiler {
             title: 'Surface Authority Context (w508.mode-authority)',
             envelope,
             serverStatus,
-            sourceServerId: opts.sourceServerId ?? (envelope === 'demo' ? undefined : 'peb-governance-srv'),
-            runId: opts.runId ?? 'wr-aegis-4892',
-            digest: opts.digest ?? 'sha256-4f9e20b1',
+            sourceServerId: opts.sourceServerId,
+            runId: opts.runId,
+            digest: opts.digest,
             refusalReason,
           },
           {
@@ -602,9 +602,9 @@ export class GenerativeViewSpecCompiler {
             title: 'Aegis TLA+/TLC Formal State Machine Model',
             envelope,
             serverStatus,
-            sourceServerId: opts.sourceServerId ?? (envelope === 'demo' ? undefined : 'aegis-tlc-verifier'),
-            runId: opts.runId ?? 'tlc-run-901',
-            digest: opts.digest ?? 'sha256-89ab1029',
+            sourceServerId: opts.sourceServerId,
+            runId: opts.runId,
+            digest: opts.digest,
             refusalReason,
           },
         ],
@@ -632,8 +632,8 @@ export class GenerativeViewSpecCompiler {
       q.includes('host')
     ) {
       const sectionAStateVariant = deriveStateTokenVariant(envelope, serverStatus);
-      const sectionBEnvelope: EpistemicEnvelope = q.includes('heterogeneous') ? 'degraded' : envelope;
-      const sectionBStatus: WitnessedServerStatus = q.includes('heterogeneous') ? 'stale' : serverStatus;
+      const sectionBEnvelope: EpistemicEnvelope = q.includes('heterogeneous') && envelope !== 'demo' ? 'degraded' : envelope;
+      const sectionBStatus: WitnessedServerStatus = q.includes('heterogeneous') && envelope !== 'demo' ? 'stale' : serverStatus;
       const sectionBStateVariant = deriveStateTokenVariant(sectionBEnvelope, sectionBStatus);
 
       const designIr: DesignIR = {
@@ -679,7 +679,7 @@ export class GenerativeViewSpecCompiler {
         title: 'Generative System Telemetry & Metrics Lattice',
         widgetType: 'metrics-matrix',
         explanation:
-          'Compiled multi-section DesignIR via @nexus/projection-core displaying VFS allocation gauges (node-agent-01) and real-time throughput sparkline (topology-telemetry-srv) with independent per-section provenance.',
+          'Compiled multi-section DesignIR via @nexus/projection-core with independent per-section provenance.',
         designIr,
         generatedAt,
         themeId: opts.themeId,
@@ -690,20 +690,20 @@ export class GenerativeViewSpecCompiler {
             title: 'Composite Section A — VFS & Lineage Gauges',
             envelope,
             serverStatus,
-            sourceServerId: opts.sourceServerId ?? (envelope === 'demo' ? undefined : 'node-agent-01'),
-            runId: opts.runId ?? 'wr-9821',
-            digest: opts.digest ?? 'sha256-e3b0c442',
+            sourceServerId: opts.sourceServerId,
+            runId: opts.runId,
+            digest: opts.digest,
             refusalReason,
           },
           {
             sectionId: 'sec_metrics_sparkline',
             roleId: 'iopsSeries',
             title: 'Composite Section B — Real-Time I/O Ops Sparkline',
-            envelope: q.includes('heterogeneous') ? 'degraded' : envelope,
-            serverStatus: q.includes('heterogeneous') ? 'stale' : serverStatus,
-            sourceServerId: opts.sourceServerId ?? (envelope === 'demo' ? undefined : 'topology-telemetry-srv'),
-            runId: opts.runId ?? 'wr-9822',
-            digest: opts.digest ?? 'sha256-4b8a991c',
+            envelope: sectionBEnvelope,
+            serverStatus: sectionBStatus,
+            sourceServerId: opts.sourceServerId,
+            runId: opts.runId,
+            digest: opts.digest,
             refusalReason,
           },
         ],
@@ -771,7 +771,7 @@ export class GenerativeViewSpecCompiler {
         title: 'Generative Implementation Plan Kanban',
         widgetType: 'kanban-board',
         explanation:
-          'Compiled StatusBoard DesignIR via @nexus/projection-core for active conduit plans across stages 1 through 5 with dual-run verification.',
+          'Compiled StatusBoard DesignIR via @nexus/projection-core for conduit implementation plans.',
         designIr,
         generatedAt,
         themeId: opts.themeId,
@@ -782,9 +782,9 @@ export class GenerativeViewSpecCompiler {
             title: 'Conduit Plan Pipeline Board',
             envelope,
             serverStatus,
-            sourceServerId: opts.sourceServerId ?? (envelope === 'demo' ? undefined : 'conduit-wrp-srv'),
-            runId: opts.runId ?? 'wr-conduit-104',
-            digest: opts.digest ?? 'sha256-7c9e1102',
+            sourceServerId: opts.sourceServerId,
+            runId: opts.runId,
+            digest: opts.digest,
             refusalReason,
           },
         ],
@@ -822,7 +822,7 @@ export class GenerativeViewSpecCompiler {
       title: 'Generative Agent Record & Audit Stream',
       widgetType: 'telemetry-stream',
       explanation:
-        'Compiled AuditStream DesignIR via @nexus/projection-core responding to user inquiry with witnessed agent record provenance.',
+        'Compiled AuditStream DesignIR via @nexus/projection-core responding to user inquiry with agent record provenance.',
       designIr,
       generatedAt,
       themeId: opts.themeId,
@@ -833,9 +833,9 @@ export class GenerativeViewSpecCompiler {
           title: 'Nebula Agent Record Stream',
           envelope,
           serverStatus,
-          sourceServerId: opts.sourceServerId ?? (envelope === 'demo' ? undefined : 'nebula-mcp-srv'),
-          runId: opts.runId ?? 'wr-nebula-3102',
-          digest: opts.digest ?? 'sha256-91ab440e',
+          sourceServerId: opts.sourceServerId,
+          runId: opts.runId,
+          digest: opts.digest,
           refusalReason,
         },
       ],

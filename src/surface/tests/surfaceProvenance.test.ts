@@ -19,7 +19,10 @@
  *  - AegisStateMachineRelic defaults to a demo envelope, symbolic values,
  *    neutral invariants, and an honest empty TLC tab, while optional
  *    `tlcResult` data drives the displayed TLC statistics;
- *  - UniversalNavigator's Aegis fixture carries no fabricated TLC results.
+ *  - UniversalNavigator's Aegis fixture carries no fabricated TLC results;
+ *  - GenerativeViewSpecCompiler compile output carries no fake receipt/readset,
+ *    invariants, digests, runIds, or fixture sources, and explicit provenance
+ *    options pass through without substitution.
  *
  * Scoping: assertions read the mounted container, not the document.
  */
@@ -37,6 +40,11 @@ import {
   type GovernanceResult,
 } from '../components/GovernanceWorkbenchView';
 import { ViewSpecStudioView } from '../components/ViewSpecStudioView';
+import { GenerativeResponseViewer } from '../components/GenerativeResponseViewer';
+import {
+  GenerativeViewSpecCompiler,
+  formatSectionProvenanceCaption,
+} from '../compiler/generativeCompiler';
 import { AegisStateMachineRelic } from '../relics/AegisStateMachineRelic';
 import { UniversalNavigator } from '../../components/navigation/UniversalNavigator';
 
@@ -740,6 +748,202 @@ export async function runSurfaceProvenanceConformance(): Promise<{
         });
         logs.push(
           'dom: UniversalNavigator Aegis lens shows neutral navigation entries with no fake TLC results',
+        );
+      } finally {
+        container.remove();
+      }
+    }
+    // ── Group H: generative compiler carries no fake provenance ──
+    {
+      const compiler = new GenerativeViewSpecCompiler();
+      const defaultInstance = compiler.compileQuery(
+        'Show me the Aegis State Machine for Governed Director',
+        { themeId: 'theme-dark' },
+      );
+      equal(defaultInstance.envelope, 'demo', 'default compile envelope is demo');
+      equal(defaultInstance.widgetType, 'aegis-state-machine', 'Aegis query still compiles');
+      ok(
+        defaultInstance.sections.every(
+          (s) => s.sourceServerId === undefined && s.runId === undefined && s.digest === undefined,
+        ),
+        'default compile invents no source/runId/digest',
+      );
+      ok(
+        defaultInstance.sections.every((s) =>
+          s.caption.includes('DEMO · fixture · non-authoritative'),
+        ),
+        'default compile captions are labeled demo fixtures',
+      );
+      const defaultJson = JSON.stringify(defaultInstance);
+      for (const fake of [
+        'sha256',
+        '4f9e',
+        '0x89ab',
+        '4,892',
+        'wr-aegis-4892',
+        'tlc-run-901',
+        'e3b0c442',
+        'sha256-4f9e20b1',
+        'sha256-89ab1029',
+        'sha256-e3b0c442',
+        'sha256-4b8a991c',
+        'sha256-7c9e1102',
+        'sha256-91ab440e',
+        'sha256-pending',
+        'sha256-4b8a',
+        'wr-9821',
+        'wr-9822',
+        'wr-conduit-104',
+        'wr-nebula-3102',
+        'peb-governance-srv',
+        'aegis-tlc-verifier',
+        'node-agent-01',
+        'topology-telemetry-srv',
+        'conduit-wrp-srv',
+        'nebula-mcp-srv',
+        'satisfied',
+        'zero deadlocks',
+        'dual-run verification',
+        'witnessed agent record',
+      ]) {
+        ok(!defaultJson.includes(fake), `default Aegis compile has no ${fake}`);
+      }
+
+      const states = defaultInstance.stateMachinePayload?.states ?? [];
+      equal(states.length, 4, 'Aegis state machine still has four states');
+      for (const state of states) {
+        for (const invariant of state.invariants ?? []) {
+          ok(!('satisfied' in invariant), 'default invariants carry no satisfied claim');
+        }
+      }
+      const variableValue = (stateId: string, name: string) =>
+        states
+          .find((s) => s.id === stateId)
+          ?.variables?.find((v) => v.name === name)?.value;
+      equal(variableValue('s_admitted', 'active_receipt'), 'UNSET', 'active_receipt is symbolic');
+      equal(variableValue('s_evaluating', 'vision_readset'), 'UNSET', 'vision_readset is symbolic');
+      equal(
+        variableValue('s_evaluating', 'guard_evals'),
+        '{g1: UNSET, g2: UNSET, g3: UNSET}',
+        'guard evals are symbolic',
+      );
+      equal(variableValue('s_admitted', 'admission_nonce'), 'UNSET', 'admission nonce is symbolic');
+      ok(!defaultInstance.explanation.includes('4,892'), 'Aegis explanation makes no TLC count claim');
+
+      const supplied = compiler.compileQuery(
+        'Show me the Aegis State Machine for Governed Director',
+        {
+          envelope: 'live',
+          serverStatus: 'complete',
+          themeId: 'theme-dark',
+          sourceServerId: 'real-srv',
+          runId: 'real-run',
+          digest: 'real-digest',
+        },
+      );
+      equal(supplied.envelope, 'live', 'explicit live envelope passes through');
+      ok(
+        supplied.sections.every(
+          (s) =>
+            s.sourceServerId === 'real-srv' && s.runId === 'real-run' && s.digest === 'real-digest',
+        ),
+        'explicit source/runId/digest pass through unchanged',
+      );
+      ok(
+        supplied.sections[0]!.caption.includes('LIVE · source=real-srv · runId=real-run'),
+        'live caption uses supplied runId',
+      );
+
+      const anchored = formatSectionProvenanceCaption({
+        envelope: 'live',
+        serverStatus: 'complete',
+        sourceServerId: 'real-srv',
+        generatedAt: '2026-10-16T00:00:00Z',
+      });
+      ok(
+        anchored.includes('LIVE · source=real-srv · anchor=unavailable'),
+        'live caption without runId/digest shows unavailable anchor',
+      );
+      const anchoredDigest = formatSectionProvenanceCaption({
+        envelope: 'degraded',
+        serverStatus: 'stale',
+        sourceServerId: 'real-srv',
+        digest: 'real-digest',
+        generatedAt: '2026-10-16T00:00:00Z',
+      });
+      ok(
+        anchoredDigest.includes('DEGRADED (STALE) · source=real-srv · digest=real-digest'),
+        'degraded caption uses supplied digest',
+      );
+
+      const defaultMetrics = compiler.compileQuery(
+        'Inspect storage health gauges and heterogeneous sparkline',
+        { themeId: 'theme-dark' },
+      );
+      equal(defaultMetrics.envelope, 'demo', 'default metrics compile is demo');
+      ok(
+        defaultMetrics.sections.every((s) => s.digest === undefined && s.runId === undefined),
+        'default metrics compile invents no digest/runId',
+      );
+      const metricsJson = JSON.stringify(defaultMetrics);
+      for (const fake of ['sha256', 'wr-9821', 'wr-9822', 'e3b0c442', 'node-agent-01', 'topology-telemetry-srv']) {
+        ok(!metricsJson.includes(fake), `default metrics compile has no ${fake}`);
+      }
+
+      for (const query of [
+        'Show me conduit plan kanban',
+        'Show me agent record audit stream',
+      ]) {
+        const instance = compiler.compileQuery(query, { themeId: 'theme-dark' });
+        equal(instance.envelope, 'demo', `${query} defaults to demo`);
+        const json = JSON.stringify(instance);
+        for (const fake of ['sha256', 'wr-conduit-104', 'wr-nebula-3102', 'conduit-wrp-srv', 'nebula-mcp-srv']) {
+          ok(!json.includes(fake), `${query} has no ${fake}`);
+        }
+      }
+
+      let ungroundedRejected = false;
+      try {
+        compiler.compileQuery('Show me the Aegis State Machine for Governed Director', {
+          envelope: 'live',
+          serverStatus: 'complete',
+          themeId: 'theme-dark',
+        });
+      } catch (err) {
+        ungroundedRejected = String(err).includes('UNGROUNDED_DATA_VIOLATION');
+      }
+      ok(ungroundedRejected, 'live without source still throws UNGROUNDED_DATA_VIOLATION');
+
+      // Generative viewer mounted: defaults are demo and relabeled presets.
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const root = createRoot(container);
+      try {
+        flushSync(() => {
+          root.render(createElement(GenerativeResponseViewer, {}));
+        });
+        const viewerText = () => container.textContent ?? '';
+        ok(viewerText().includes('Aegis State Machine (DEMO)'), 'viewer preset is relabeled DEMO');
+        ok(viewerText().includes('Refusal Demo (F-1)'), 'viewer refusal preset is relabeled');
+        ok(
+          !viewerText().includes('Aegis State Machine (LIVE)'),
+          'viewer shows no LIVE preset label',
+        );
+        ok(
+          viewerText().includes('DEMO · fixture · non-authoritative'),
+          'viewer default render is labeled demo',
+        );
+        ok(!/sha256:/i.test(viewerText()), 'viewer renders no sha256 digest');
+        ok(!viewerText().includes('4f9e'), 'viewer renders no fixture receipt digest');
+        ok(!viewerText().includes('0x89ab'), 'viewer renders no fixture read-set ref');
+        ok(!viewerText().includes('4,892'), 'viewer renders no explored-state count');
+        ok(!viewerText().includes('wr-aegis-4892'), 'viewer renders no fixture runId');
+        ok(!viewerText().includes('UNSET') === false, 'viewer shows symbolic UNSET values');
+        flushSync(() => {
+          root.unmount();
+        });
+        logs.push(
+          'compile: generative compiler honesty, viewer demo defaults, supplied provenance pass-through',
         );
       } finally {
         container.remove();
