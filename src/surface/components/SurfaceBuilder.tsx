@@ -39,6 +39,17 @@ import {
   resolveSurfaceTarget,
 } from '../core/surfaceTarget';
 import {
+  createDraftSessionEntry,
+  createLibrarySessionEntry,
+  duplicateSessionEntry,
+  librarySessionKey,
+  removeSurfaceSessionEntry,
+  sessionEntryByKey,
+  sessionEntryByLibraryId,
+  upsertSurfaceSessionEntry,
+  type SurfaceSessionEntry,
+} from '../core/surfaceSession';
+import {
   createFetchTransport,
   resolveSurfaceServiceConfig,
   saveSurfaceAtTarget,
@@ -112,6 +123,26 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     store.save(seed);
     return store.load(seed.surfaceId);
   });
+  // ── Session editing (ranked follow-up item 5) ────────────────────────────
+  // Several opened/copied surfaces stay editable in memory in one session;
+  // switching changes the session pointer while each surface keeps its own
+  // model and dirty flag. Only explicit save actions write browser storage.
+  const [surfaceEntries, setSurfaceEntries] = useState<SurfaceSessionEntry[]>([]);
+  const [activeSurfaceKey, setActiveSurfaceKey] = useState<string | null>(null);
+  const [surfaceDirty, setSurfaceDirty] = useState(false);
+  const commitActiveModel = (next: SurfaceLayoutModel, dirty = true): void => {
+    setModel(next);
+    store.save(next);
+    setSurfaceDirty(dirty);
+    if (activeSurfaceKey !== null) {
+      const key = activeSurfaceKey;
+      setSurfaceEntries((entries) =>
+        entries.map((entry) =>
+          entry.key === key ? { ...entry, model: next, dirty } : entry,
+        ),
+      );
+    }
+  };
   const [targetRegionId, setTargetRegionId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -172,8 +203,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     }
     try {
       const loaded = loadBuilderViewSpec(storage, model);
-      setModel(loaded.model);
-      store.save(loaded.model);
+      commitActiveModel(loaded.model, true);
       const dropped = wiring.prune(loaded.model);
       onEmitDesignIR?.(builderToDesignIR(loaded.model));
       setWiringTick((tick) => tick + 1);
@@ -244,8 +274,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     }
     try {
       const next = applyDesignIREdit(parsed, model);
-      setModel(next);
-      store.save(next);
+      commitActiveModel(next, true);
       const dropped = wiring.prune(next);
       setAstStatus(
         dropped.length > 0
@@ -305,9 +334,44 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       ? `${verb} refused: ${caught.message}`
       : `${verb} failed: ${String(caught)}`;
 
-  const refreshLibrary = (storage: BuilderViewSpecStorage): void => {
+  const refreshLibrary = (
+    storage: BuilderViewSpecStorage,
+    nextActiveLibraryId: string | null = activeLibraryId,
+  ): void => {
     setLibraryEntries(listLibrarySurfaces(storage));
-    setActiveLibraryId(activeLibrarySurface(storage)?.id ?? null);
+    setActiveLibraryId(nextActiveLibraryId);
+  };
+
+  /** Keep the surface being left in the session before navigation. */
+  const snapshotActiveForLeave = (
+    entries: SurfaceSessionEntry[],
+  ): SurfaceSessionEntry[] => {
+    if (activeSurfaceKey === null) {
+      if (!surfaceDirty) return entries;
+      return upsertSurfaceSessionEntry(
+        entries,
+        createDraftSessionEntry(model, 'Canvas draft', true),
+      );
+    }
+    return entries.map((entry) =>
+      entry.key === activeSurfaceKey
+        ? { ...entry, model, dirty: surfaceDirty }
+        : entry,
+    );
+  };
+
+  /** Empty/session-deleted surface falls back to the seeded canvas. */
+  const resetToSeededCanvas = (storage: BuilderViewSpecStorage): void => {
+    const seed = seedBuilderSurface();
+    store.save(seed);
+    setModel(seed);
+    setSurfaceDirty(false);
+    setActiveSurfaceKey(null);
+    setActiveLibraryId(null);
+    wiring.prune(seed);
+    onEmitDesignIR?.(builderToDesignIR(seed));
+    setWiringTick((tick) => tick + 1);
+    setLibraryEntries(listLibrarySurfaces(storage));
   };
 
   const saveLibrarySurface = () => {
@@ -321,9 +385,31 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       // Adopt the saved bundle back into the canvas, so model.surfaceId matches
       // the new entry and the next "Save changes" resolves to it.
       const restored = restoreBuilderViewSpec(saved.entry.bundle, model);
+      let nextEntries = surfaceEntries;
+      if (activeSurfaceKey !== null) {
+        const activeEntry = sessionEntryByKey(surfaceEntries, activeSurfaceKey);
+        if (activeEntry?.kind === 'draft') {
+          // The saved canvas becomes a library surface; drop the draft copy so
+          // the same canvas is not listed twice in the session.
+          nextEntries = removeSurfaceSessionEntry(nextEntries, activeEntry.key);
+        } else {
+          nextEntries = nextEntries.map((entry) =>
+            entry.key === activeSurfaceKey
+              ? { ...entry, model, dirty: surfaceDirty }
+              : entry,
+          );
+        }
+      }
+      nextEntries = upsertSurfaceSessionEntry(
+        nextEntries,
+        createLibrarySessionEntry(saved.entry, restored.model, false),
+      );
+      setSurfaceEntries(nextEntries);
+      setActiveSurfaceKey(librarySessionKey(saved.entry.id));
+      setSurfaceDirty(false);
       setModel(restored.model);
       store.save(restored.model);
-      refreshLibrary(storage);
+      refreshLibrary(storage, saved.entry.id);
       setLibraryStatus(
         `Saved "${saved.entry.name}" (${saved.entry.bundle.viewSpec.widgets.length} widget(s), id ${saved.entry.id}).`,
       );
@@ -349,6 +435,8 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       return;
     }
     const entryId = activeLibraryId;
+    const entryKey = librarySessionKey(entryId);
+    const activeKeyAtStart = activeSurfaceKey;
     void (async () => {
       try {
         const resolved = resolveSurfaceTarget(storage, model, librarySurfaceTarget(entryId), null);
@@ -356,7 +444,21 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
           service: resolveSurfaceServiceConfig(),
           transport: createFetchTransport(),
         });
-        refreshLibrary(storage);
+        setSurfaceEntries((entries) =>
+          entries.map((entry) =>
+            entry.key === entryKey
+              ? {
+                  ...entry,
+                  model,
+                  dirty: false,
+                  name: saved.entry.name,
+                  savedAt: saved.entry.savedAt,
+                }
+              : entry,
+          ),
+        );
+        if (activeKeyAtStart === entryKey) setSurfaceDirty(false);
+        refreshLibrary(storage, entryId);
         const publish =
           saved.publish.status === 'sent'
             ? 'published'
@@ -365,6 +467,16 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
           `Saved changes to "${saved.entry.name}" (${saved.entry.bundle.viewSpec.widgets.length} widget(s)); ${publish}.`,
         );
       } catch (caught) {
+        if (caught instanceof SurfaceBuilderError && caught.code === 'LIBRARY_NOT_FOUND') {
+          setSurfaceEntries((entries) => removeSurfaceSessionEntry(entries, entryKey));
+          if (activeKeyAtStart === entryKey) {
+            resetToSeededCanvas(storage);
+            setLibraryStatus('The active surface has been deleted from the library.');
+          } else {
+            setLibraryStatus(describeLibraryError('Save changes', caught));
+          }
+          return;
+        }
         setLibraryStatus(describeLibraryError('Save changes', caught));
       }
     })();
@@ -378,19 +490,127 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     }
     try {
       const loaded = switchLibrarySurface(storage, id, model);
-      setModel(loaded.model);
-      store.save(loaded.model);
-      const dropped = wiring.prune(loaded.model);
-      onEmitDesignIR?.(builderToDesignIR(loaded.model));
-      setWiringTick((tick) => tick + 1);
+      const targetKey = librarySessionKey(id);
+      const snapshot = snapshotActiveForLeave(surfaceEntries);
+      const existing =
+        sessionEntryByKey(snapshot, targetKey) ?? sessionEntryByLibraryId(surfaceEntries, id);
+      const entryModel = existing ? existing.model : loaded.model;
+      const entry: SurfaceSessionEntry = existing
+        ? {
+            ...existing,
+            key: targetKey,
+            kind: 'library',
+            surfaceId: id,
+            name: loaded.entry.name,
+            savedAt: loaded.entry.savedAt,
+          }
+        : createLibrarySessionEntry(loaded.entry, loaded.model, false);
+      const nextEntries = upsertSurfaceSessionEntry(snapshot, entry);
+      const nextDirty = existing ? existing.dirty : false;
+      setSurfaceEntries(nextEntries);
+      setActiveSurfaceKey(targetKey);
       setActiveLibraryId(loaded.entry.id);
+      setSurfaceDirty(nextDirty);
+      setModel(entryModel);
+      store.save(entryModel);
+      const dropped = wiring.prune(entryModel);
+      onEmitDesignIR?.(builderToDesignIR(entryModel));
+      setWiringTick((tick) => tick + 1);
       setLibraryEntries(listLibrarySurfaces(storage));
       setLibraryStatus(
-        `Loaded "${loaded.entry.name}" from the surface library (${loaded.entry.bundle.viewSpec.widgets.length} widget(s)).` +
+        (existing
+          ? `Loaded "${loaded.entry.name}" from the surface session (unsaved edits retained).`
+          : `Loaded "${loaded.entry.name}" from the surface library (${loaded.entry.bundle.viewSpec.widgets.length} widget(s)).`) +
           (dropped.length > 0 ? ` ${dropped.length} edge(s) pruned with removed roles.` : ''),
       );
     } catch (caught) {
       setLibraryStatus(describeLibraryError('Library load', caught));
+    }
+  };
+
+  const switchSurfaceSessionEntry = (key: string) => {
+    if (key === activeSurfaceKey) return;
+    const entry = sessionEntryByKey(surfaceEntries, key);
+    if (!entry) {
+      setLibraryStatus(
+        'The active surface is no longer in the session; it may have been deleted from the library.',
+      );
+      return;
+    }
+    const storage = browserStorage();
+    const snapshot = snapshotActiveForLeave(surfaceEntries);
+    const currentEntry = sessionEntryByKey(snapshot, key) ?? entry;
+    if (currentEntry.kind === 'library') {
+      if (!storage) {
+        setLibraryStatus('Surface switch refused: browser-local storage is unavailable.');
+        return;
+      }
+      try {
+        const loaded = switchLibrarySurface(storage, currentEntry.surfaceId, model);
+        const nextEntries = upsertSurfaceSessionEntry(snapshot, {
+          ...currentEntry,
+          name: loaded.entry.name,
+          savedAt: loaded.entry.savedAt,
+        });
+        setSurfaceEntries(nextEntries);
+        setActiveSurfaceKey(key);
+        setActiveLibraryId(currentEntry.surfaceId);
+        setSurfaceDirty(currentEntry.dirty);
+        setModel(currentEntry.model);
+        store.save(currentEntry.model);
+        const dropped = wiring.prune(currentEntry.model);
+        onEmitDesignIR?.(builderToDesignIR(currentEntry.model));
+        setWiringTick((tick) => tick + 1);
+        setLibraryEntries(listLibrarySurfaces(storage));
+        setLibraryStatus(
+          `Switched to "${currentEntry.name}" (${currentEntry.dirty ? 'unsaved session edits retained' : 'saved surface'}).` +
+            (dropped.length > 0 ? ` ${dropped.length} edge(s) pruned with removed roles.` : ''),
+        );
+      } catch (caught) {
+        if (caught instanceof SurfaceBuilderError && caught.code === 'LIBRARY_NOT_FOUND') {
+          setSurfaceEntries(removeSurfaceSessionEntry(surfaceEntries, key));
+          setLibraryStatus('The active surface has been deleted from the library.');
+          return;
+        }
+        setLibraryStatus(describeLibraryError('Surface switch', caught));
+      }
+      return;
+    }
+    setSurfaceEntries(snapshot);
+    setActiveSurfaceKey(key);
+    setActiveLibraryId(null);
+    setSurfaceDirty(currentEntry.dirty);
+    setModel(currentEntry.model);
+    store.save(currentEntry.model);
+    const dropped = wiring.prune(currentEntry.model);
+    onEmitDesignIR?.(builderToDesignIR(currentEntry.model));
+    setWiringTick((tick) => tick + 1);
+    setLibraryStatus(
+      `Switched to "${currentEntry.name}" (session draft).` +
+        (dropped.length > 0 ? ` ${dropped.length} edge(s) pruned with removed roles.` : ''),
+    );
+  };
+
+  const duplicateOpenSurfaceInSession = () => {
+    if (activeSurfaceKey === null) {
+      setLibraryStatus('Session duplicate refused: no surface is active in the session.');
+      return;
+    }
+    try {
+      const source = sessionEntryByKey(surfaceEntries, activeSurfaceKey);
+      const takenIds = libraryEntries.map(
+        (entry) => entry.bundle.designIR.id ?? entry.bundle.designIR.layoutTree.surfaceId,
+      );
+      const result = duplicateSessionEntry(surfaceEntries, activeSurfaceKey, {
+        takenNames: libraryEntries.map((entry) => entry.name),
+        takenIds,
+      });
+      setSurfaceEntries(result.entries);
+      setLibraryStatus(
+        `Duplicated "${source?.name ?? 'surface'}" in the session as "${result.entry.name}" (unsaved).`,
+      );
+    } catch (caught) {
+      setLibraryStatus(describeLibraryError('Session duplicate', caught));
     }
   };
 
@@ -405,16 +625,21 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       return;
     }
     try {
+      const entryKey = librarySessionKey(activeLibraryId);
       const renamed = renameSurfaceAtTarget(
         storage,
         librarySurfaceTarget(activeLibraryId),
         null,
         libraryName,
       );
-      refreshLibrary(storage);
-      setLibraryStatus(
-        `Renamed the active surface to "${renamed.entry?.name ?? libraryName.trim()}".`,
+      const nextName = renamed.entry?.name ?? libraryName.trim();
+      setSurfaceEntries((entries) =>
+        entries.map((entry) =>
+          entry.key === entryKey ? { ...entry, name: nextName } : entry,
+        ),
       );
+      refreshLibrary(storage, activeLibraryId);
+      setLibraryStatus(`Renamed the active surface to "${nextName}".`);
     } catch (caught) {
       setLibraryStatus(describeLibraryError('Library rename', caught));
     }
@@ -443,7 +668,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     }
     try {
       const copied = duplicateLibrarySurface(storage, id);
-      refreshLibrary(storage);
+      refreshLibrary(storage, activeLibraryId);
       setLibraryStatus(
         `Duplicated as "${copied.entry.name}" (${copied.entry.bundle.viewSpec.widgets.length} widget(s)).`,
       );
@@ -465,7 +690,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
         null,
         direction,
       );
-      refreshLibrary(storage);
+      refreshLibrary(storage, activeLibraryId);
       setLibraryStatus(`Moved "${moved.entry?.name ?? id}" ${direction}.`);
     } catch (caught) {
       setLibraryStatus(describeLibraryError('Library move', caught));
@@ -494,7 +719,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     }
     try {
       const imported = importLibrarySurface(storage, importText);
-      refreshLibrary(storage);
+      refreshLibrary(storage, activeLibraryId);
       setLibraryStatus(
         `Imported "${imported.entry.name}" (${imported.entry.bundle.viewSpec.widgets.length} widget(s)).`,
       );
@@ -510,8 +735,15 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       return;
     }
     try {
+      const key = librarySessionKey(id);
+      const wasActive = activeSurfaceKey === key || activeLibraryId === id;
       removeSurfaceAtTarget(storage, librarySurfaceTarget(id), null);
-      refreshLibrary(storage);
+      setSurfaceEntries((entries) => removeSurfaceSessionEntry(entries, key));
+      if (wasActive) {
+        resetToSeededCanvas(storage);
+      } else {
+        refreshLibrary(storage, activeLibraryId === id ? null : activeLibraryId);
+      }
       setLibraryStatus(`Deleted surface "${id}".`);
     } catch (caught) {
       setLibraryStatus(describeLibraryError('Library delete', caught));
@@ -540,6 +772,10 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       const loaded = switchLibrarySurface(storage, activeLibraryId, model);
       setModel(loaded.model);
       store.save(loaded.model);
+      setSurfaceEntries([createLibrarySessionEntry(loaded.entry, loaded.model, false)]);
+      setActiveSurfaceKey(librarySessionKey(loaded.entry.id));
+      setActiveLibraryId(loaded.entry.id);
+      setSurfaceDirty(false);
       const dropped = wiring.prune(loaded.model);
       onEmitDesignIR?.(builderToDesignIR(loaded.model));
       setWiringTick((tick) => tick + 1);
@@ -629,8 +865,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
         regionId,
         palette,
       ).model;
-      setModel(next);
-      store.save(next);
+      commitActiveModel(next, true);
       setError(null);
       onEmitDesignIR?.(builderToDesignIR(next));
     } catch (caught) {
@@ -843,6 +1078,53 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
         {astStatus !== null && (
           <p role="status" data-ast-status className="text-xs font-semibold text-muted-foreground">
             {astStatus}
+          </p>
+        )}
+      </section>
+
+      <section data-surface-session aria-label="Open surfaces" className="space-y-2">
+        <h3 className="text-sm font-bold text-foreground">Open surfaces — session editing (item 5)</h3>
+        <p className="text-[11px] text-muted-foreground">
+          Surfaces opened, saved or copied in this session stay editable side by side. Switching
+          keeps each surface model and its unsaved edits in memory; only Save changes and Save as
+          new write browser storage. Helpers receive the active surface target, never a tab.
+        </p>
+        {surfaceEntries.length > 0 || activeSurfaceKey !== null ? (
+          <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Open surfaces">
+            {surfaceEntries.map((entry) => (
+              <button
+                key={entry.key}
+                type="button"
+                role="tab"
+                aria-selected={entry.key === activeSurfaceKey}
+                data-surface-session-open={entry.key}
+                data-surface-session-kind={entry.kind}
+                data-surface-session-active={entry.key === activeSurfaceKey ? 'true' : 'false'}
+                data-surface-session-dirty={entry.dirty ? 'true' : 'false'}
+                onClick={() => switchSurfaceSessionEntry(entry.key)}
+                className={
+                  entry.key === activeSurfaceKey
+                    ? 'rounded-md border border-primary/40 bg-primary/10 px-2 py-1 text-xs font-semibold text-primary'
+                    : 'rounded-md border border-border/60 bg-muted/20 px-2 py-1 text-xs font-semibold text-foreground hover:border-primary/40'
+                }
+              >
+                {entry.name}
+                {entry.dirty ? ' • unsaved' : ''}
+              </button>
+            ))}
+            <button
+              type="button"
+              data-surface-session-duplicate
+              disabled={activeSurfaceKey === null}
+              onClick={duplicateOpenSurfaceInSession}
+              className="rounded-md border border-border/60 bg-muted/20 px-2 py-1 text-xs font-semibold text-foreground hover:border-primary/40 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Duplicate open surface
+            </button>
+          </div>
+        ) : (
+          <p data-surface-session-empty className="text-[11px] text-muted-foreground">
+            No library surface is open yet — the seeded canvas is the active draft.
           </p>
         )}
       </section>
