@@ -25,18 +25,22 @@ export interface GovernanceResult {
   transitionReceiptId?: string;
   evidenceIds?: string[];
   replayStatus?: string;
+  evaluator?: string;
+  deterministic?: boolean;
 }
 
 interface GovernanceWorkbenchViewProps {
   governanceDirector?: GovernedDirector | null;
   activePath?: string[];
+  result?: GovernanceResult | null;
 }
 
 export const GovernanceWorkbenchView: React.FC<GovernanceWorkbenchViewProps> = ({
   governanceDirector,
   activePath = ['System'],
+  result,
 }) => {
-  const [mode, setMode] = useState<GovernanceMode>('LIVE GOVERNED');
+  const [mode, setMode] = useState<GovernanceMode>('DEMO');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [actionDrawerOpen, setActionDrawerOpen] = useState(false);
   const [customSubject, setCustomSubject] = useState(`vfs-node:/${activePath.join('/')}`);
@@ -51,16 +55,12 @@ export const GovernanceWorkbenchView: React.FC<GovernanceWorkbenchViewProps> = (
     }
   };
 
-  const currentResult: GovernanceResult = {
-    status: 'admitted',
-    reason: 'Assessment passed: SolScript state constraints satisfied; authority receipt validated by Aegis Director.',
-    envelopeId: 'env-throttler-0042',
-    evaluationFingerprint: 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
-    admissionReceiptId: 'peb-receipt-vfs-admitted-0042',
-    transitionReceiptId: 'conduit-receipt-transition-0042',
-    evidenceIds: ['evidence-solscript-ast', 'evidence-keychain-checkpoint-01'],
-    replayStatus: 'replay_verified_deterministic',
-  };
+  const currentResult: GovernanceResult | null = result ?? null;
+  const currentStatus: AssessmentStatus = currentResult?.status ?? 'unknown';
+  const currentReason = currentResult?.reason ?? 'No governance assessment result available';
+  const hasReceipt = Boolean(
+    currentResult?.admissionReceiptId || currentResult?.transitionReceiptId
+  );
 
   const statusMeta: Record<AssessmentStatus, { label: string; icon: React.ComponentType<{ className?: string }>; color: string; badge: string }> = {
     pending: { label: 'Assessment pending', icon: Info, color: 'text-blue-500', badge: 'border-blue-500/30 bg-blue-500/10 text-blue-500' },
@@ -72,7 +72,7 @@ export const GovernanceWorkbenchView: React.FC<GovernanceWorkbenchViewProps> = (
     error: { label: 'Assessment error', icon: ShieldAlert, color: 'text-rose-500', badge: 'border-rose-500/30 bg-rose-500/10 text-rose-500' },
   };
 
-  const meta = statusMeta[currentResult.status];
+  const meta = statusMeta[currentStatus];
   const StatusIcon = meta.icon;
 
   return (
@@ -80,12 +80,12 @@ export const GovernanceWorkbenchView: React.FC<GovernanceWorkbenchViewProps> = (
       {/* Mode Banner */}
       <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border border-border/80 bg-surface/90 shadow-xs">
         <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.7)]" />
+          <span className="w-2.5 h-2.5 rounded-full bg-muted-foreground/60" />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold text-foreground text-sm">Runtime Mode · {mode}</span>
-              <span className="rounded bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] text-emerald-500 font-bold uppercase">
-                Aegis Governed
+              <span className="rounded bg-muted/50 border border-border/60 px-2 py-0.5 text-[10px] text-muted-foreground font-bold uppercase">
+                Preview controls
               </span>
             </div>
             <p className="mt-0.5 text-[11px] text-muted-foreground font-sans">
@@ -119,9 +119,6 @@ export const GovernanceWorkbenchView: React.FC<GovernanceWorkbenchViewProps> = (
             <FileCheck className="w-4 h-4 text-primary shrink-0" />
             <span className="font-bold text-foreground">Governance Contract & Identity</span>
           </div>
-          <span className="rounded bg-primary/10 border border-primary/20 px-2 py-0.5 text-[10px] font-bold text-primary shrink-0">
-            CONTRACT VER 3.2
-          </span>
         </div>
 
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,254px),1fr))] gap-3">
@@ -139,23 +136,29 @@ export const GovernanceWorkbenchView: React.FC<GovernanceWorkbenchViewProps> = (
           </div>
           <div className="min-w-0">
             <div className="text-[10px] text-muted-foreground uppercase">Artifact Digest</div>
-            <div className="flex min-w-0 items-start gap-1.5 mt-0.5">
-              <code className="min-w-0 flex-1 break-all text-muted-foreground">
-                {currentResult.evaluationFingerprint}
-              </code>
-              <button
-                onClick={() =>
-                  handleCopy('fingerprint', currentResult.evaluationFingerprint || '')
-                }
-                className="p-1 rounded text-muted-foreground hover:text-foreground shrink-0"
-                title="Copy Fingerprint"
-              >
-                {copiedKey === 'fingerprint' ? (
-                  <Check className="w-3 h-3 text-emerald-500" />
-                ) : (
-                  <Copy className="w-3 h-3" />
-                )}
-              </button>
+            <div className="flex min-w-0 items-start gap-1.5 mt-0.5" data-testid="governance-artifact-digest">
+              {currentResult?.evaluationFingerprint ? (
+                <>
+                  <code className="min-w-0 flex-1 break-all text-muted-foreground">
+                    {currentResult.evaluationFingerprint}
+                  </code>
+                  <button
+                    onClick={() =>
+                      handleCopy('fingerprint', currentResult.evaluationFingerprint || '')
+                    }
+                    className="p-1 rounded text-muted-foreground hover:text-foreground shrink-0"
+                    title="Copy Fingerprint"
+                  >
+                    {copiedKey === 'fingerprint' ? (
+                      <Check className="w-3 h-3 text-emerald-500" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
+                  </button>
+                </>
+              ) : (
+                <span className="text-muted-foreground">Not available</span>
+              )}
             </div>
           </div>
         </div>
@@ -175,16 +178,24 @@ export const GovernanceWorkbenchView: React.FC<GovernanceWorkbenchViewProps> = (
             </span>
           </div>
           <p className="text-muted-foreground text-[11px] leading-relaxed font-sans">
-            {currentResult.reason}
+            {currentReason}
           </p>
           <div className="rounded-md bg-background/50 p-2.5 border border-border/40 space-y-1">
             <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px]">
               <span className="text-muted-foreground uppercase">Evaluator:</span>
-              <span className="text-foreground font-semibold break-words">SolScript AST Kernel v2.4</span>
+              <span className="text-foreground font-semibold break-words">
+                {currentResult?.evaluator ?? 'Not reported'}
+              </span>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px]">
               <span className="text-muted-foreground uppercase">Deterministic:</span>
-              <span className="text-emerald-500 font-semibold break-words">Verified Yes (0ms jitter)</span>
+              <span className="text-foreground font-semibold break-words">
+                {currentResult?.deterministic === undefined
+                  ? 'Not reported'
+                  : currentResult.deterministic
+                    ? 'Yes'
+                    : 'No'}
+              </span>
             </div>
           </div>
         </div>
@@ -196,22 +207,36 @@ export const GovernanceWorkbenchView: React.FC<GovernanceWorkbenchViewProps> = (
               <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
               <span className="font-bold text-foreground">Authority · PEB / Conduit</span>
             </div>
-            <span className="rounded bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 text-[10px] text-emerald-500 font-bold uppercase shrink-0">
-              Receipt-Backed
+            <span
+              className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase shrink-0 ${
+                hasReceipt
+                  ? 'bg-emerald-500/10 border border-emerald-500/20 text-emerald-500'
+                  : 'bg-muted/50 border border-border/60 text-muted-foreground'
+              }`}
+            >
+              {hasReceipt ? 'Receipt-Backed' : 'No receipt'}
             </span>
           </div>
 
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded bg-muted/40 px-2.5 py-1.5 border border-border/40">
               <span className="text-muted-foreground text-[10px] uppercase">PEB Admission Receipt:</span>
-              <span className="font-bold text-emerald-500 text-[11px] min-w-0 break-all">
-                {currentResult.admissionReceiptId}
+              <span
+                className={`font-bold text-[11px] min-w-0 break-all ${
+                  currentResult?.admissionReceiptId ? 'text-emerald-500' : 'text-muted-foreground'
+                }`}
+              >
+                {currentResult?.admissionReceiptId ?? 'Not provided'}
               </span>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded bg-muted/40 px-2.5 py-1.5 border border-border/40">
               <span className="text-muted-foreground text-[10px] uppercase">Conduit Transition Receipt:</span>
-              <span className="font-bold text-foreground text-[11px] min-w-0 break-all">
-                {currentResult.transitionReceiptId}
+              <span
+                className={`font-bold text-[11px] min-w-0 break-all ${
+                  currentResult?.transitionReceiptId ? 'text-foreground' : 'text-muted-foreground'
+                }`}
+              >
+                {currentResult?.transitionReceiptId ?? 'Not provided'}
               </span>
             </div>
           </div>
@@ -227,15 +252,25 @@ export const GovernanceWorkbenchView: React.FC<GovernanceWorkbenchViewProps> = (
         <div className="mt-3 pt-3 border-t border-border/40 grid grid-cols-[repeat(auto-fit,minmax(min(100%,330px),1fr))] gap-3 text-[11px]">
           <div className="min-w-0">
             <span className="text-muted-foreground uppercase text-[10px] block">Envelope ID</span>
-            <span className="text-foreground font-semibold break-words">{currentResult.envelopeId}</span>
+            <span className="text-foreground font-semibold break-words">
+              {currentResult?.envelopeId ?? 'Not provided'}
+            </span>
           </div>
           <div className="min-w-0">
             <span className="text-muted-foreground uppercase text-[10px] block">Replay Verification</span>
-            <span className="text-emerald-500 font-semibold break-words">{currentResult.replayStatus}</span>
+            <span
+              className={`font-semibold break-words ${
+                currentResult?.replayStatus ? 'text-emerald-500' : 'text-muted-foreground'
+              }`}
+            >
+              {currentResult?.replayStatus ?? 'Not provided'}
+            </span>
           </div>
           <div className="min-w-0">
             <span className="text-muted-foreground uppercase text-[10px] block">Evidence Witnesses</span>
-            <span className="text-foreground break-words">{currentResult.evidenceIds?.join(', ')}</span>
+            <span className="text-foreground break-words">
+              {currentResult?.evidenceIds?.length ? currentResult.evidenceIds.join(', ') : 'Not provided'}
+            </span>
           </div>
           <div className="min-w-0">
             <span className="text-muted-foreground uppercase text-[10px] block">Governance Invariant</span>

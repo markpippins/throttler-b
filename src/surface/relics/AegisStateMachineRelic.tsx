@@ -4,7 +4,6 @@ import {
   Layers,
   Box,
   Play,
-  CheckCircle2,
   AlertTriangle,
   ZoomIn,
   ZoomOut,
@@ -34,7 +33,19 @@ export interface TlaInvariant {
   id: string;
   name: string;
   formula: string;
-  satisfied: boolean;
+  satisfied?: boolean;
+}
+
+export interface TlcCheckerResult {
+  verdict?: string;
+  statesExplored?: number;
+  transitions?: number;
+  bfsDepth?: number;
+  deadlocks?: number;
+  durationSeconds?: number;
+  invariantsChecked?: number;
+  invariantsSatisfied?: number;
+  properties?: Array<{ name: string; status: string }>;
 }
 
 export interface AegisStateNode {
@@ -89,6 +100,7 @@ export interface AegisStateMachineProps {
   envelope?: EpistemicEnvelope;
   height?: number;
   showTlcChecker?: boolean;
+  tlcResult?: TlcCheckerResult | null;
 }
 
 const DEFAULT_STATES: AegisStateNode[] = [
@@ -109,8 +121,8 @@ const DEFAULT_STATES: AegisStateNode[] = [
       { name: 'candidate_name', type: 'String', value: '"new_schema.sol"' },
     ],
     invariants: [
-      { id: 'inv_1', name: 'Inv_TypeOK', formula: 'state \\in ValidStates', satisfied: true },
-      { id: 'inv_2', name: 'Inv_NoStaleReceipt', formula: 'state = "uncommitted" => active_receipt = NULL', satisfied: true },
+      { id: 'inv_1', name: 'Inv_TypeOK', formula: 'state \\in ValidStates' },
+      { id: 'inv_2', name: 'Inv_NoStaleReceipt', formula: 'state = "uncommitted" => active_receipt = NULL' },
     ],
   },
   {
@@ -127,10 +139,10 @@ const DEFAULT_STATES: AegisStateNode[] = [
     variables: [
       { name: 'state', type: 'String', value: '"evaluating"' },
       { name: 'guard_evals', type: 'Set(GuardVerdict)', value: '{g1: true, g2: true, g3: pending}' },
-      { name: 'vision_readset', type: 'Snapshot', value: 'Ref(0x89ab...)' },
+      { name: 'vision_readset', type: 'Snapshot', value: 'UNSET' },
     ],
     invariants: [
-      { id: 'inv_3', name: 'Inv_ConstitutionalGuards', formula: '\\A g \\in SolScriptGuards : Satisfies(g)', satisfied: true },
+      { id: 'inv_3', name: 'Inv_ConstitutionalGuards', formula: '\\A g \\in SolScriptGuards : Satisfies(g)' },
     ],
   },
   {
@@ -146,12 +158,12 @@ const DEFAULT_STATES: AegisStateNode[] = [
     tlaPredicate: 'state = "peb_admitted" /\\ active_receipt # NULL /\\ VerifySignature(active_receipt)',
     variables: [
       { name: 'state', type: 'String', value: '"peb_admitted"' },
-      { name: 'active_receipt', type: 'CryptographicReceipt', value: 'sha256:4f9e...20b1' },
+      { name: 'active_receipt', type: 'CryptographicReceipt', value: 'UNSET' },
       { name: 'admission_nonce', type: 'Nat', value: '1048576' },
     ],
     invariants: [
-      { id: 'inv_4', name: 'Inv_SignedAuthority', formula: 'ValidAdmissionReceipt(active_receipt)', satisfied: true },
-      { id: 'inv_5', name: 'Inv_ImmutableSnapshot', formula: 'ReadSetChecksumUnchanged(vision_readset)', satisfied: true },
+      { id: 'inv_4', name: 'Inv_SignedAuthority', formula: 'ValidAdmissionReceipt(active_receipt)' },
+      { id: 'inv_5', name: 'Inv_ImmutableSnapshot', formula: 'ReadSetChecksumUnchanged(vision_readset)' },
     ],
   },
   {
@@ -171,7 +183,7 @@ const DEFAULT_STATES: AegisStateNode[] = [
       { name: 'transaction_epoch', type: 'Nat', value: '42' },
     ],
     invariants: [
-      { id: 'inv_6', name: 'Inv_AtomicCommit', formula: 'storage_synced = TRUE /\\ FileExists(candidate_name)', satisfied: true },
+      { id: 'inv_6', name: 'Inv_AtomicCommit', formula: 'storage_synced = TRUE /\\ FileExists(candidate_name)' },
     ],
   },
 ];
@@ -254,9 +266,10 @@ export const AegisStateMachineRelic: React.FC<AegisStateMachineProps> = ({
   onSelectNode,
   onUpdatePositions,
   onUpdateGroupPositions,
-  envelope = 'live',
+  envelope = 'demo',
   height = 540,
   showTlcChecker = true,
+  tlcResult = null,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [internalSelected, setInternalSelected] = useState<string | null>(selectedId || null);
@@ -568,9 +581,6 @@ export const AegisStateMachineRelic: React.FC<AegisStateMachineProps> = ({
           <span className="max-w-full break-all text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-950/50 text-emerald-300 border border-emerald-500/30">
             {moduleName}
           </span>
-          <span className="shrink-0 whitespace-nowrap text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-blue-950/50 text-blue-300 border border-blue-500/30 font-bold">
-            TLA+ / TLC VERIFIED
-          </span>
           <span
             className={`shrink-0 whitespace-nowrap text-[9px] font-mono px-1.5 py-0.5 rounded border uppercase font-bold ${
               envelope === 'live'
@@ -685,18 +695,52 @@ export const AegisStateMachineRelic: React.FC<AegisStateMachineProps> = ({
       {showTlcChecker && (
         <div className="px-4 py-1.5 bg-slate-950 border-b border-slate-800 flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-mono">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="flex min-w-0 items-start gap-1.5 text-emerald-400 font-semibold">
-              <CheckCircle2 className="mt-0.5 w-3.5 h-3.5 shrink-0 text-emerald-400" />
-              <span className="min-w-0 break-words">TLC Model Checker: PASSED</span>
-            </span>
-            <span className="hidden text-slate-500 xl:inline">|</span>
-            <span className="min-w-0 break-words text-slate-400">States Explored: <span className="text-slate-200 font-bold">4,892</span></span>
-            <span className="hidden text-slate-500 xl:inline">|</span>
-            <span className="min-w-0 break-words text-slate-400">BFS Depth: <span className="text-slate-200 font-bold">14</span></span>
-            <span className="hidden text-slate-500 xl:inline">|</span>
-            <span className="min-w-0 break-words text-slate-400">Deadlocks: <span className="text-emerald-400 font-bold">0</span></span>
-            <span className="hidden text-slate-500 xl:inline">|</span>
-            <span className="min-w-0 break-words text-slate-400">Invariants Checked: <span className="text-emerald-400 font-bold">6/6 Satisfied</span></span>
+            {tlcResult ? (
+              <>
+                <span className="flex min-w-0 items-start gap-1.5 text-slate-200 font-semibold">
+                  <Activity className="mt-0.5 w-3.5 h-3.5 shrink-0 text-slate-400" />
+                  <span className="min-w-0 break-words">
+                    TLC Model Checker: {tlcResult.verdict ?? 'Result supplied'}
+                  </span>
+                </span>
+                {tlcResult.statesExplored !== undefined && (
+                  <>
+                    <span className="hidden text-slate-500 xl:inline">|</span>
+                    <span className="min-w-0 break-words text-slate-400">States Explored: <span className="text-slate-200 font-bold">{tlcResult.statesExplored.toLocaleString()}</span></span>
+                  </>
+                )}
+                {tlcResult.bfsDepth !== undefined && (
+                  <>
+                    <span className="hidden text-slate-500 xl:inline">|</span>
+                    <span className="min-w-0 break-words text-slate-400">BFS Depth: <span className="text-slate-200 font-bold">{tlcResult.bfsDepth}</span></span>
+                  </>
+                )}
+                {tlcResult.deadlocks !== undefined && (
+                  <>
+                    <span className="hidden text-slate-500 xl:inline">|</span>
+                    <span className="min-w-0 break-words text-slate-400">Deadlocks: <span className="text-slate-200 font-bold">{tlcResult.deadlocks}</span></span>
+                  </>
+                )}
+                {tlcResult.invariantsChecked !== undefined && (
+                  <>
+                    <span className="hidden text-slate-500 xl:inline">|</span>
+                    <span className="min-w-0 break-words text-slate-400">
+                      Invariants:{' '}
+                      <span className="text-slate-200 font-bold">
+                        {tlcResult.invariantsSatisfied !== undefined
+                          ? `${tlcResult.invariantsSatisfied}/${tlcResult.invariantsChecked} Satisfied`
+                          : `${tlcResult.invariantsChecked} checked`}
+                      </span>
+                    </span>
+                  </>
+                )}
+              </>
+            ) : (
+              <span className="flex min-w-0 items-start gap-1.5 text-slate-400">
+                <Activity className="mt-0.5 w-3.5 h-3.5 shrink-0 text-slate-500" />
+                <span className="min-w-0 break-words">TLC Model Checker: No result available</span>
+              </span>
+            )}
           </div>
 
           <div className="flex min-w-0 items-center gap-2 text-slate-400">
@@ -1052,18 +1096,28 @@ export const AegisStateMachineRelic: React.FC<AegisStateMachineProps> = ({
                   >
                     CONSTITUTIONAL INVARIANTS:
                   </text>
-                  {(st.invariants || []).slice(0, 2).map((inv, i) => (
-                    <text
-                      key={inv.id}
-                      x={12}
-                      y={136 + i * 14}
-                      fill="#34d399"
-                      fontSize={8.5}
-                      fontFamily="monospace"
-                    >
-                      ✔ {inv.name}: <tspan fill="#cbd5e1">{inv.formula.length > 22 ? inv.formula.slice(0, 22) + '...' : inv.formula}</tspan>
-                    </text>
-                  ))}
+                  {(st.invariants || []).slice(0, 2).map((inv, i) => {
+                    const marker =
+                      inv.satisfied === true ? '✔' : inv.satisfied === false ? '✕' : '•';
+                    const color =
+                      inv.satisfied === true
+                        ? '#34d399'
+                        : inv.satisfied === false
+                          ? '#f87171'
+                          : '#94a3b8';
+                    return (
+                      <text
+                        key={inv.id}
+                        x={12}
+                        y={136 + i * 14}
+                        fill={color}
+                        fontSize={8.5}
+                        fontFamily="monospace"
+                      >
+                        {marker} {inv.name}: <tspan fill="#cbd5e1">{inv.formula.length > 22 ? inv.formula.slice(0, 22) + '...' : inv.formula}</tspan>
+                      </text>
+                    );
+                  })}
                 </g>
               );
             })}
@@ -1236,57 +1290,100 @@ Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)
       {/* TLC Model Checker Results Tab */}
       {activeTab === 'tlc_results' && (
         <div className="p-4 bg-slate-950 font-mono text-xs text-slate-300 space-y-4 overflow-y-auto" style={{ height }}>
-          <div className="p-3 bg-emerald-950/40 border border-emerald-500/40 rounded-xl space-y-2">
-            <div className="flex items-center gap-2 text-emerald-300 font-bold">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-              TLC Model Checker Verification Succeeded
-            </div>
-            <p className="text-slate-400 text-[11px]">
-              TLC explored state space under breadth-first search. No constitutional invariant violations, type inconsistencies, or unhandled deadlocks discovered.
-            </p>
-          </div>
+          {tlcResult ? (
+            <div className="space-y-4" data-testid="aegis-tlc-results">
+              <div className="p-3 bg-slate-900 border border-slate-800 rounded-xl space-y-2">
+                <div className="flex items-center gap-2 text-slate-200 font-bold">
+                  <Activity className="w-4 h-4 text-slate-400" />
+                  TLC Model Checker Result
+                </div>
+                <p className="text-slate-400 text-[11px]">
+                  Verdict: {tlcResult.verdict ?? 'Not reported'}
+                </p>
+              </div>
 
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] gap-3 text-[11px]">
-            <div className="p-3 bg-slate-900 border border-slate-800 rounded-xl space-y-1.5">
-              <span className="text-slate-400 font-semibold">Exploration Statistics</span>
-              <div className="flex flex-wrap justify-between gap-x-2 text-slate-300">
-                <span>Unique States Generated:</span>
-                <span className="font-bold text-emerald-400">4,892</span>
-              </div>
-              <div className="flex flex-wrap justify-between gap-x-2 text-slate-300">
-                <span>Distinct State Transitions:</span>
-                <span className="font-bold text-emerald-400">12,410</span>
-              </div>
-              <div className="flex flex-wrap justify-between gap-x-2 text-slate-300">
-                <span>Max Diameter / Depth:</span>
-                <span className="font-bold text-emerald-400">14</span>
-              </div>
-              <div className="flex flex-wrap justify-between gap-x-2 text-slate-300">
-                <span>Wall Clock Duration:</span>
-                <span className="font-bold text-slate-300">0.42s</span>
-              </div>
-            </div>
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] gap-3 text-[11px]">
+                <div className="p-3 bg-slate-900 border border-slate-800 rounded-xl space-y-1.5">
+                  <span className="text-slate-400 font-semibold">Exploration Statistics</span>
+                  <div className="flex flex-wrap justify-between gap-x-2 text-slate-300">
+                    <span>Unique States Generated:</span>
+                    <span className="font-bold text-slate-200">
+                      {tlcResult.statesExplored !== undefined
+                        ? tlcResult.statesExplored.toLocaleString()
+                        : 'Not reported'}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap justify-between gap-x-2 text-slate-300">
+                    <span>Distinct State Transitions:</span>
+                    <span className="font-bold text-slate-200">
+                      {tlcResult.transitions !== undefined
+                        ? tlcResult.transitions.toLocaleString()
+                        : 'Not reported'}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap justify-between gap-x-2 text-slate-300">
+                    <span>Max Diameter / Depth:</span>
+                    <span className="font-bold text-slate-200">
+                      {tlcResult.bfsDepth !== undefined ? tlcResult.bfsDepth : 'Not reported'}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap justify-between gap-x-2 text-slate-300">
+                    <span>Wall Clock Duration:</span>
+                    <span className="font-bold text-slate-200">
+                      {tlcResult.durationSeconds !== undefined
+                        ? `${tlcResult.durationSeconds}s`
+                        : 'Not reported'}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap justify-between gap-x-2 text-slate-300">
+                    <span>Deadlocks:</span>
+                    <span className="font-bold text-slate-200">
+                      {tlcResult.deadlocks !== undefined ? tlcResult.deadlocks : 'Not reported'}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap justify-between gap-x-2 text-slate-300">
+                    <span>Invariants:</span>
+                    <span className="font-bold text-slate-200">
+                      {tlcResult.invariantsChecked !== undefined
+                        ? tlcResult.invariantsSatisfied !== undefined
+                          ? `${tlcResult.invariantsSatisfied}/${tlcResult.invariantsChecked} Satisfied`
+                          : `${tlcResult.invariantsChecked} checked`
+                        : 'Not reported'}
+                    </span>
+                  </div>
+                </div>
 
-            <div className="p-3 bg-slate-900 border border-slate-800 rounded-xl space-y-1.5">
-              <span className="text-slate-400 font-semibold">Verified Temporal Properties</span>
-              <div className="flex flex-wrap justify-between gap-x-2 text-slate-300">
-                <span>Deadlock Freedom:</span>
-                <span className="text-emerald-400 font-bold">SATISFIED</span>
-              </div>
-              <div className="flex flex-wrap justify-between gap-x-2 text-slate-300">
-                <span>Safety Invariants (TypeOK):</span>
-                <span className="text-emerald-400 font-bold">SATISFIED</span>
-              </div>
-              <div className="flex flex-wrap justify-between gap-x-2 text-slate-300">
-                <span>Liveness Property:</span>
-                <span className="text-emerald-400 font-bold">SATISFIED (Weak Fairness)</span>
-              </div>
-              <div className="flex flex-wrap justify-between gap-x-2 text-slate-300">
-                <span>Cryptographic Token Seam:</span>
-                <span className="text-emerald-400 font-bold">ZERO GAPS</span>
+                <div className="p-3 bg-slate-900 border border-slate-800 rounded-xl space-y-1.5">
+                  <span className="text-slate-400 font-semibold">Temporal Properties</span>
+                  {tlcResult.properties && tlcResult.properties.length > 0 ? (
+                    tlcResult.properties.map((property) => (
+                      <div
+                        key={property.name}
+                        className="flex flex-wrap justify-between gap-x-2 text-slate-300"
+                      >
+                        <span>{property.name}:</span>
+                        <span className="text-slate-200 font-bold">{property.status}</span>
+                      </div>
+                    ))
+                  ) : (
+                    <span className="text-slate-500">No property results reported.</span>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
+          ) : (
+            <div
+              data-testid="aegis-tlc-empty-state"
+              className="p-4 bg-slate-900 border border-slate-800 rounded-xl space-y-1"
+            >
+              <div className="text-slate-300 font-bold">
+                No TLC model-checker result available.
+              </div>
+              <p className="text-slate-500 text-[11px]">
+                Supply a tlcResult prop from a real model-checker run to display verification results.
+              </p>
+            </div>
+          )}
         </div>
       )}
 

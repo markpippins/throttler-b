@@ -1,9 +1,5 @@
 /**
- * Provenance honesty: no fabricated lineage digests, sha256 strings, gauges, or
- * telemetry in SurfaceRecomposedView and DockableTelemetryDrawer.
- *
- * The suite mounts the shell and the drawer in a happy-dom window and drives
- * them with real events:
+ * Provenance honesty across the Throttler surface:
  *
  *  - the default Unified Toolspace renders no `sha256:` value, no lineage
  *    digest card, and no fabricated "live"/"witnessed" badges;
@@ -15,10 +11,17 @@
  *  - the telemetry drawer starts empty (REPL, reasoning, governance, read
  *    parity) with no fake digests or counts;
  *  - a supplied `readParity` prop drives every value, the verdict, and the
- *    Copy JSON payload, while an absent prop keeps the empty state.
+ *    Copy JSON payload, while an absent prop keeps the empty state;
+ *  - GovernanceWorkbenchView starts with no result, no digest, and no unbacked
+ *    claims, while an optional `result` prop drives all rendered values;
+ *  - ViewSpecStudioView's VFS preset shows an honest empty state, not fake
+ *    gauges, schema counts, inventory, or sparkline data;
+ *  - AegisStateMachineRelic defaults to a demo envelope, symbolic values,
+ *    neutral invariants, and an honest empty TLC tab, while optional
+ *    `tlcResult` data drives the displayed TLC statistics;
+ *  - UniversalNavigator's Aegis fixture carries no fabricated TLC results.
  *
- * Scoping: assertions read the mounted container, not the document, and the
- * out-of-scope Aegis relic and ViewSpecStudioView content is never asserted on.
+ * Scoping: assertions read the mounted container, not the document.
  */
 
 import { createElement } from 'react';
@@ -29,6 +32,13 @@ import {
   DockableTelemetryDrawer,
   type ReadParityTelemetry,
 } from '../../components/bottom-pane/DockableTelemetryDrawer';
+import {
+  GovernanceWorkbenchView,
+  type GovernanceResult,
+} from '../components/GovernanceWorkbenchView';
+import { ViewSpecStudioView } from '../components/ViewSpecStudioView';
+import { AegisStateMachineRelic } from '../relics/AegisStateMachineRelic';
+import { UniversalNavigator } from '../../components/navigation/UniversalNavigator';
 
 function ok(condition: unknown, message: string): void {
   if (!condition) throw new Error(message);
@@ -383,6 +393,354 @@ export async function runSurfaceProvenanceConformance(): Promise<{
         // Let the Copy JSON feedback timer fire while the DOM globals still exist.
         await settle(2100);
         logs.push('dom: supplied readParity drives digests, verdict, counts, and Copy JSON');
+      } finally {
+        container.remove();
+      }
+    }
+    // ── Group D: GovernanceWorkbenchView empty state and supplied result ──
+    {
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const root = createRoot(container);
+      try {
+        flushSync(() => {
+          root.render(createElement(GovernanceWorkbenchView, {}));
+        });
+        const text = () => container.textContent ?? '';
+
+        ok(text().includes('Runtime Mode · DEMO'), 'governance view defaults to DEMO mode');
+        ok(
+          text().includes('No governance assessment result available'),
+          'governance view shows the neutral empty-state reason',
+        );
+        ok(text().includes('Unknown context'), 'absent result uses the unknown status');
+        ok(text().includes('Not available'), 'absent fingerprint shows Not available');
+        ok(text().includes('No receipt'), 'absent receipts show No receipt');
+        ok(text().includes('Not reported'), 'absent evaluator/determinism show Not reported');
+        ok(text().includes('Not provided'), 'absent provenance fields show Not provided');
+        ok(
+          !container.querySelector('button[title="Copy Fingerprint"]'),
+          'no Copy Fingerprint button without a result',
+        );
+        ok(!/sha256/i.test(text()), 'governance view renders no sha256');
+        ok(!text().includes('e3b0c442'), 'the empty-string digest is gone');
+        ok(!text().includes('Aegis Governed'), 'the Aegis Governed badge is gone');
+        ok(!text().includes('CONTRACT VER 3.2'), 'the fabricated contract version is gone');
+        ok(!text().includes('SolScript AST Kernel v2.4'), 'the fabricated kernel version is gone');
+        ok(!text().includes('Verified Yes (0ms jitter)'), 'the fabricated determinism claim is gone');
+        ok(!text().includes('Receipt-Backed'), 'no receipt-backed badge without a result');
+        ok(!text().includes('env-throttler-0042'), 'the fabricated envelope id is gone');
+        ok(!text().includes('peb-receipt-vfs-admitted-0042'), 'the fabricated admission receipt is gone');
+        ok(!text().includes('conduit-receipt-transition-0042'), 'the fabricated transition receipt is gone');
+        ok(!text().includes('evidence-solscript-ast'), 'the fabricated evidence ids are gone');
+        ok(!text().includes('replay_verified_deterministic'), 'the fabricated replay status is gone');
+
+        const supplied: GovernanceResult = {
+          status: 'admitted',
+          reason: 'Test assessment reason',
+          envelopeId: 'env-test-1',
+          evaluationFingerprint: `sha256:${'c'.repeat(64)}`,
+          admissionReceiptId: 'peb-receipt-test-1',
+          transitionReceiptId: 'conduit-receipt-test-2',
+          evidenceIds: ['evidence-test-1', 'evidence-test-2'],
+          replayStatus: 'replay_test_verified',
+          evaluator: 'Test Kernel v9',
+          deterministic: true,
+        };
+        flushSync(() => {
+          root.render(createElement(GovernanceWorkbenchView, { result: supplied }));
+        });
+        ok(text().includes('Test assessment reason'), 'supplied reason renders');
+        ok(text().includes('Admitted by authority'), 'supplied status renders');
+        ok(text().includes(supplied.envelopeId!), 'supplied envelope id renders');
+        ok(text().includes(supplied.evaluationFingerprint!), 'supplied fingerprint renders');
+        ok(text().includes(supplied.admissionReceiptId!), 'supplied admission receipt renders');
+        ok(text().includes(supplied.transitionReceiptId!), 'supplied transition receipt renders');
+        ok(text().includes('evidence-test-1, evidence-test-2'), 'supplied evidence renders');
+        ok(text().includes('replay_test_verified'), 'supplied replay status renders');
+        ok(text().includes('Test Kernel v9'), 'supplied evaluator renders');
+        ok(text().includes('Receipt-Backed'), 'receipt badge appears when receipts exist');
+        ok(!text().includes('Not reported'), 'supplied evaluator/determinism are reported');
+        ok(!text().includes('e3b0c442'), 'supplied result carries no fabricated digest');
+
+        const beforeFingerprintCopy = copied.length;
+        const copyButton = container.querySelector<HTMLButtonElement>(
+          'button[title="Copy Fingerprint"]',
+        );
+        ok(copyButton, 'Copy Fingerprint button appears when a fingerprint is supplied');
+        flushSync(() => {
+          copyButton!.click();
+        });
+        await settle();
+        equal(copied.length, beforeFingerprintCopy + 1, 'Copy Fingerprint wrote once');
+        equal(
+          copied[beforeFingerprintCopy],
+          supplied.evaluationFingerprint,
+          'Copy Fingerprint copies the supplied digest',
+        );
+
+        flushSync(() => {
+          root.render(
+            createElement(GovernanceWorkbenchView, {
+              result: { status: 'refused', reason: 'Guard refused' },
+            }),
+          );
+        });
+        ok(text().includes('Refused by guard'), 'supplied refused status renders');
+        ok(text().includes('Guard refused'), 'supplied refusal reason renders');
+        ok(text().includes('No receipt'), 'absent receipts with a result show No receipt');
+        ok(!text().includes('Receipt-Backed'), 'no receipt badge without receipts');
+        ok(text().includes('Not reported'), 'absent optional fields show Not reported');
+        ok(text().includes('Not available'), 'absent fingerprint shows Not available');
+        ok(
+          !container.querySelector('button[title="Copy Fingerprint"]'),
+          'no Copy Fingerprint button when the supplied result has no fingerprint',
+        );
+        await settle(1600);
+        flushSync(() => {
+          root.unmount();
+        });
+        logs.push(
+          'dom: GovernanceWorkbenchView is empty by default and renders supplied result fields faithfully',
+        );
+      } finally {
+        container.remove();
+      }
+    }
+
+    // ── Group E: ViewSpecStudioView VFS tab has no fabricated gauges/charts ──
+    {
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const root = createRoot(container);
+      try {
+        flushSync(() => {
+          root.render(createElement(ViewSpecStudioView, {}));
+        });
+        const text = () => container.textContent ?? '';
+        const vfsPreset = buttonWithText(container, 'VFS Projection Surface');
+        ok(vfsPreset, 'VFS Projection Surface preset button present');
+        flushSync(() => {
+          vfsPreset!.click();
+        });
+        ok(
+          container.querySelector('[data-testid="viewspec-vfs-empty-state"]') !== null,
+          'VFS preset renders the honest empty-state card',
+        );
+        ok(
+          text().includes('No VFS projection data source connected.'),
+          'VFS preset empty state names the missing data source',
+        );
+        ok(!text().includes('VFS Buffer'), 'the fabricated VFS Buffer gauge is gone');
+        ok(!text().includes('Safety Quota'), 'the fabricated Safety Quota gauge is gone');
+        ok(!text().includes('Checkpoint Fill'), 'the fabricated Checkpoint Fill gauge is gone');
+        ok(!text().includes('82%'), 'the fabricated 82 gauge value is gone');
+        ok(!text().includes('96%'), 'the fabricated 96 gauge value is gone');
+        ok(!text().includes('64%'), 'the fabricated 64 gauge value is gone');
+        ok(
+          !text().includes('VFS Ontological Node Schema Matrix'),
+          'the hard-coded schema matrix is gone',
+        );
+        ok(!text().includes('REL-001'), 'the sample inventory stock is gone');
+        ok(!text().includes('AST Syntax Tokenizer'), 'the sample inventory artifact is gone');
+        ok(
+          !text().includes('Filesystem Mutation Velocity'),
+          'the hard-coded mutation velocity chart is gone',
+        );
+        ok(!text().includes('Rolling 60s window'), 'the rolling window claim is gone');
+
+        const astTab = buttonWithText(container, 'ViewSpec AST');
+        ok(astTab, 'ViewSpec AST tab still present');
+        flushSync(() => {
+          astTab!.click();
+        });
+        ok(!text().includes('No VFS projection data source connected.'), 'ViewSpec AST tab renders');
+        const irTab = buttonWithText(container, 'DesignIR');
+        ok(irTab, 'DesignIR tab still present');
+        flushSync(() => {
+          irTab!.click();
+        });
+        ok(text().includes('Throttler VFS Projection Surface'), 'DesignIR tab still compiles the VFS IR');
+        flushSync(() => {
+          root.unmount();
+        });
+        logs.push(
+          'dom: ViewSpecStudioView VFS preset shows the honest empty state and no fake gauges/charts',
+        );
+      } finally {
+        container.remove();
+      }
+    }
+
+    // ── Group F: AegisStateMachineRelic provenance and TLC honesty ──
+    {
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const root = createRoot(container);
+      try {
+        flushSync(() => {
+          root.render(createElement(AegisStateMachineRelic, {}));
+        });
+        const text = () => container.textContent ?? '';
+        ok(text().includes('demo'), 'Aegis defaults to the demo envelope');
+        ok(text().includes('UNSET'), 'Aegis default state values are symbolic UNSET');
+        ok(!/sha256:/i.test(text()), 'Aegis renders no sha256 digest');
+        ok(!text().includes('4f9e'), 'the hard-coded receipt digest is gone');
+        ok(!text().includes('Ref(0x89ab'), 'the fabricated read-set reference is gone');
+        ok(!text().includes('TLA+ / TLC VERIFIED'), 'the TLC verified header badge is gone');
+        ok(!text().includes('TLC Model Checker: PASSED'), 'the default TLC PASSED banner is gone');
+        ok(!text().includes('4,892'), 'the hard-coded explored-state count is gone');
+        ok(!text().includes('BFS Depth: 14'), 'the hard-coded BFS depth is gone');
+        ok(!text().includes('6/6 Satisfied'), 'the hard-coded invariant tally is gone');
+        ok(!text().includes('✔'), 'default invariants show no pass checkmark');
+        ok(text().includes('• Inv_TypeOK'), 'default invariants render with a neutral marker');
+
+        const tlcTab = buttonWithText(container, 'TLC Model Checker');
+        ok(tlcTab, 'TLC Model Checker sub-view button present');
+        flushSync(() => {
+          tlcTab!.click();
+        });
+        ok(
+          container.querySelector('[data-testid="aegis-tlc-empty-state"]') !== null,
+          'TLC tab shows the honest empty state without a result',
+        );
+        ok(
+          text().includes('No TLC model-checker result available.'),
+          'TLC empty state names the absent result',
+        );
+        ok(!text().includes('Verification Succeeded'), 'no hard-coded TLC success heading');
+        ok(!text().includes('12,410'), 'no hard-coded transition count');
+        ok(!text().includes('0.42s'), 'no hard-coded duration');
+        ok(!text().includes('SATISFIED'), 'no hard-coded SATISFIED verdict');
+        ok(!text().includes('ZERO GAPS'), 'no hard-coded ZERO GAPS verdict');
+
+        const tlcResult = {
+          verdict: 'PASSED',
+          statesExplored: 7,
+          transitions: 11,
+          bfsDepth: 3,
+          deadlocks: 0,
+          durationSeconds: 0.5,
+          invariantsChecked: 2,
+          invariantsSatisfied: 2,
+          properties: [{ name: 'Deadlock Freedom', status: 'SATISFIED' }],
+        };
+        flushSync(() => {
+          root.render(createElement(AegisStateMachineRelic, { tlcResult }));
+        });
+        const results = container.querySelector('[data-testid="aegis-tlc-results"]');
+        ok(results, 'TLC tab renders supplied result statistics');
+        const resultsText = results!.textContent ?? '';
+        ok(resultsText.includes('PASSED'), 'supplied TLC verdict renders');
+        ok(resultsText.includes('7'), 'supplied states explored renders');
+        ok(resultsText.includes('11'), 'supplied transitions render');
+        ok(resultsText.includes('3'), 'supplied BFS depth renders');
+        ok(resultsText.includes('0.5s'), 'supplied duration renders');
+        ok(resultsText.includes('2/2 Satisfied'), 'supplied invariant tally renders');
+        ok(resultsText.includes('Deadlock Freedom'), 'supplied property name renders');
+        ok(resultsText.includes('SATISFIED'), 'supplied property status renders');
+        ok(text().includes('TLC Model Checker: PASSED'), 'banner verdict comes from the supplied result');
+
+        const customStates = [
+          {
+            id: 's_custom',
+            name: 'custom',
+            label: 'State: Custom',
+            nodeType: 'state' as const,
+            x: 0,
+            y: 0,
+            variables: [{ name: 'active_receipt', type: 'String', value: 'UNSET' }],
+            invariants: [
+              { id: 'i_true', name: 'Inv_True', formula: 'x = 1', satisfied: true },
+              { id: 'i_false', name: 'Inv_False', formula: 'x = 2', satisfied: false },
+            ],
+          },
+          {
+            id: 's_custom_unknown',
+            name: 'custom_unknown',
+            label: 'State: Custom Unknown',
+            nodeType: 'state' as const,
+            x: 0,
+            y: 300,
+            variables: [{ name: 'active_receipt', type: 'String', value: 'UNSET' }],
+            invariants: [
+              { id: 'i_unknown', name: 'Inv_Unknown', formula: 'x = 3' },
+            ],
+          },
+        ];
+        flushSync(() => {
+          root.render(createElement(AegisStateMachineRelic, { states: customStates }));
+        });
+        const canvasTab = buttonWithText(container, 'State Canvas');
+        ok(canvasTab, 'State Canvas tab present');
+        flushSync(() => {
+          canvasTab!.click();
+        });
+        ok(text().includes('✔ Inv_True'), 'explicit satisfied=true renders a pass marker');
+        ok(text().includes('✕ Inv_False'), 'explicit satisfied=false renders a fail marker');
+        ok(text().includes('• Inv_Unknown'), 'absent satisfied renders a neutral marker');
+        flushSync(() => {
+          root.unmount();
+        });
+        logs.push(
+          'dom: AegisStateMachineRelic has honest defaults, neutral invariants, and tlcResult-driven stats',
+        );
+      } finally {
+        container.remove();
+      }
+    }
+
+    // ── Group G: UniversalNavigator Aegis fixture has no fake TLC results ──
+    {
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const root = createRoot(container);
+      try {
+        flushSync(() => {
+          root.render(createElement(UniversalNavigator, {}));
+        });
+        const text = () => container.textContent ?? '';
+        const aegisLens = buttonWithText(container, 'Aegis (TLA+)');
+        ok(aegisLens, 'Aegis lens button present');
+        flushSync(() => {
+          aegisLens!.click();
+        });
+        ok(text().includes('State Set (ValidStates)'), 'Aegis fixture states render');
+
+        const invariantsRow = exactTextDiv(container, 'TLA+ Invariants & Constitutional Rules');
+        ok(invariantsRow, 'invariants category row present');
+        const invariantsToggle = invariantsRow!.querySelector('button');
+        ok(invariantsToggle, 'invariants category expand button present');
+        flushSync(() => {
+          invariantsToggle!.click();
+        });
+        ok(text().includes('Inv_TypeOK'), 'invariant items render after expanding');
+        ok(!text().includes('TLC-OK'), 'fabricated TLC-OK badges are gone');
+
+        const tlcRow = exactTextDiv(container, 'TLC Model Checker');
+        ok(tlcRow, 'TLC category row present');
+        const tlcToggle = tlcRow!.querySelector('button');
+        ok(tlcToggle, 'TLC category expand button present');
+        flushSync(() => {
+          tlcToggle!.click();
+        });
+        ok(
+          text().includes('No verification result available'),
+          'neutral TLC status entry renders',
+        );
+        ok(text().includes('TLC Property: Deadlock-Free'), 'neutral TLC property entry renders');
+        ok(text().includes('TLC Property: Liveness <>[](committed)'), 'neutral liveness entry renders');
+        ok(!text().includes('4,892'), 'no fabricated explored-state count');
+        ok(!text().includes('BFS depth 14'), 'no fabricated BFS depth');
+        ok(!text().includes('PASSED'), 'no fabricated PASSED badge');
+        ok(!text().includes('SATISFIED'), 'no fabricated SATISFIED badge');
+        ok(!text().includes('TLC-OK'), 'no fabricated TLC-OK badge');
+        flushSync(() => {
+          root.unmount();
+        });
+        logs.push(
+          'dom: UniversalNavigator Aegis lens shows neutral navigation entries with no fake TLC results',
+        );
       } finally {
         container.remove();
       }
