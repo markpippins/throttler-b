@@ -69,7 +69,7 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
   const [prompt, setPrompt] = useState<string>(
     'Show me the Aegis State Machine for Governed Director'
   );
-  const [selectedEnvelope, setSelectedEnvelope] = useState<EpistemicEnvelope>('live');
+  const [selectedEnvelope, setSelectedEnvelope] = useState<EpistemicEnvelope>('demo');
   const [selectedStatus, setSelectedStatus] = useState<WitnessedServerStatus>('complete');
   const [viewMode, setViewMode] = useState<'rendered' | 'viewspec-ast' | 'design-ir'>('rendered');
   const [activeTheme, setActiveTheme] = useState(() => globalThemeRegistry.getActiveTheme());
@@ -84,7 +84,7 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
     globalGenerativeCompiler.compileQuery(
       'Show me the Aegis State Machine for Governed Director',
       {
-        envelope: 'live',
+        envelope: 'demo',
         serverStatus: 'complete',
         themeId: globalThemeRegistry.getActiveThemeId(),
       }
@@ -260,21 +260,21 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
             onClick={() =>
               setSampleQuery(
                 'Show me the Aegis State Machine for Governed Director',
-                'live',
+                'demo',
                 'complete'
               )
             }
             className="max-w-full break-words px-2 py-0.5 rounded-lg bg-[rgb(var(--color-surface-base))] hover:bg-[rgb(var(--color-surface-hover))] border border-[rgb(var(--color-border-base))] font-mono text-[10px] flex items-center gap-1"
           >
             <Shield className="w-3 h-3 text-emerald-500" />
-            Aegis State Machine (LIVE)
+            Aegis State Machine (DEMO)
           </button>
           <button
             type="button"
             onClick={() =>
               setSampleQuery(
                 'Inspect the storage health of host-01 gauges and heterogeneous sparkline',
-                'live',
+                'demo',
                 'complete'
               )
             }
@@ -294,11 +294,11 @@ export const GenerativeResponseViewer: React.FC<GenerativeResponseViewerProps> =
           <button
             type="button"
             onClick={() =>
-              setSampleQuery('Show me refused governance telemetry stream', 'live', 'refusal')
+              setSampleQuery('Show me refused governance telemetry stream', 'demo', 'refusal')
             }
             className="max-w-full break-words px-2 py-0.5 rounded-lg bg-[rgb(var(--color-surface-base))] hover:bg-[rgb(var(--color-surface-hover))] border border-[rgb(var(--color-border-base))] font-mono text-[10px]"
           >
-            Live Refusal (F-1)
+            Refusal Demo (F-1)
           </button>
         </div>
       </div>

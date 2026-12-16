@@ -93,12 +93,19 @@ export function runThemeAndGenerativeTests(): { allPassed: boolean; logs: string
   logs.push('✔ Verified degraded, refusal, unknown, and demo states never normalize across theme switches');
 
   // 4. Verify GenerativeViewSpecCompiler compiles real DesignIR into ViewSpec AST with SurfaceContext & B-2 stateToken
+  // Explicit provenance opts pass through; the compiler invents no fixture provenance.
   const compiler = new GenerativeViewSpecCompiler();
-  const aegisInstance = compiler.compileQuery('Show me the Aegis State Machine for Governed Director', {
-    envelope: 'live',
-    serverStatus: 'complete',
-    themeId: 'theme-solarized',
-  });
+  const aegisInstance = compiler.compileQuery(
+    'Show me the Aegis State Machine for Governed Director',
+    {
+      envelope: 'demo',
+      serverStatus: 'complete',
+      themeId: 'theme-solarized',
+      sourceServerId: 'real-srv',
+      runId: 'real-run',
+      digest: 'real-digest',
+    }
+  );
   assert(aegisInstance.widgetType === 'aegis-state-machine', 'Expected aegis-state-machine widgetType');
   assert(aegisInstance.viewSpecAst.widgets.length === 3, `Expected 3 compiled widgets, got ${aegisInstance.viewSpecAst.widgets.length}`);
   const surfaceCtxWidget = aegisInstance.viewSpecAst.widgets.find(
@@ -106,37 +113,65 @@ export function runThemeAndGenerativeTests(): { allPassed: boolean; logs: string
   );
   assert(surfaceCtxWidget !== undefined, 'Expected SurfaceContext widget in compiled ViewSpec AST');
   assert(
-    surfaceCtxWidget.widget.props?.stateToken === 'state.COMPLETE',
-    `Expected state.COMPLETE on SurfaceContext widget, got ${String(surfaceCtxWidget.widget.props?.stateToken)}`
+    surfaceCtxWidget.widget.props?.stateToken === 'state.DEMO',
+    `Expected state.DEMO on SurfaceContext widget, got ${String(surfaceCtxWidget.widget.props?.stateToken)}`
   );
   assert(aegisInstance.sections.length === 2, 'Expected 2 provenance sections on Aegis response');
-  assert(aegisInstance.sections[0].caption.includes('LIVE · source=peb-governance-srv'), 'Expected peb-governance-srv provenance on section 0');
-  assert(aegisInstance.sections[1].caption.includes('LIVE · source=aegis-tlc-verifier'), 'Expected aegis-tlc-verifier provenance on section 1');
+  assert(aegisInstance.sections[0].sourceServerId === 'real-srv', 'Explicit sourceServerId passes through');
+  assert(aegisInstance.sections[0].runId === 'real-run', 'Explicit runId passes through');
+  assert(aegisInstance.sections[0].digest === 'real-digest', 'Explicit digest passes through');
+  assert(
+    aegisInstance.sections[0].caption.includes('DEMO · fixture · non-authoritative'),
+    'Demo caption is labeled fixture/non-authoritative'
+  );
+
+  // Default compile (no provenance opts) is honest demo with no fixture anchors.
+  const defaultAegis = compiler.compileQuery('Show me the Aegis State Machine for Governed Director', {
+    themeId: 'theme-solarized',
+  });
+  assert(defaultAegis.envelope === 'demo', 'Default compile envelope is demo');
+  assert(
+    defaultAegis.sections.every((s) => s.sourceServerId === undefined && s.runId === undefined && s.digest === undefined),
+    'Default compile invents no source/runId/digest'
+  );
+  assert(!JSON.stringify(defaultAegis).includes('sha256'), 'Default compile emits no sha256 value');
+  assert(!JSON.stringify(defaultAegis).includes('4,892'), 'Default compile claims no explored-state count');
   logs.push('✔ Verified GenerativeViewSpecCompiler Aegis DesignIR -> ViewSpec AST compilation');
 
   // 5. Verify heterogeneous composite query emits per-section provenance captions & independent stateTokens (F-4)
   const metricsInstance = globalGenerativeCompiler.compileQuery(
     'Inspect storage health gauges and heterogeneous sparkline',
     {
-      envelope: 'live',
+      envelope: 'demo',
       serverStatus: 'complete',
       themeId: 'theme-steel',
+      sourceServerId: 'real-srv',
+      runId: 'real-run',
+      digest: 'real-digest',
     }
   );
   assert(metricsInstance.widgetType === 'metrics-matrix', 'Expected metrics-matrix widgetType');
   assert(metricsInstance.sections.length === 2, 'Expected 2 sections on composite metrics response');
-  assert(metricsInstance.sections[0].compiledStateToken === 'state.COMPLETE', 'Expected Section A state.COMPLETE');
-  assert(metricsInstance.sections[0].caption.includes('LIVE · source=node-agent-01 · runId=wr-9821'), 'Expected node-agent-01 caption on Section A');
-  assert(metricsInstance.sections[1].compiledStateToken === 'state.STALE', 'Expected Section B state.STALE');
-  assert(
-    metricsInstance.sections[1].caption.includes('DEGRADED (STALE) · source=topology-telemetry-srv · runId=wr-9822'),
-    'Expected degraded stale caption on Section B'
-  );
+  assert(metricsInstance.sections[0].compiledStateToken === 'state.DEMO', 'Expected Section A state.DEMO');
+  assert(metricsInstance.sections[0].caption.includes('DEMO · fixture · non-authoritative'), 'Expected demo caption on Section A');
+  assert(metricsInstance.sections[1].compiledStateToken === 'state.DEMO', 'Expected Section B state.DEMO');
+  assert(metricsInstance.sections[1].envelope === 'demo', 'Demo metrics sections stay demo even with heterogeneous query');
   assert(
     metricsInstance.compositeSummary.summaryCaption.includes(
-      'COMPOSITE VIEW · 1 live source · 1 degraded · 0 fixtures · validated'
+      'COMPOSITE VIEW · 0 live sources · 0 degraded · 2 fixtures · validated'
     ),
     `Unexpected composite summary: ${metricsInstance.compositeSummary.summaryCaption}`
+  );
+  // With a real source supplied, live/degraded anchors render only supplied values.
+  const anchoredCaption = formatSectionProvenanceCaption({
+    envelope: 'live',
+    serverStatus: 'complete',
+    sourceServerId: 'real-srv',
+    generatedAt: '2026-10-16T00:00:00Z',
+  });
+  assert(
+    anchoredCaption.includes('LIVE · source=real-srv · anchor=unavailable'),
+    `Expected unavailable-anchor live caption, got ${anchoredCaption}`
   );
   logs.push('✔ Verified heterogeneous composite per-section provenance captions (F-4 / Condition 4)');
 
