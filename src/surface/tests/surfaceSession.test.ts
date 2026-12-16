@@ -631,6 +631,7 @@ export async function runSurfaceSessionConformance(): Promise<{
       document
         .querySelector(`[data-surface-session-open="${key}"]`)
         ?.getAttribute('data-surface-session-dirty') ?? '';
+    const status = () => document.querySelector('[data-library-status]')?.textContent ?? '';
 
     const makeDeferredTransport = () => {
       let releasePublish: (status: number) => void = () => {};
@@ -645,6 +646,29 @@ export async function runSurfaceSessionConformance(): Promise<{
         });
       };
       return { transport, started, release: (status: number) => releasePublish(status) };
+    };
+
+    const makeQueuedDeferredTransport = () => {
+      const releases: Array<(status: number) => void> = [];
+      const startedPromises: Array<Promise<void>> = [];
+      const transport = async () => {
+        let markStarted: () => void = () => {};
+        const started = new Promise<void>((resolve) => {
+          markStarted = resolve;
+        });
+        startedPromises.push(started);
+        markStarted();
+        return await new Promise<{ status: number }>((resolve) => {
+          releases.push((status) => resolve({ status }));
+        });
+      };
+      return {
+        transport,
+        started: async (index: number) => {
+          await startedPromises[index];
+        },
+        release: (index: number, status = 200) => releases[index]!(status),
+      };
     };
 
     const clearStorage = () => window.localStorage.clear();
@@ -765,6 +789,158 @@ export async function runSurfaceSessionConformance(): Promise<{
         ),
         'R3 save still reports the completed save',
       );
+      flushSync(() => root.unmount());
+      container.remove();
+      clearStorage();
+    }
+
+    // A1: consecutive saves to the same entry; stale completion is aborted.
+    {
+      seedLibrary(false);
+      const delayed = makeQueuedDeferredTransport();
+      const { root, container } = await renderBuilder(delayed.transport);
+      flushSync(() => click('[data-builder-region="main"]'));
+      flushSync(() => click('[data-palette-entry="relic-gestalt-pressure-tables"]'));
+      equal(placedCount(), 2, 'A1 first snapshot has two placements');
+      flushSync(() => click('[data-library-save-edits]'));
+      await delayed.started(0);
+      flushSync(() => click('[data-palette-entry="relic-hierarchy-navigator"]'));
+      equal(placedCount(), 3, 'A1 second snapshot has three placements');
+      flushSync(() => click('[data-library-save-edits]'));
+      await delayed.started(1);
+
+      const statusBeforeStale = status();
+      delayed.release(0, 200);
+      await new Promise<void>((resolve) => setTimeout(resolve, 30));
+      await tick();
+      equal(status(), statusBeforeStale, 'A1 stale save does not update status');
+      equal(placedCount(), 3, 'A1 stale save keeps the newer model');
+      equal(sessionDirty('library:alpha-board'), 'true', 'A1 stale save keeps dirty state');
+      equal(
+        placementsOf(findLibrarySurface(storage, 'alpha-board').bundle.designIR.layoutTree),
+        3,
+        'A1 storage holds M2 while the stale save is released',
+      );
+
+      delayed.release(1, 200);
+      await new Promise<void>((resolve) => setTimeout(resolve, 30));
+      await tick();
+      ok(status().startsWith('Saved changes to "Alpha Board"'), 'A1 newer save reports completion');
+      equal(placedCount(), 3, 'A1 newer save keeps M2');
+      equal(sessionDirty('library:alpha-board'), 'false', 'A1 newer save clears dirty state');
+      equal(
+        placementsOf(findLibrarySurface(storage, 'alpha-board').bundle.designIR.layoutTree),
+        3,
+        'A1 storage holds M2 after both saves complete',
+      );
+      flushSync(() => root.unmount());
+      container.remove();
+      clearStorage();
+    }
+
+    // A1b: newer save completes first, then the older stale save resolves.
+    {
+      seedLibrary(false);
+      const delayed = makeQueuedDeferredTransport();
+      const { root, container } = await renderBuilder(delayed.transport);
+      flushSync(() => click('[data-builder-region="main"]'));
+      flushSync(() => click('[data-palette-entry="relic-gestalt-pressure-tables"]'));
+      flushSync(() => click('[data-library-save-edits]'));
+      await delayed.started(0);
+      flushSync(() => click('[data-palette-entry="relic-hierarchy-navigator"]'));
+      flushSync(() => click('[data-library-save-edits]'));
+      await delayed.started(1);
+
+      delayed.release(1, 200);
+      await new Promise<void>((resolve) => setTimeout(resolve, 30));
+      await tick();
+      const statusAfterNewer = status();
+      ok(statusAfterNewer.startsWith('Saved changes to "Alpha Board"'), 'A1b newer-first save reports completion');
+      equal(placedCount(), 3, 'A1b newer-first save keeps M2');
+      equal(sessionDirty('library:alpha-board'), 'false', 'A1b newer-first save clears dirty state');
+
+      delayed.release(0, 200);
+      await new Promise<void>((resolve) => setTimeout(resolve, 30));
+      await tick();
+      equal(placedCount(), 3, 'A1b late stale save keeps M2');
+      equal(sessionDirty('library:alpha-board'), 'false', 'A1b late stale save keeps M2 clean');
+      equal(status(), statusAfterNewer, 'A1b late stale save leaves the newer status');
+      equal(
+        placementsOf(findLibrarySurface(storage, 'alpha-board').bundle.designIR.layoutTree),
+        3,
+        'A1b storage holds M2 after late stale completion',
+      );
+      flushSync(() => root.unmount());
+      container.remove();
+      clearStorage();
+    }
+
+    // A1c: per-entry save tokens let saves for different surfaces complete independently.
+    {
+      seedLibrary(true);
+      const delayed = makeQueuedDeferredTransport();
+      const { root, container } = await renderBuilder(delayed.transport);
+      equal(sessionActive(), 'library:alpha-board', 'A1c starts on Alpha Board');
+      flushSync(() => click('[data-builder-region="main"]'));
+      flushSync(() => click('[data-palette-entry="relic-gestalt-pressure-tables"]'));
+      flushSync(() => click('[data-library-save-edits]'));
+      await delayed.started(0);
+      flushSync(() => click('[data-library-open="beta-board"]'));
+      await tick();
+      equal(sessionActive(), 'library:beta-board', 'A1c switched to Beta Board');
+      flushSync(() => click('[data-builder-region="main"]'));
+      flushSync(() => click('[data-palette-entry="relic-gestalt-pressure-tables"]'));
+      equal(sessionDirty('library:beta-board'), 'true', 'A1c Beta edit marks it dirty');
+      flushSync(() => click('[data-library-save-edits]'));
+      await delayed.started(1);
+
+      delayed.release(0, 200);
+      await new Promise<void>((resolve) => setTimeout(resolve, 30));
+      await tick();
+      equal(sessionDirty('library:alpha-board'), 'false', 'A1c Alpha save completes independently');
+      delayed.release(1, 200);
+      await new Promise<void>((resolve) => setTimeout(resolve, 30));
+      await tick();
+      equal(sessionDirty('library:beta-board'), 'false', 'A1c Beta save completes');
+      equal(sessionDirty('library:alpha-board'), 'false', 'A1c Alpha stays clean after Beta completes');
+      flushSync(() => root.unmount());
+      container.remove();
+      clearStorage();
+    }
+
+    // A2: save completion preserves the non-active surface's dirty flag.
+    {
+      seedLibrary(true);
+      const delayed = makeDeferredTransport();
+      const { root, container } = await renderBuilder(delayed.transport);
+      equal(sessionActive(), 'library:alpha-board', 'A2 starts on Alpha Board');
+      flushSync(() => click('[data-library-open="beta-board"]'));
+      await tick();
+      equal(sessionActive(), 'library:beta-board', 'A2 switched to Beta Board');
+      flushSync(() => click('[data-builder-region="main"]'));
+      flushSync(() => click('[data-palette-entry="relic-gestalt-pressure-tables"]'));
+      equal(sessionDirty('library:beta-board'), 'true', 'A2 Beta is dirty before leaving');
+      flushSync(() => click('[data-surface-session-open="library:alpha-board"]'));
+      await tick();
+      flushSync(() => click('[data-builder-region="main"]'));
+      flushSync(() => click('[data-palette-entry="relic-gestalt-pressure-tables"]'));
+      equal(sessionDirty('library:alpha-board'), 'true', 'A2 Alpha is dirty before save');
+      flushSync(() => click('[data-library-save-edits]'));
+      await delayed.started;
+      flushSync(() => click('[data-library-open="beta-board"]'));
+      await tick();
+      equal(sessionActive(), 'library:beta-board', 'A2 Beta becomes active while Alpha publish is pending');
+      delayed.release(200);
+      await new Promise<void>((resolve) => setTimeout(resolve, 30));
+      await tick();
+      equal(sessionActive(), 'library:beta-board', 'A2 Beta stays active after Alpha publish completes');
+      equal(sessionDirty('library:beta-board'), 'true', 'A2 Beta keeps its dirty flag after Alpha publish completes');
+      equal(sessionDirty('library:alpha-board'), 'false', 'A2 Alpha session entry is clean after its save');
+      flushSync(() => click('[data-surface-session-open="library:alpha-board"]'));
+      await tick();
+      equal(sessionActive(), 'library:alpha-board', 'A2 switched away from Beta');
+      equal(sessionDirty('library:beta-board'), 'true', 'A2 Beta dirty flag survives snapshot on leave');
+      equal(sessionDirty('library:alpha-board'), 'false', 'A2 Alpha stays clean');
       flushSync(() => root.unmount());
       container.remove();
       clearStorage();
