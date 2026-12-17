@@ -46,6 +46,7 @@ import {
   isRegisteredWidgetType,
   pinnedWidgetForCapability,
   placeRelic,
+  saveBuilderViewSpec,
   seedBuilderSurface,
   SurfaceBuilderError,
   SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY,
@@ -1103,8 +1104,59 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
       storage.clear();
     }
 
+    // A same-cycle switch + commit lands the new model on the newly active entry.
+    {
+      seedLibrary();
+      let loaded = seedBuilderSurface();
+      loaded = placeRelic(loaded, 'relic-scd4-document-inspector', 'main', palette);
+      saveBuilderViewSpec(loaded, storage, '2026-12-16T03:02:00.000Z');
+      const { root, container } = await mount();
+      equal(activeSession(), 'library:alpha-board', 'commit-key: starts on Alpha');
+      equal(
+        document.querySelectorAll('[data-placed-role]').length,
+        2,
+        'commit-key: Alpha starts with two placements',
+      );
+      // Switch to Beta and load the saved ViewSpec in one batch. commitActiveModel
+      // must write to the newly active Beta entry, not the stale Alpha state.
+      flushSync(() => {
+        click('[data-library-open="beta-board"]');
+        click('[data-viewspec-load]');
+      });
+      await tick();
+      equal(activeSession(), 'library:beta-board', 'commit-key: Beta becomes active');
+      const sessionDirty = (key: string) =>
+        document
+          .querySelector(`[data-surface-session-open="${key}"]`)
+          ?.getAttribute('data-surface-session-dirty') ?? '';
+      equal(sessionDirty('library:beta-board'), 'true', 'commit-key: Beta is dirty after load commit');
+      equal(sessionDirty('library:alpha-board'), 'false', 'commit-key: Alpha stays clean');
+      equal(
+        document.querySelectorAll('[data-placed-role]').length,
+        1,
+        'commit-key: loaded model is active',
+      );
+      flushSync(() => click('[data-surface-session-open="library:alpha-board"]'));
+      await tick();
+      equal(
+        document.querySelectorAll('[data-placed-role]').length,
+        2,
+        'commit-key: Alpha keeps its own model',
+      );
+      flushSync(() => click('[data-surface-session-open="library:beta-board"]'));
+      await tick();
+      equal(
+        document.querySelectorAll('[data-placed-role]').length,
+        1,
+        'commit-key: Beta keeps the committed loaded model',
+      );
+      flushSync(() => root.unmount());
+      container.remove();
+      storage.clear();
+    }
+
     logs.push(
-      'per-surface wiring dom: switch isolation, edit pruning, duplicate/save-as-new fresh wiring, delete cleanup, LIBRARY_NOT_FOUND switch cleanup, openLibrarySurface LIBRARY_NOT_FOUND stale cleanup',
+      'per-surface wiring dom: switch isolation, edit pruning, duplicate/save-as-new fresh wiring, delete cleanup, LIBRARY_NOT_FOUND switch cleanup, openLibrarySurface LIBRARY_NOT_FOUND stale cleanup, same-cycle switch+commit active key',
     );
   });
 
