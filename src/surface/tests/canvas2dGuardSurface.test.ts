@@ -151,7 +151,13 @@ export async function runCanvas2dGuardSurfaceConformance(): Promise<{
       'SSR names the refusing guard',
     );
     ok(markup.includes('data-renderer-wired="true"'), 'SSR wires the unguarded renderer occupant');
+    const surfaceTag =
+      markup.match(/<div[^>]*data-canvas2d-guard-surface="true"[^>]*>/)?.[0] ?? '';
+    ok(surfaceTag.includes('overflow-y-auto'), 'guard surface scrolls when short');
+    ok(markup.includes('data-slot-density="compact"'), 'guard surface uses compact SlotHost density');
+    ok(markup.includes('h-[130px]'), 'compact renderer mount bounds the canvas height');
     logs.push('canvas2d-guards: SSR renders the guarded host without throwing');
+    logs.push('canvas2d-guards: scrollable compact surface keeps nodes and edges reachable');
 
     const shell = renderToStaticMarkup(createElement(SurfaceRecomposedView));
     ok(shell.includes('id="tab-canvas2d-guards"'), 'Unified Canvas exposes the guard entry point');

@@ -50,6 +50,8 @@ export interface SlotHostProps {
   readSet?: SlotReadSetSnapshot;
   /** Optional guard evaluator; all three guard props are required for evaluation. */
   evaluator?: SlotGuardEvaluator;
+  /** Tighter spacing and padding for dense live surfaces; default is the full frame. */
+  compact?: boolean;
   className?: string;
 }
 
@@ -61,7 +63,8 @@ const SlotRendererMount: React.FC<{
   registry?: RendererAdapterRegistry;
   slot: ResolvedSlot;
   occupant: WidgetInstance;
-}> = ({ registry, slot, occupant }) => {
+  compact?: boolean;
+}> = ({ registry, slot, occupant, compact = false }) => {
   const mountRef = React.useRef<HTMLDivElement | null>(null);
 
   const bridge = React.useMemo(() => {
@@ -92,7 +95,7 @@ const SlotRendererMount: React.FC<{
       data-renderer-mount={occupant.renderer?.adapterId ?? ''}
       data-renderer-kind={slot.descriptor.rendererKind ?? 'react'}
       data-renderer-wired={bridge ? 'true' : 'false'}
-      className="min-h-[120px] w-full"
+      className={compact ? 'h-[130px] min-h-0 w-full' : 'min-h-[120px] w-full'}
     />
   );
 };
@@ -113,6 +116,7 @@ export const SlotHost: React.FC<SlotHostProps> = ({
   guardTable,
   readSet,
   evaluator,
+  compact = false,
   className,
 }) => {
   const theme = globalThemeRegistry.getTheme(themeId);
@@ -129,9 +133,10 @@ export const SlotHost: React.FC<SlotHostProps> = ({
 
   return (
     <div
-      className={`flex flex-col gap-2 ${className ?? ''}`}
+      className={`flex flex-col ${compact ? 'gap-0.5' : 'gap-2'} ${className ?? ''}`}
       data-slot-host={hostWidgetId}
       data-theme-id={theme.id}
+      data-slot-density={compact ? 'compact' : 'default'}
     >
       {evaluatedSlots.map((slot) => {
         // A guard refusal is an overlay on the slot's own claim (F-1): the claim channel
@@ -157,17 +162,25 @@ export const SlotHost: React.FC<SlotHostProps> = ({
             data-refusal-guard={slot.refusalGuardId ?? ''}
             data-refusal-reason={slot.refusalReason ?? ''}
             data-density={density ?? 'default'}
-            className={`flex flex-col gap-1.5 rounded-lg border border-border/60 bg-surface/60 p-2 ${
-              treatment?.border ?? ''
-            } ${treatment?.surfaceTint ?? ''}`}
+            className={`flex flex-col ${
+              compact ? 'gap-0.5 rounded-md p-1' : 'gap-1.5 rounded-lg p-2'
+            } border border-border/60 bg-surface/60 ${treatment?.border ?? ''} ${
+              treatment?.surfaceTint ?? ''
+            }`}
           >
             <header className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[11px] uppercase tracking-wide text-muted-foreground">
+              <span
+                className={`font-mono uppercase tracking-wide text-muted-foreground ${
+                  compact ? 'text-[10px]' : 'text-[11px]'
+                }`}
+              >
                 {slot.slotId}
               </span>
               {treatment && (
                 <span
-                  className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${treatment.badgeClass}`}
+                  className={`rounded px-1.5 py-0.5 font-mono ${
+                    compact ? 'text-[9px]' : 'text-[10px]'
+                  } ${treatment.badgeClass}`}
                   data-envelope-badge={slot.effectiveEnvelope}
                 >
                   {treatment.glyph} {treatment.stateToken}
@@ -178,7 +191,9 @@ export const SlotHost: React.FC<SlotHostProps> = ({
             {refused ? (
               <p
                 data-caption="refused"
-                className={`rounded border-2 px-2 py-1.5 text-xs ${treatment?.badgeClass ?? ''}`}
+                className={`rounded border-2 ${
+                  compact ? 'px-1.5 py-0.5 text-[11px] leading-tight' : 'px-2 py-1.5 text-xs'
+                } ${treatment?.badgeClass ?? ''}`}
               >
                 {treatment?.glyph ?? '🛑'} Refused by guard "{slot.refusalGuardId}":{' '}
                 {slot.refusalReason}
@@ -186,12 +201,21 @@ export const SlotHost: React.FC<SlotHostProps> = ({
             ) : slot.status === 'degraded-missing' ? (
               <p
                 data-caption="missing"
-                className="rounded border border-dashed border-amber-500/60 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-600 dark:text-amber-300"
+                className={`rounded border border-dashed border-amber-500/60 bg-amber-500/10 text-amber-600 dark:text-amber-300 ${
+                  compact ? 'px-1.5 py-0.5 text-[11px] leading-tight' : 'px-2 py-1.5 text-xs'
+                }`}
               >
                 {slot.caption}
               </p>
             ) : slot.status === 'empty' ? (
-              <p data-slot-empty="true" className="px-2 py-1.5 text-xs text-muted-foreground/70">
+              <p
+                data-slot-empty="true"
+                className={
+                  compact
+                    ? 'px-1.5 py-0.5 text-[11px] text-muted-foreground/70'
+                    : 'px-2 py-1.5 text-xs text-muted-foreground/70'
+                }
+              >
                 No occupant
               </p>
             ) : (
@@ -207,6 +231,7 @@ export const SlotHost: React.FC<SlotHostProps> = ({
                       registry={rendererRegistry}
                       slot={slot}
                       occupant={occupant}
+                      compact={compact}
                     />
                   ) : renderOccupant ? (
                     renderOccupant(occupant, slot)

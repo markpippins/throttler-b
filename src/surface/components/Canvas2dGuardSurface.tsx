@@ -169,23 +169,22 @@ export const Canvas2dGuardSurface: React.FC = () => {
   return (
     <div
       data-canvas2d-guard-surface="true"
-      className="flex h-full flex-col gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3"
+      className="flex h-full min-h-0 flex-col gap-0.5 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/60 p-1.5"
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="space-y-1">
-          <h3 className="text-sm font-semibold text-slate-100">Canvas2d + Slot Guards</h3>
-          <p className="text-xs text-muted-foreground">
-            One SlotHost over DiagramSurfaceCanvas2d: the guarded nodes slot refuses before
-            render, and the unguarded edges slot mounts the Canvas2d adapter.
-          </p>
+      <div className="space-y-0.5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold text-slate-100">Canvas2d + Slot Guards</h3>
+          <span
+            data-demo-provenance="true"
+            title="Deterministic in-repo demo read-set; not live or backend data"
+            className="shrink-0 rounded border border-violet-500/40 bg-violet-500/10 px-1.5 py-0.5 font-mono text-[9px] uppercase text-violet-300"
+          >
+            demo read-set
+          </span>
         </div>
-        <span
-          data-demo-provenance="true"
-          title="Deterministic in-repo demo read-set; not live or backend data"
-          className="rounded border border-violet-500/40 bg-violet-500/10 px-2 py-0.5 font-mono text-[10px] uppercase text-violet-300"
-        >
-          demo read-set
-        </span>
+        <p className="text-[10px] leading-tight text-muted-foreground">
+          Guarded nodes slot refuses; edges slot mounts Canvas2d.
+        </p>
       </div>
       <SlotHost
         hostWidgetId={CANVAS2D_GUARD_HOST_ID}
@@ -194,6 +193,7 @@ export const Canvas2dGuardSurface: React.FC = () => {
         guardTable={GUARD_TABLE}
         readSet={DEMO_READ_SET}
         evaluator={EVALUATOR}
+        compact
       />
     </div>
   );
