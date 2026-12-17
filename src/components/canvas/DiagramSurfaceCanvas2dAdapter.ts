@@ -45,6 +45,7 @@ export const DIAGRAM_SURFACE_CANVAS2D_KIND = 'canvas2d' as const;
 
 type Ctx = {
   clearRect(x: number, y: number, w: number, h: number): void;
+  setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void;
   beginPath(): void;
   moveTo(x: number, y: number): void;
   lineTo(x: number, y: number): void;
@@ -131,8 +132,8 @@ function sizeCanvas(state: MountState): void {
   state.canvas.width = Math.max(1, Math.round(cssWidth * dpr));
   state.canvas.height = Math.max(1, Math.round(cssHeight * dpr));
   if (state.canvas.style) {
-    state.canvas.style.width = `${cssWidth}px`;
-    state.canvas.style.height = `${cssHeight}px`;
+    state.canvas.style.width = cssWidth > 0 ? `${cssWidth}px` : '100%';
+    state.canvas.style.height = cssHeight > 0 ? `${cssHeight}px` : '100%';
   }
 }
 
@@ -178,6 +179,8 @@ export function createDiagramSurfaceCanvas2dAdapter(
     const edges = state.props.edges ?? [];
     try {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const dpr = pixelRatio();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const byId = new Map(nodes.map((n) => [n.id, n]));
       const treatment = state.props.stateToken
         ? globalThemeRegistry.getActiveTheme().stateTokens[state.props.stateToken]
