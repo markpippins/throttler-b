@@ -43,6 +43,7 @@ import {
 } from './surfaceLibrary';
 import type { SurfaceLayoutModel } from './surfaceLayoutModel';
 import type { ResolvedSurfaceTarget } from './surfaceTarget';
+import type { WireEdge } from './surfaceEventWiring';
 
 export type SurfacePublishStatus = 'sent' | 'skipped' | 'failed';
 
@@ -185,6 +186,8 @@ export interface SaveSurfaceOptions {
   /** Required when the target is a draft; ignored for a library replace. */
   name?: string;
   savedAt?: string;
+  /** Active wiring edges for the surface being saved; defaults to none. */
+  edges?: readonly WireEdge[];
   /** Null means the service is not configured; publishing is skipped. */
   service?: SurfaceServiceConfig | null;
   /** Defaults to the fetch transport. Injected in tests. */
@@ -214,7 +217,7 @@ export async function saveSurfaceAtTarget(
   let publishTarget: 'library' | 'draft';
   if (resolved.libraryId !== undefined) {
     assertLibraryTargetUnambiguous(storage, resolved.libraryId, model.surfaceId);
-    entry = replaceLibrarySurface(storage, resolved.libraryId, model, savedAt).entry;
+    entry = replaceLibrarySurface(storage, resolved.libraryId, model, savedAt, options.edges).entry;
     publishTarget = 'library';
   } else {
     const name = options.name?.trim() ?? '';
@@ -224,7 +227,7 @@ export async function saveSurfaceAtTarget(
         '[SurfaceSave] a draft surface needs a name before it can be saved to the library',
       );
     }
-    entry = saveSurfaceToLibrary(storage, name, model, savedAt).entry;
+    entry = saveSurfaceToLibrary(storage, name, model, savedAt, options.edges).entry;
     publishTarget = 'draft';
   }
 

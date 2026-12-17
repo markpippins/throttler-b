@@ -1155,8 +1155,62 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
       storage.clear();
     }
 
+    // Save changes stores active edges; a fresh mount restores them.
+    {
+      seedLibrary();
+      const first = await mount();
+      equal(activeSession(), 'library:alpha-board', 'persist: Alpha starts active');
+      connectEdge('role-relic-wr-reducer-board', 'role-relic-gestalt-pressure-tables');
+      flushSync(() => click('[data-library-save-edits]'));
+      await tick();
+      const stored = findLibrarySurface(storage, 'alpha-board');
+      equal(stored.bundle.edges?.length ?? 0, 1, 'persist: Save changes stores the active edge');
+      equal(
+        stored.bundle.edges?.[0]?.fromRoleId,
+        'role-relic-wr-reducer-board',
+        'persist: stored edge names its source role',
+      );
+      flushSync(() => first.root.unmount());
+      first.container.remove();
+
+      const reloaded = await mount();
+      equal(activeSession(), 'library:alpha-board', 'persist: Alpha is restored on remount');
+      equal(edgeIds().join(','), edgeA, 'persist: remount hydrates the saved edge');
+      flushSync(() => setSelect('[data-wire-from]', 'role-relic-wr-reducer-board'));
+      flushSync(() => click('[data-wire-publish]'));
+      equal(deliveries().length, 1, 'persist: the hydrated edge publishes after remount');
+      flushSync(() => reloaded.root.unmount());
+      reloaded.container.remove();
+      storage.clear();
+    }
+
+    // Save ViewSpec JSON stores edges; Load saved ViewSpec hydrates them.
+    {
+      seedLibrary();
+      const { root, container } = await mount();
+      connectEdge('role-relic-wr-reducer-board', 'role-relic-gestalt-pressure-tables');
+      equal(edgeIds().join(','), edgeA, 'viewspec persist: Alpha has its edge');
+      flushSync(() => click('[data-viewspec-save]'));
+      flushSync(() => click('[data-library-open="beta-board"]'));
+      await tick();
+      equal(edgeIds().length, 0, 'viewspec persist: Beta starts with no edges');
+      flushSync(() => click('[data-viewspec-load]'));
+      await tick();
+      equal(edgeIds().join(','), edgeA, 'viewspec persist: Load saved ViewSpec hydrates its edge');
+      equal(
+        document.querySelectorAll('[data-placed-role]').length,
+        2,
+        'viewspec persist: loaded model carries both roles',
+      );
+      flushSync(() => click('[data-wire-publish]'));
+      equal(deliveries().length, 1, 'viewspec persist: the hydrated edge publishes');
+      flushSync(() => root.unmount());
+      container.remove();
+      storage.clear();
+    }
+
     logs.push(
-      'per-surface wiring dom: switch isolation, edit pruning, duplicate/save-as-new fresh wiring, delete cleanup, LIBRARY_NOT_FOUND switch cleanup, openLibrarySurface LIBRARY_NOT_FOUND stale cleanup, same-cycle switch+commit active key',
+      'per-surface wiring dom: switch isolation, edit pruning, duplicate/save-as-new fresh wiring, delete cleanup, LIBRARY_NOT_FOUND switch cleanup, openLibrarySurface LIBRARY_NOT_FOUND stale cleanup, same-cycle switch+commit active key, persisted edges across save/remount and ViewSpec save/load',
     );
   });
 

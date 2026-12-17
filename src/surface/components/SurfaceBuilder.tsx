@@ -220,7 +220,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       return;
     }
     try {
-      const bundle = saveBuilderViewSpec(model, storage);
+      const bundle = saveBuilderViewSpec(model, storage, undefined, activeWiring().edges());
       setPersistenceStatus(
         `Saved ${bundle.viewSpec.widgets.length} widget(s) and ${bundle.viewSpec.layout.nodes.length} node(s) to browser-local storage at ${bundle.savedAt}.`,
       );
@@ -242,12 +242,14 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     try {
       const loaded = loadBuilderViewSpec(storage, model);
       commitActiveModel(loaded.model, true);
-      const dropped = activeWiring().prune(loaded.model);
+      wiringByKeyRef.current.set(activeSurfaceKeyRef.current, loaded.wiring);
       onEmitDesignIR?.(builderToDesignIR(loaded.model));
       setWiringTick((tick) => tick + 1);
       setPersistenceStatus(
         `Loaded saved ViewSpec (${loaded.bundle.viewSpec.widgets.length} widget(s), ${loaded.bundle.viewSpec.layout.nodes.length} node(s)) from ${loaded.bundle.savedAt}.` +
-          (dropped.length > 0 ? ` ${dropped.length} edge(s) pruned with removed roles.` : ''),
+          (loaded.hydration.droppedEdges > 0
+            ? ` ${loaded.hydration.droppedEdges} edge(s) dropped during hydration.`
+            : ''),
       );
     } catch (caught) {
       setPersistenceStatus(
@@ -450,7 +452,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       );
       setSurfaceEntries(nextEntries);
       const newKey = librarySessionKey(saved.entry.id);
-      wiringByKeyRef.current.delete(newKey);
+      wiringByKeyRef.current.set(newKey, restored.wiring);
       setActiveKey(newKey);
       setSurfaceDirty(false);
       setModel(restored.model);
@@ -486,6 +488,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     const entryId = activeLibraryId;
     const entryKey = librarySessionKey(entryId);
     const modelAtStart = model;
+    const edgesAtStart = getOrCreateWiring(entryKey).edges();
     const token = ++saveSequenceRef.current;
     saveTokensRef.current.set(entryKey, token);
     const service = publishService !== undefined ? publishService : resolveSurfaceServiceConfig();
@@ -496,6 +499,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
         const saved = await saveSurfaceAtTarget(storage, resolved, modelAtStart, {
           service,
           transport,
+          edges: edgesAtStart,
         });
         if (saveTokensRef.current.get(entryKey) !== token) return;
         const currentEntry = sessionEntryByKey(surfaceEntriesRef.current, entryKey);
@@ -579,7 +583,15 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       setSurfaceDirty(nextDirty);
       setModel(entryModel);
       store.save(entryModel);
-      const dropped = getOrCreateWiring(targetKey).prune(entryModel);
+      let dropped: string[];
+      let hydrationDropped = 0;
+      if (existing && wiringByKeyRef.current.has(targetKey)) {
+        dropped = getOrCreateWiring(targetKey).prune(entryModel);
+      } else {
+        wiringByKeyRef.current.set(targetKey, loaded.wiring);
+        hydrationDropped = loaded.hydration.droppedEdges;
+        dropped = loaded.wiring.prune(entryModel);
+      }
       onEmitDesignIR?.(builderToDesignIR(entryModel));
       setWiringTick((tick) => tick + 1);
       setLibraryEntries(listLibrarySurfaces(storage));
@@ -587,7 +599,8 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
         (existing
           ? `Loaded "${loaded.entry.name}" from the surface session (unsaved edits retained).`
           : `Loaded "${loaded.entry.name}" from the surface library (${loaded.entry.bundle.viewSpec.widgets.length} widget(s)).`) +
-          (dropped.length > 0 ? ` ${dropped.length} edge(s) pruned with removed roles.` : ''),
+          (dropped.length > 0 ? ` ${dropped.length} edge(s) pruned with removed roles.` : '') +
+          (hydrationDropped > 0 ? ` ${hydrationDropped} edge(s) dropped during hydration.` : ''),
       );
     } catch (caught) {
       if (caught instanceof SurfaceBuilderError && caught.code === 'LIBRARY_NOT_FOUND') {
@@ -640,13 +653,22 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
         setSurfaceDirty(currentEntry.dirty);
         setModel(currentEntry.model);
         store.save(currentEntry.model);
-        const dropped = getOrCreateWiring(key).prune(currentEntry.model);
+        let dropped: string[];
+        let hydrationDropped = 0;
+        if (wiringByKeyRef.current.has(key)) {
+          dropped = getOrCreateWiring(key).prune(currentEntry.model);
+        } else {
+          wiringByKeyRef.current.set(key, loaded.wiring);
+          hydrationDropped = loaded.hydration.droppedEdges;
+          dropped = loaded.wiring.prune(currentEntry.model);
+        }
         onEmitDesignIR?.(builderToDesignIR(currentEntry.model));
         setWiringTick((tick) => tick + 1);
         setLibraryEntries(listLibrarySurfaces(storage));
         setLibraryStatus(
           `Switched to "${currentEntry.name}" (${currentEntry.dirty ? 'unsaved session edits retained' : 'saved surface'}).` +
-            (dropped.length > 0 ? ` ${dropped.length} edge(s) pruned with removed roles.` : ''),
+            (dropped.length > 0 ? ` ${dropped.length} edge(s) pruned with removed roles.` : '') +
+            (hydrationDropped > 0 ? ` ${hydrationDropped} edge(s) dropped during hydration.` : ''),
         );
       } catch (caught) {
         if (caught instanceof SurfaceBuilderError && caught.code === 'LIBRARY_NOT_FOUND') {
@@ -863,12 +885,15 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       setActiveKey(restoredKey);
       setActiveLibraryId(loaded.entry.id);
       setSurfaceDirty(false);
-      const dropped = getOrCreateWiring(restoredKey).prune(loaded.model);
+      wiringByKeyRef.current.set(restoredKey, loaded.wiring);
+      const dropped = loaded.wiring.prune(loaded.model);
+      const hydrationDropped = loaded.hydration.droppedEdges;
       onEmitDesignIR?.(builderToDesignIR(loaded.model));
       setWiringTick((tick) => tick + 1);
       setLibraryStatus(
         `Restored active surface "${loaded.entry.name}" from the surface library.` +
-          (dropped.length > 0 ? ` ${dropped.length} edge(s) pruned with removed roles.` : ''),
+          (dropped.length > 0 ? ` ${dropped.length} edge(s) pruned with removed roles.` : '') +
+          (hydrationDropped > 0 ? ` ${hydrationDropped} edge(s) dropped during hydration.` : ''),
       );
     } catch (caught) {
       setLibraryStatus(describeLibraryError('Library restore', caught));

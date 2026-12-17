@@ -106,6 +106,22 @@ export interface WireEdge {
   toPort: string;
 }
 
+/** Structural check: all four edge fields are non-empty strings. */
+export function isWireEdge(value: unknown): value is WireEdge {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const edge = value as Partial<WireEdge>;
+  return (
+    typeof edge.fromRoleId === 'string' &&
+    edge.fromRoleId.trim().length > 0 &&
+    typeof edge.fromPort === 'string' &&
+    edge.fromPort.trim().length > 0 &&
+    typeof edge.toRoleId === 'string' &&
+    edge.toRoleId.trim().length > 0 &&
+    typeof edge.toPort === 'string' &&
+    edge.toPort.trim().length > 0
+  );
+}
+
 /** Deterministic edge id: identical edges always produce identical ids. */
 export function wireEdgeId(edge: WireEdge): string {
   return `edge-${edge.fromRoleId}:${edge.fromPort}->${edge.toRoleId}:${edge.toPort}`;
@@ -254,5 +270,54 @@ export function createEventWiring(bus: SimpleEventBus = new SimpleEventBus()): E
     deliveries(): WireDelivery[] {
       return deliveries.map((delivery) => ({ ...delivery }));
     },
+  };
+}
+
+/** Outcome of hydrating persisted edges into a fresh wiring instance. */
+export interface WireHydrationReport {
+  droppedEdges: number;
+  droppedEdgeIds: string[];
+}
+
+export interface HydratedEventWiring {
+  wiring: EventWiring;
+  hydration: WireHydrationReport;
+}
+
+function reportEdgeId(edge: unknown): string {
+  const candidate = (typeof edge === 'object' && edge !== null ? edge : {}) as Partial<WireEdge>;
+  return `edge-${String(candidate.fromRoleId ?? '')}:${String(candidate.fromPort ?? '')}->${String(
+    candidate.toRoleId ?? '',
+  )}:${String(candidate.toPort ?? '')}`;
+}
+
+/**
+ * Hydrates persisted edges into a fresh `EventWiring` in the given order.
+ * Edges that fail structural or model validation are skipped and reported;
+ * hydration never throws for an invalid edge, so a saved surface can still
+ * load after a role or port is removed.
+ */
+export function hydrateEventWiring(
+  model: SurfaceLayoutModel,
+  edges: readonly WireEdge[] = [],
+): HydratedEventWiring {
+  const wiring = createEventWiring();
+  const droppedEdgeIds: string[] = [];
+  for (const edge of edges) {
+    const id = isWireEdge(edge) ? wireEdgeId(edge) : reportEdgeId(edge);
+    if (!isWireEdge(edge)) {
+      droppedEdgeIds.push(id);
+      continue;
+    }
+    try {
+      wiring.connect(model, edge);
+    } catch (error) {
+      if (!(error instanceof SurfaceEventWiringError)) throw error;
+      droppedEdgeIds.push(id);
+    }
+  }
+  return {
+    wiring,
+    hydration: { droppedEdges: droppedEdgeIds.length, droppedEdgeIds },
   };
 }
