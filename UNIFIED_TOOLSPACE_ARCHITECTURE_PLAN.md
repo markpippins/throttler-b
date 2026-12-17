@@ -5,7 +5,7 @@
 * **Author:** Nexus Core Architecture & Agent Systems Team
 * **Target Audience:** Core Engineering, UI/UX, Runtime VM, and Governance Engineering Teams
 * **Date:** September 2026
-* **Canonical revision:** `95801ba` (2026-10-08) — reconciled against working tree 2026-10-10
+* **Canonical revision:** `1feb71f` (2026-12-17) — reconciled against working tree 2026-12-17
 
 ---
 
@@ -41,6 +41,11 @@ CI/CD pipeline. Package/directory rename is **pending** — see §0.4 item **B-1
 | **B-6 — `ViewSpecStudioView` deprecation banner & §9.1 Path-Bridge** | `src/surface/components/ViewSpecStudioView.tsx` (`VIEW_SPEC_STUDIO_DEPRECATION_NOTICE` + `DEMO · FIXTURE · NON-AUTHORITATIVE` disclosure banner) & §9.1 `widgets/<name>/` target table | **RESOLVED & VERIFIED** |
 | **B-7 — Dead Angular services & components removed** | Deleted `src/services/ui-preferences.service.ts` and all 25 orphaned Angular `.service.ts` / `.component.ts` / `.component.html` / `.directive.ts` / `.model.ts` remnants; only live React services remain in `src/services/` | **RESOLVED & VERIFIED** |
 | **Phase 3 Generative DesignIR → ViewSpec Compilation & Per-Section Provenance (Condition 4 / F-4)** | `src/surface/compiler/generativeCompiler.ts` + `src/surface/components/GenerativeResponseViewer.tsx` — compiles real `DesignIR` via `compileDesignIR` with per-section provenance captions and ungrounded-data rejection | **RESOLVED & VERIFIED** |
+| **Live-feed provenance (fail closed)** | `src/surface/dev/surfaceFeedDev.ts` stamps `envelope: 'demo'`; `src/surface/core/surfaceFeed.ts` carries only an explicit envelope and `emptyProps()` omits it; `src/surface/components/RelicFeedMount.tsx` renders `unknown feed` when absent | **VERIFIED** |
+| **CI parity gate** | `.github/workflows/ci.yml` runs `bun install --frozen-lockfile`, `bun run lint`, `bun run test`, mirror parity (`diff -rq typescript/projection-core/src widgets/surface-ui/src/core`), and `bun run build` on push + pull request | **VERIFIED** |
+| **Event wiring persistence & runtime handling** | `src/surface/core/surfaceEventWiring.ts` + `surfaceMountHost.ts` — all 10 capabilities have ports; edges persist through save/duplicate/import/export; `disconnect()` and dirty tracking; mounted DOM `widget-event` forwards to `wiring.publish(...)` and incoming edges update mounted props via `wiring.registerInput(...)` | **VERIFIED** |
+| **Grid-split builder controls (Phase 5, item 7)** | `src/surface/core/surfaceLayoutModel.ts` `withGridSplit` / `withoutGridSplit` + `SurfaceBuilder.tsx` per-region controls (`data-region-split`, `data-split-columns`, `data-split-rows`, `data-split-clear`); fixed two-track `[0.5, 0.5]` columns/rows + clear, persisted in emitted `layoutTree`; no CSS grid preview and no arbitrary N-track/drag-resize | **VERIFIED (bounded slice)** |
+| **SurfaceBuilder decomposition & lazy chunk** | `SurfaceLibraryPanel.tsx` + `SurfaceSessionPanel.tsx` extracted; `SurfaceBuilder` is `React.lazy`-loaded from `SurfaceRecomposedView.tsx` and emitted as its own `surface-builder` chunk by `vite.config.ts` (approx. 252 kB minified / 70 kB gzip; main index approx. 1.15 MB / 274 kB gzip) | **VERIFIED** |
 
 The container channel map satisfies **Condition 2** as written:
 
@@ -84,6 +89,20 @@ Deleted `src/services/ui-preferences.service.ts` along with all 25 orphaned Angu
 ### 0.4 Phase status correction
 
 Phases 1–4 are now **COMPLETED & VERIFIED** across the compiler, generative vocabulary, and multi-channel theme registry. With **B-1**, **B-2**, **B-3**, and **B-4** resolved, `GenerativeViewSpecCompiler` compiles real `DesignIR` specs into deterministic `ViewSpec` ASTs via `@nexus/projection-core`, preserves `state.<TOKEN>` variants into `GenerativeResponseViewer` per-section provenance footers (Condition 4 / F-4), rejects ungrounded claims (Condition 1), and binds `ThemeRegistry` across all 6 themes (EAC-4).
+
+**Phase 5 is IN PROGRESS (PARTIAL)** at `1feb71f`:
+- **Landed:** surface layout authoring model (`src/surface/core/surfaceLayoutModel.ts`) that emits deterministic `DesignIR` plus a round-trippable `layoutTree`; visual builder (`src/surface/components/SurfaceBuilder.tsx`) with palette, region placement, live AST/JSON sync, VFS save/preview, and full-view mounting (`surfaceMountHost.ts`); event wiring across all 10 capabilities with persistence, `disconnect()`, dirty-state tracking, and mounted DOM `widget-event` forwarding plus incoming wired input handling; per-region grid-split controls (fixed two-track `[0.5, 0.5]` columns/rows and clear); builder decomposition and lazy-loaded `surface-builder` chunk.
+- **Not yet landed:** Slot guards (`SlotHost` accepts `guardTable`/`readSet`/`evaluator`, but no production call site passes them) and the Canvas2d adapter (`createDiagramSurfaceCanvas2dAdapter` is used only by tests); arbitrary N-track splits, drag-resize, custom fractions, and CSS grid preview; production hardening (`VITE_SURFACE_SRV_AUTH_TOKEN` client bundling and `If-Match`/revision checks on surface save) remains deferred/out of scope.
+
+### 0.5 Verified stabilization state (2026-12-17, main `1feb71f`)
+
+| Area | Current verified reality |
+| :--- | :--- |
+| **CI parity** | `.github/workflows/ci.yml` enforces lint, tests, mirror parity (`diff -rq typescript/projection-core/src widgets/surface-ui/src/core` — currently 0 differences), and production build on every push and PR. `vite@^7.3.6` is a direct devDependency; unused `@vitejs/plugin-react` is removed; `vite.config.ts` reads `PORT` (default 4211) and only sets `allowedHosts` when `NEXUS_UI_ALLOWED_HOSTS` is non-empty. |
+| **Live-feed** | Dev feed plugin stamps top-level `envelope: 'demo'` (dev only); production feeds come from `VITE_SURFACE_SRV_URL`. `fetchSurfaceFeed` propagates only an explicit envelope; missing envelope renders as `unknown feed`; all five feed kinds fail closed for empty payloads (no hardcoded `live`). |
+| **Wiring** | All 10 capabilities expose ports. Edges persist across save, duplicate, import, and export, support `disconnect()`, track dirty/race state, and hydrate into mounted full views. Mounted relics emit DOM `widget-event` into the bus and react to incoming wired edges through `wiring.registerInput(...)`. |
+| **Grid-split** | Per-region builder controls (`data-region-split`, `data-split-columns`, `data-split-rows`, `data-split-clear`) apply a fixed two-track `[0.5, 0.5]` split or clear it; buttons call `stopPropagation()` so region drop-target selection is unchanged. Splits appear in emitted `layoutTree` and persist through VFS save. No CSS grid preview, drag-resize, or arbitrary fractions yet. |
+| **Tests & build** | Typecheck passes with 0 errors; test suite passes 55/55; production build succeeds with `SurfaceBuilder` split into its own lazy chunk; mirror parity is 0 differences. |
 
 ---
 
