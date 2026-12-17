@@ -108,7 +108,11 @@ function fakeCtx(): FakeCtx {
   } as FakeCtx;
 }
 
-function fakeContainer(canvas: Record<string, unknown>): {
+function fakeContainer(
+  canvas: Record<string, unknown>,
+  width?: number,
+  height?: number,
+): {
   container: Record<string, unknown>;
   removed: unknown[];
   added: unknown[];
@@ -126,6 +130,8 @@ function fakeContainer(canvas: Record<string, unknown>): {
       removed.push(child);
     },
   };
+  if (width !== undefined) container.clientWidth = width;
+  if (height !== undefined) container.clientHeight = height;
   return { container, removed, added };
 }
 
@@ -265,6 +271,152 @@ export function runCanvas2dAdapterConformance(): { allPassed: boolean; logs: str
     ok(hasDashed, 'AC6: pre-mount degraded token colours the first draw');
     renderer.dispose();
     logs.push('AC6: token set before mount is re-applied on first draw');
+  }
+
+  // ── AC7: per-mount state keeps simultaneous slots independent ──
+  {
+    const ctxA = fakeCtx();
+    const canvasA = fakeCanvas(ctxA);
+    const a = fakeContainer(canvasA);
+    const ctxB = fakeCtx();
+    const canvasB = fakeCanvas(ctxB);
+    const b = fakeContainer(canvasB);
+    const adapter = createDiagramSurfaceCanvas2dAdapter();
+    const rA = adapter.mount(a.container, { nodes: NODES, edges: EDGES, selectedId: 'n1' });
+    const rB = adapter.mount(b.container, { nodes: [NODES[0]!], edges: [], selectedId: 'n2' });
+    equal(a.added.length, 1, 'AC7: canvas A appended to its own container');
+    equal(b.added.length, 1, 'AC7: canvas B appended to its own container');
+    ok(ctxA.texts.includes('Beta'), 'AC7: mount A rendered its nodes');
+    ok(!ctxB.texts.includes('Beta'), 'AC7: mount B rendered only its own nodes');
+    const clearsA = ctxA.clears;
+    const clearsB = ctxB.clears;
+    rB.update({ selectedId: 'n1' });
+    ok(ctxB.clears > clearsB, 'AC7: update B redraws B');
+    equal(ctxA.clears, clearsA, 'AC7: update B does not redraw A');
+    rB.dispose();
+    equal(b.removed.length, 1, 'AC7: dispose B removes canvas B');
+    equal(a.removed.length, 0, 'AC7: dispose B leaves canvas A mounted');
+    const clearsAAfter = ctxA.clears;
+    rA.update({ nodes: [NODES[1]!], edges: [] });
+    ok(ctxA.clears > clearsAAfter, 'AC7: A still draws after B is disposed');
+    equal(adapter.failed, false, 'AC7: independent mounts stay healthy');
+    rA.dispose();
+    equal(a.removed.length, 1, 'AC7: dispose A removes canvas A');
+    logs.push('AC7: per-mount state isolates simultaneous canvas2d slots');
+  }
+
+  // ── AC8: DPR-aware sizing and ResizeObserver redraw ──
+  {
+    const scope = globalThis as unknown as Record<string, unknown>;
+    const prevRO = scope.ResizeObserver;
+    const prevDpr = Object.getOwnPropertyDescriptor(scope, 'devicePixelRatio');
+    let observerCallback: (() => void) | undefined;
+    let observed: unknown;
+    let disconnected = 0;
+    class FakeResizeObserver {
+      constructor(callback: () => void) {
+        observerCallback = callback;
+      }
+      observe(target: unknown) {
+        observed = target;
+      }
+      disconnect() {
+        disconnected += 1;
+      }
+    }
+    scope.ResizeObserver = FakeResizeObserver;
+    Object.defineProperty(scope, 'devicePixelRatio', {
+      value: 2,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      const ctx = fakeCtx();
+      const canvas = fakeCanvas(ctx);
+      const { container, removed } = fakeContainer(canvas, 320, 180);
+      const adapter = createDiagramSurfaceCanvas2dAdapter();
+      const r = adapter.mount(container, { nodes: NODES, edges: EDGES });
+      equal(canvas.width, 640, 'AC8: width is container width × DPR');
+      equal(canvas.height, 360, 'AC8: height is container height × DPR');
+      equal(observed, container, 'AC8: ResizeObserver observes the container');
+      ok(observerCallback !== undefined, 'AC8: ResizeObserver callback captured');
+      container.clientWidth = 500;
+      container.clientHeight = 250;
+      const clearsBefore = ctx.clears;
+      observerCallback!();
+      equal(canvas.width, 1000, 'AC8: resize recomputes width with DPR');
+      equal(canvas.height, 500, 'AC8: resize recomputes height with DPR');
+      ok(ctx.clears > clearsBefore, 'AC8: resize redraws the canvas');
+      r.dispose();
+      equal(removed.length, 1, 'AC8: dispose removes the resized canvas');
+      equal(disconnected, 1, 'AC8: dispose disconnects the ResizeObserver');
+      const clearsAfter = ctx.clears;
+      observerCallback!();
+      equal(ctx.clears, clearsAfter, 'AC8: late observer callback after dispose is ignored');
+    } finally {
+      if (prevRO === undefined) delete scope.ResizeObserver;
+      else scope.ResizeObserver = prevRO;
+      if (prevDpr) Object.defineProperty(scope, 'devicePixelRatio', prevDpr);
+      else delete scope.devicePixelRatio;
+    }
+    logs.push('AC8: canvas sizing follows container × DPR and ResizeObserver redraws');
+  }
+
+  // ── AC9: rAF frames are coalesced, previous frames cancelled, dispose cancels pending ──
+  {
+    const scope = globalThis as unknown as Record<string, unknown>;
+    const prevRaf = scope.requestAnimationFrame;
+    const prevCaf = scope.cancelAnimationFrame;
+    let nextId = 1;
+    const callbacks = new Map<number, () => void>();
+    const cancelled: number[] = [];
+    scope.requestAnimationFrame = (cb: () => void) => {
+      const frameId = nextId++;
+      callbacks.set(frameId, cb);
+      return frameId;
+    };
+    scope.cancelAnimationFrame = (frameId: number) => {
+      cancelled.push(frameId);
+      callbacks.delete(frameId);
+    };
+    try {
+      const ctx = fakeCtx();
+      const canvas = fakeCanvas(ctx);
+      const { container } = fakeContainer(canvas);
+      const adapter = createDiagramSurfaceCanvas2dAdapter();
+      const r = adapter.mount(container, { nodes: NODES, edges: EDGES });
+      equal(callbacks.size, 1, 'AC9: mount schedules one frame');
+      equal(ctx.clears, 0, 'AC9: draw waits for the scheduled frame');
+      const firstId = Array.from(callbacks.keys())[0]!;
+      r.update({ nodes: NODES, selectedId: 'n1' });
+      r.update({ nodes: NODES, selectedId: 'n2' });
+      equal(cancelled.length, 2, 'AC9: each reschedule cancels the pending frame');
+      ok(cancelled.includes(firstId), 'AC9: first pending frame id cancelled');
+      equal(callbacks.size, 1, 'AC9: only the latest frame stays pending');
+      const latestId = Array.from(callbacks.keys())[0]!;
+      const latest = callbacks.get(latestId)!;
+      callbacks.delete(latestId);
+      latest();
+      equal(ctx.clears, 1, 'AC9: coalesced frame draws once');
+      r.update({ nodes: [], edges: [] });
+      equal(callbacks.size, 1, 'AC9: update schedules a new frame');
+      const pendingId = Array.from(callbacks.keys())[0]!;
+      const pendingCallback = callbacks.get(pendingId)!;
+      const clearsBeforeDispose = ctx.clears;
+      r.dispose();
+      ok(cancelled.includes(pendingId), 'AC9: dispose cancels the pending frame');
+      equal(callbacks.size, 0, 'AC9: no pending frame remains after dispose');
+      pendingCallback();
+      equal(ctx.clears, clearsBeforeDispose, 'AC9: cancelled callback cannot draw after dispose');
+      r.dispose();
+      equal(cancelled.filter((frameId) => frameId === pendingId).length, 1, 'AC9: dispose is idempotent');
+    } finally {
+      if (prevRaf === undefined) delete scope.requestAnimationFrame;
+      else scope.requestAnimationFrame = prevRaf;
+      if (prevCaf === undefined) delete scope.cancelAnimationFrame;
+      else scope.cancelAnimationFrame = prevCaf;
+    }
+    logs.push('AC9: rAF draws coalesce, stale frames cancel, dispose cancels pending');
   }
 
   // ── Host composition: V8 accepts canvas2d, refuses webgl, Atlas untouched ──

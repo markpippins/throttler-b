@@ -11,6 +11,12 @@
  *
  * Design invariants:
  * - Creation inside `mount`, disposal inside `dispose`, both idempotent.
+ * - Every mount owns its canvas, context, props, resize observer and pending
+ *   animation frame, so two slots sharing one adapter id never collide.
+ * - Canvas pixel size tracks container CSS size × devicePixelRatio; resize
+ *   observation redraws without remounting.
+ * - Drawing frames are coalesced: at most one frame is pending, previous
+ *   frames are cancelled, and dispose cancels the pending frame.
  * - Every failure path is non-throwing: a missing 2d context or a missing
  *   DOM records `failed = true` and renders nothing, rather than crashing
  *   the host. The host renders the labelled refusal/caption outside the
@@ -57,7 +63,13 @@ type Ctx = {
 interface CanvasLike {
   width: number;
   height: number;
+  style?: { width?: string; height?: string } | null;
   getContext(kind: string): Ctx | null;
+}
+
+interface ResizeObserverLike {
+  observe(target: unknown): void;
+  disconnect(): void;
 }
 
 interface ContainerLike {
@@ -68,6 +80,19 @@ interface ContainerLike {
   ownerDocument?: { createElement(tag: string): CanvasLike } | null;
   addEventListener?(type: string, listener: () => void): void;
   removeEventListener?(type: string, listener: () => void): void;
+}
+
+interface MountState {
+  canvas: CanvasLike | null;
+  ctx: Ctx | null;
+  container: ContainerLike | null;
+  props: CanvasDiagramProps;
+  rafId: number;
+  rafGeneration: number;
+  disposed: boolean;
+  drawCount: number;
+  resizeObserver?: ResizeObserverLike;
+  resizeListener?: () => void;
 }
 
 function parseDasharray(dasharray: string | undefined): number[] {
@@ -86,37 +111,66 @@ function doc(): { createElement(tag: string): CanvasLike } | null {
   return null;
 }
 
-/** One adapter instance per `adapterId`. Shared drawing logic, independent canvases. */
+function pixelRatio(): number {
+  const dpr = (globalThis as unknown as Record<string, unknown>).devicePixelRatio;
+  return typeof dpr === 'number' && Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+}
+
+/** Sizes the backing store from the container's CSS box × DPR, never the 300×150 default. */
+function sizeCanvas(state: MountState): void {
+  if (!state.canvas || !state.container) return;
+  const dpr = pixelRatio();
+  const cssWidth =
+    typeof state.container.clientWidth === 'number' && Number.isFinite(state.container.clientWidth)
+      ? state.container.clientWidth
+      : 0;
+  const cssHeight =
+    typeof state.container.clientHeight === 'number' && Number.isFinite(state.container.clientHeight)
+      ? state.container.clientHeight
+      : 0;
+  state.canvas.width = Math.max(1, Math.round(cssWidth * dpr));
+  state.canvas.height = Math.max(1, Math.round(cssHeight * dpr));
+  if (state.canvas.style) {
+    state.canvas.style.width = `${cssWidth}px`;
+    state.canvas.style.height = `${cssHeight}px`;
+  }
+}
+
+/** One adapter instance per `adapterId`. Shared drawing logic, independent per-mount state. */
 export function createDiagramSurfaceCanvas2dAdapter(
   id: string = DIAGRAM_SURFACE_CANVAS2D_ADAPTER_ID,
 ): RendererAdapter<CanvasDiagramProps> & { failed: boolean } {
-  const state = {
-    failed: false,
-    canvas: null as CanvasLike | null,
-    ctx: null as Ctx | null,
-    container: null as ContainerLike | null,
-    props: {} as CanvasDiagramProps,
-    token: undefined as EpistemicClaim | undefined,
-    rafId: -1,
-    disposed: true,
-    drawCount: 0,
-  };
+  let failed = false;
+  /** A token applied before any mount is consumed by the next mount. */
+  let pendingToken: EpistemicClaim | undefined;
+  const mounted = new Set<MountState>();
 
-  function scheduleDraw(): void {
+  function cancelPendingDraw(state: MountState): void {
+    if (state.rafId < 0) return;
+    const caf = (globalThis as unknown as Record<string, unknown>).cancelAnimationFrame;
+    if (typeof caf === 'function') {
+      (caf as (frameId: number) => void).call(globalThis, state.rafId);
+    }
+    state.rafId = -1;
+  }
+
+  function scheduleDraw(state: MountState): void {
     if (state.disposed) return;
     const raf = (globalThis as unknown as Record<string, unknown>).requestAnimationFrame;
     if (typeof raf === 'function') {
+      cancelPendingDraw(state);
+      const generation = ++state.rafGeneration;
       state.rafId = (raf as (cb: () => void) => number).call(globalThis, () => {
-        if (state.disposed) return;
+        if (state.disposed || generation !== state.rafGeneration) return;
         state.rafId = -1;
-        draw();
+        draw(state);
       });
     } else {
-      draw();
+      draw(state);
     }
   }
 
-  function draw(): void {
+  function draw(state: MountState): void {
     const ctx = state.ctx;
     const canvas = state.canvas;
     if (!ctx || !canvas) return;
@@ -174,106 +228,131 @@ export function createDiagramSurfaceCanvas2dAdapter(
       state.drawCount += 1;
     } catch {
       // Drawing must never throw into the host (lifecycle note §2).
-      state.failed = true;
+      failed = true;
     }
   }
 
-  function merge(next: CanvasDiagramProps): void {
-    state.props = { ...state.props, ...next };
+  function disposeMount(state: MountState): void {
+    if (state.disposed) return;
+    state.disposed = true;
+    state.rafGeneration += 1;
+    cancelPendingDraw(state);
+    mounted.delete(state);
+    state.resizeObserver?.disconnect();
+    state.resizeObserver = undefined;
+    if (state.resizeListener && state.container?.removeEventListener) {
+      state.container.removeEventListener('resize', state.resizeListener);
+    }
+    state.resizeListener = undefined;
+    try {
+      if (state.container && state.canvas) state.container.removeChild(state.canvas);
+    } catch {
+      // Already detached: disposal is still complete.
+    }
+    state.canvas = null;
+    state.ctx = null;
+    state.props = {};
   }
 
   const adapter: RendererAdapter<CanvasDiagramProps> & { failed: boolean } = {
     id,
     kind: 'canvas2d',
     get failed() {
-      return state.failed;
+      return failed;
     },
     mount(container: unknown, props: CanvasDiagramProps = {}): ImperativeRenderer<CanvasDiagramProps> {
-      // A token set before mount (applyStateToken while unmounted) survives the
-      // mount-args merge: the adapter records it and the first draw uses it.
-      state.props = { ...(state.token ? { stateToken: state.token } : {}), ...props };
-      state.token = props.stateToken ?? state.token;
+      failed = false;
       const c = container as ContainerLike | null;
       const owner = c?.ownerDocument ?? doc();
-      state.container = c ?? null;
-      state.failed = false;
+      const { stateToken: propToken, ...restProps } = props;
+      // A token set before mount survives the mount-args merge and is consumed by this mount.
+      const initialToken = propToken ?? pendingToken;
+      pendingToken = undefined;
+      const state: MountState = {
+        canvas: null,
+        ctx: null,
+        container: c ?? null,
+        props: initialToken !== undefined ? { ...restProps, stateToken: initialToken } : { ...restProps },
+        rafId: -1,
+        rafGeneration: 0,
+        disposed: false,
+        drawCount: 0,
+      };
+      const noop = (): ImperativeRenderer<CanvasDiagramProps> => ({
+        update() {},
+        dispose() {},
+      });
 
       if (!owner || !c || typeof c.appendChild !== 'function') {
         // SSR / no-DOM: record failure, return a no-op renderer (failed=true).
-        state.failed = true;
-        state.disposed = false;
-        return {
-          update() {},
-          dispose() {},
-        };
+        failed = true;
+        state.disposed = true;
+        return noop();
       }
 
       try {
         const canvas = owner.createElement('canvas');
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          state.failed = true;
-          state.disposed = false;
-          return {
-            update() {},
-            dispose() {},
-          };
+          failed = true;
+          state.disposed = true;
+          return noop();
         }
         state.canvas = canvas;
         state.ctx = ctx;
         c.appendChild(canvas);
-        state.disposed = false;
-        scheduleDraw();
       } catch {
-        state.failed = true;
-        state.disposed = false;
-        return {
-          update() {},
-          dispose() {},
-        };
+        failed = true;
+        state.disposed = true;
+        return noop();
       }
 
-      let lastResize = 0;
-      const onResize = (): void => {
-        const now = Date.now();
-        if (now - lastResize < 100) return;
-        lastResize = now;
-        scheduleDraw();
-      };
-      if (typeof c.addEventListener === 'function') c.addEventListener('resize', onResize);
+      sizeCanvas(state);
+      mounted.add(state);
+
+      const ResizeObserverCtor = (globalThis as unknown as Record<string, unknown>).ResizeObserver;
+      if (typeof ResizeObserverCtor === 'function') {
+        try {
+          const observer = new (ResizeObserverCtor as new (
+            callback: () => void,
+          ) => ResizeObserverLike)(() => {
+            if (state.disposed) return;
+            sizeCanvas(state);
+            scheduleDraw(state);
+          });
+          state.resizeObserver = observer;
+          observer.observe(c);
+        } catch {
+          state.resizeObserver = undefined;
+        }
+      }
+      if (!state.resizeObserver && typeof c.addEventListener === 'function') {
+        state.resizeListener = () => {
+          if (state.disposed) return;
+          sizeCanvas(state);
+          scheduleDraw(state);
+        };
+        c.addEventListener('resize', state.resizeListener);
+      }
+
+      scheduleDraw(state);
 
       return {
         update(next: CanvasDiagramProps = {}) {
           if (state.disposed) return;
-          merge(next);
-          scheduleDraw();
+          state.props = { ...state.props, ...next };
+          scheduleDraw(state);
         },
         dispose() {
-          if (state.disposed) return;
-          state.disposed = true;
-          const caf = (globalThis as unknown as Record<string, unknown>).cancelAnimationFrame;
-          if (typeof caf === 'function' && state.rafId >= 0) {
-            (caf as (id: number) => void).call(globalThis, state.rafId);
-            state.rafId = -1;
-          }
-          if (typeof c.removeEventListener === 'function') {
-            c.removeEventListener('resize', onResize);
-          }
-          try {
-            if (state.container && state.canvas) state.container.removeChild(state.canvas);
-          } catch {
-            // Already detached: disposal is still complete.
-          }
-          state.canvas = null;
-          state.ctx = null;
-          state.props = {};
+          disposeMount(state);
         },
       };
     },
     applyStateToken(token: EpistemicClaim) {
-      state.token = token;
-      merge({ stateToken: token });
-      if (!state.disposed) scheduleDraw();
+      // A token set before any mount is applied to the next mount. Mounted
+      // renderers receive their own slot's token through mount props or
+      // update, so a shared adapter never broadcasts one slot's claim to another.
+      if (mounted.size === 0) pendingToken = token;
     },
   };
 
