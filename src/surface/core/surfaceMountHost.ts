@@ -28,25 +28,63 @@
 import { ViewSpecRuntime, type RuntimeView, type ViewSpec } from '@nexus/projection-core';
 import { SurfaceBuilderError } from './surfaceBuilderModel';
 import { createHostWidgetRegistry, disposeHostWidgets } from './hostWidgetSeam';
+import {
+  hydrateEventWiring,
+  type EventWiring,
+  type WireEdge,
+  type WireHydrationReport,
+} from './surfaceEventWiring';
+import type { SurfaceLayoutModel } from './surfaceLayoutModel';
+
+export interface MountBuilderSurfaceOptions {
+  /** Persisted edges to validate and hydrate for this mounted view. */
+  edges?: readonly WireEdge[];
+}
 
 export interface MountedBuilderSurface {
   specId: string;
   widgetCount: number;
   nodeCount: number;
-  /** Idempotent teardown: destroys the runtime view and empties the host. */
+  /** Hydrated wiring for this mounted view (fresh when no edges were supplied). */
+  wiring: EventWiring;
+  /** Validation report for the supplied edges; `{0, []}` when none were supplied. */
+  hydration: WireHydrationReport;
+  /** Idempotent teardown: removes bridge listeners, disposes wiring, destroys the runtime view, and empties the host. */
   destroy(): void;
+}
+
+/** Minimal layout model for validating mounted-spec edges against compiled widget roles/capabilities. */
+function layoutModelForSpec(spec: ViewSpec): SurfaceLayoutModel {
+  const placements = spec.widgets.flatMap((widget) => {
+    if (typeof widget.role !== 'string' || widget.role.trim().length === 0) return [];
+    return [{ roleId: widget.role, capability: widget.widget.contract }];
+  });
+  return {
+    version: 1,
+    surfaceId: spec.surfaceId ?? spec.id,
+    name: spec.name,
+    regions: placements.length > 0 ? [{ id: 'region-main', kind: 'main', placements }] : [],
+  };
 }
 
 /**
  * Mounts a complete compiled ViewSpec into `container` through the public
- * `ViewSpecRuntime`. Throws `SurfaceBuilderError` with `INCOMPLETE_MOUNT` if
- * the runtime cannot mount or if any compiled widget/layout node fails to
- * materialize; a failed mount leaves the container empty.
+ * `ViewSpecRuntime`. Persisted edges supplied in `options.edges` are validated
+ * against the spec's compiled widget roles and hydrated into the returned
+ * wiring; invalid edges are skipped and reported. Host-side DOM `widget-event`
+ * listeners route widget events by compiled role into that wiring.
+ * Throws `SurfaceBuilderError` with `INCOMPLETE_MOUNT` if the runtime cannot
+ * mount or if any compiled widget/layout node fails to materialize; a failed
+ * mount leaves the container empty.
  */
 export function mountBuilderSurfaceView(
   spec: ViewSpec,
   container: HTMLElement,
+  options?: MountBuilderSurfaceOptions,
 ): MountedBuilderSurface {
+  const hydrated = hydrateEventWiring(layoutModelForSpec(spec), options?.edges ?? []);
+  const wiring = hydrated.wiring;
+  const hydration = hydrated.hydration;
   const runtime = new ViewSpecRuntime({ widgetRegistry: createHostWidgetRegistry() });
   let view: RuntimeView;
   try {
@@ -77,14 +115,46 @@ export function mountBuilderSurfaceView(
     );
   }
 
+  const roleByWidgetId = new Map<string, string>();
+  for (const widget of spec.widgets) {
+    if (typeof widget.role === 'string' && widget.role.trim().length > 0) {
+      roleByWidgetId.set(widget.id, widget.role);
+    }
+  }
+  const bridgeCleanups: Array<() => void> = [];
+  for (const node of view.layout.nodes.values()) {
+    const roleId = roleByWidgetId.get(node.widgetId);
+    const element = node.element;
+    if (!roleId || !element) continue;
+    const onWidgetEvent = (event: Event): void => {
+      const detail = (event as CustomEvent).detail as
+        | { type?: unknown; payload?: unknown; source?: unknown }
+        | undefined;
+      if (!detail || typeof detail.type !== 'string' || detail.type.trim().length === 0) return;
+      if (typeof detail.source === 'string' && detail.source !== roleId) return;
+      const payload =
+        typeof detail.payload === 'object' && detail.payload !== null && !Array.isArray(detail.payload)
+          ? (detail.payload as Record<string, unknown>)
+          : undefined;
+      wiring.publish(roleId, detail.type, payload);
+    };
+    element.addEventListener('widget-event', onWidgetEvent);
+    bridgeCleanups.push(() => element.removeEventListener('widget-event', onWidgetEvent));
+  }
+
   let destroyed = false;
   return {
     specId: spec.id,
     widgetCount: mountedWidgets.length,
     nodeCount: view.layout.nodes.size,
+    wiring,
+    hydration,
     destroy(): void {
       if (destroyed) return;
       destroyed = true;
+      for (const cleanup of bridgeCleanups) cleanup();
+      bridgeCleanups.length = 0;
+      wiring.dispose();
       disposeHostWidgets(container);
       runtime.destroy(spec.id);
     },

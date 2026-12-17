@@ -67,6 +67,7 @@ import {
   hydrateEventWiring,
   inputPortsForRole,
   outputPortsForRole,
+  wireEdgeId,
   SurfaceEventWiringError,
   type EventWiring,
 } from '../core/surfaceEventWiring';
@@ -282,6 +283,8 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
   const [mountOpen, setMountOpen] = useState(false);
   const [mountStatus, setMountStatus] = useState<string | null>(null);
   const mountContainerRef = useRef<HTMLDivElement | null>(null);
+  const mountedWiringEdges = activeWiring().edges();
+  const mountedWiringEdgeKey = mountedWiringEdges.map(wireEdgeId).join('|');
 
   useEffect(() => {
     if (!mountOpen) return;
@@ -297,9 +300,9 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     }
     let mounted: MountedBuilderSurface | null = null;
     try {
-      mounted = mountBuilderSurfaceView(spec, container);
+      mounted = mountBuilderSurfaceView(spec, container, { edges: mountedWiringEdges });
       setMountStatus(
-        `Mounted ${mounted.widgetCount}/${spec.widgets.length} widget(s) across ${mounted.nodeCount} layout node(s).`,
+        `Mounted ${mounted.widgetCount}/${spec.widgets.length} widget(s) across ${mounted.nodeCount} layout node(s). Wiring: ${mounted.wiring.edges().length} edge(s) active.`,
       );
     } catch (caught) {
       setMountStatus(
@@ -311,7 +314,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     return () => {
       mounted?.destroy();
     };
-  }, [mountOpen, compiled.surface]);
+  }, [mountOpen, compiled.surface, mountedWiringEdgeKey]);
 
   useEffect(() => {
     if (!mountOpen) return;

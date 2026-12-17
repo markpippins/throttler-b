@@ -193,7 +193,11 @@ export interface WireDelivery {
   toPort: string;
   eventType: string;
   source: string;
+  payload?: Record<string, unknown>;
 }
+
+/** A target input handler invoked with the published payload after delivery. */
+export type WireInputHandler = (payload: Record<string, unknown> | undefined) => void;
 
 export interface EventWiring {
   /** Validates and connects an edge; returns its deterministic edge id. */
@@ -204,12 +208,26 @@ export interface EventWiring {
    * history is retained: disconnect is an edit operation, not a log purge.
    */
   disconnect(edgeId: string): boolean;
-  /** Publishes an event from a source role; returns deliveries it caused. */
+  /**
+   * Registers a target input handler for a role and input port. Handlers run
+   * in FIFO registration order only after a matching delivery is recorded;
+   * one handler's exception never prevents the remaining handlers from
+   * running. Returns an idempotent unregister function.
+   */
+  registerInput(roleId: string, port: string, handler: WireInputHandler): () => void;
+  /**
+   * Publishes an event from a source role. Delivery is scoped to connected
+   * edges whose source role matches `fromRoleId` and whose `fromPort` matches
+   * `eventType`; wrong roles/ports record nothing and call no target input.
+   * Returns the number of deliveries caused.
+   */
   publish(fromRoleId: string, eventType: string, payload?: Record<string, unknown>): number;
   /** Drops edges whose roles are no longer placed; returns dropped edge ids. */
   prune(model: SurfaceLayoutModel): string[];
   edges(): WireEdge[];
   deliveries(): WireDelivery[];
+  /** Removes all edges and target inputs; idempotent teardown. */
+  dispose(): void;
 }
 
 interface ConnectedEdge {
@@ -218,23 +236,45 @@ interface ConnectedEdge {
   handler: (event: RuntimeEvent) => void;
 }
 
+interface RegisteredInput {
+  handler: WireInputHandler;
+  active: boolean;
+}
+
 /**
  * Creates validated edge wiring over a `SimpleEventBus`. A connected edge
  * subscribes under the source role id, so `publish(fromRoleId, …)` reaches
- * exactly the targets wired from that role, each delivery attributed to its
- * edge in the delivery log.
+ * only targets wired from that role and matching output port, each delivery
+ * attributed to its edge in the delivery log and delivered to registered
+ * target inputs for the edge's target role/input port.
  */
 export function createEventWiring(bus: SimpleEventBus = new SimpleEventBus()): EventWiring {
   const connected: ConnectedEdge[] = [];
   const deliveries: WireDelivery[] = [];
+  const inputs = new Map<string, RegisteredInput[]>();
   let seq = 0;
   let clock = 0;
+
+  const inputKey = (roleId: string, port: string): string => `${roleId}\u0000${port}`;
+  const deliverInputs = (edge: WireEdge, payload: Record<string, unknown> | undefined): void => {
+    const registered = inputs.get(inputKey(edge.toRoleId, edge.toPort));
+    if (!registered) return;
+    for (const entry of [...registered]) {
+      if (!entry.active) continue;
+      try {
+        entry.handler(payload);
+      } catch {
+        // Target input failures stay isolated so other handlers still run.
+      }
+    }
+  };
 
   return {
     connect(model: SurfaceLayoutModel, edge: WireEdge): string {
       const valid = validateWireEdge(model, connected.map((entry) => entry.edge), edge);
       const id = wireEdgeId(valid);
       const handler = (event: RuntimeEvent): void => {
+        if (event.source !== valid.fromRoleId || event.type !== valid.fromPort) return;
         seq += 1;
         deliveries.push({
           seq,
@@ -245,7 +285,9 @@ export function createEventWiring(bus: SimpleEventBus = new SimpleEventBus()): E
           toPort: valid.toPort,
           eventType: event.type,
           source: event.source,
+          payload: event.payload,
         });
+        deliverInputs(valid, event.payload);
       };
       bus.subscribe(valid.fromRoleId, handler);
       connected.push({ edge: valid, id, handler });
@@ -258,6 +300,23 @@ export function createEventWiring(bus: SimpleEventBus = new SimpleEventBus()): E
       const [entry] = connected.splice(index, 1);
       if (entry) bus.unsubscribe(entry.edge.fromRoleId, entry.handler);
       return true;
+    },
+
+    registerInput(roleId: string, port: string, handler: WireInputHandler): () => void {
+      const key = inputKey(roleId, port);
+      const entry: RegisteredInput = { handler, active: true };
+      const bucket = inputs.get(key);
+      if (bucket) bucket.push(entry);
+      else inputs.set(key, [entry]);
+      return () => {
+        if (!entry.active) return;
+        entry.active = false;
+        const current = inputs.get(key);
+        if (!current) return;
+        const index = current.indexOf(entry);
+        if (index >= 0) current.splice(index, 1);
+        if (current.length === 0) inputs.delete(key);
+      };
     },
 
     publish(fromRoleId: string, eventType: string, payload?: Record<string, unknown>): number {
@@ -286,6 +345,18 @@ export function createEventWiring(bus: SimpleEventBus = new SimpleEventBus()): E
 
     deliveries(): WireDelivery[] {
       return deliveries.map((delivery) => ({ ...delivery }));
+    },
+
+    dispose(): void {
+      for (let index = connected.length - 1; index >= 0; index -= 1) {
+        const entry = connected[index]!;
+        bus.unsubscribe(entry.edge.fromRoleId, entry.handler);
+      }
+      connected.length = 0;
+      for (const bucket of inputs.values()) {
+        for (const entry of bucket) entry.active = false;
+      }
+      inputs.clear();
     },
   };
 }
