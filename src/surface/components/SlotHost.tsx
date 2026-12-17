@@ -5,7 +5,7 @@ import {
   type RendererAdapterRegistry,
   type ResolvedSlot,
   type WidgetInstance,
-} from '../../../typescript/projection-core/src/index';
+} from '@nexus/projection-core';
 import { globalThemeRegistry, type StateTokenTreatment, type ThemeDefinition } from '../core/themeRegistry';
 
 /**

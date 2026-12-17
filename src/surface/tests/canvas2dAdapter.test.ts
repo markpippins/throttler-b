@@ -13,17 +13,16 @@ import {
   type CanvasDiagramProps,
 } from '../../components/canvas/DiagramSurfaceCanvas2dAdapter.js';
 import {
+  ATLAS_TOPOLOGY_CANVAS,
+  DIAGRAM_SURFACE_CANVAS2D,
   RendererAdapterRegistry,
   RendererSlotBridge,
   RendererSlotHost,
+  validateComposition,
   type ImperativeRenderer,
-} from '../../../typescript/projection-core/src/runtime/rendererHost.js';
-import {
-  ATLAS_TOPOLOGY_CANVAS,
-  DIAGRAM_SURFACE_CANVAS2D,
-} from '../../../typescript/projection-core/src/widget/hostDefinitions.js';
-import { validateComposition } from '../../../typescript/projection-core/src/types/composition.js';
-import type { ViewSpec, WidgetInstance } from '../../../typescript/projection-core/src/types/viewSpec.js';
+  type ViewSpec,
+  type WidgetInstance,
+} from '@nexus/projection-core';
 
 function ok(condition: unknown, message: string): void {
   if (!condition) throw new Error(message);

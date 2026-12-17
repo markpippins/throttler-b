@@ -20,11 +20,7 @@
  *   read, never mutated; coordinate changes flow through the React surface.
  */
 
-import type {
-  ImperativeRenderer,
-  RendererAdapter,
-} from '../../../typescript/projection-core/src/runtime/rendererHost.js';
-import type { EpistemicClaim } from '../../../typescript/projection-core/src/types/composition.js';
+import type { EpistemicClaim, ImperativeRenderer, RendererAdapter } from '@nexus/projection-core';
 import type { DiagramEdge, DiagramNode } from './DiagramSurface';
 import { globalThemeRegistry } from '../../surface/core/themeRegistry';
 

@@ -27,7 +27,7 @@ import {
   type SlotBinding,
   type ViewSpec,
   type WidgetInstance,
-} from '../../../typescript/projection-core/src/index';
+} from '@nexus/projection-core';
 import { SlotHost } from '../components/SlotHost';
 import { ServiceDomainAndRuntimeCatalogRelic } from '../relics/HarvestedRelics';
 import { AUTHORITATIVE_THEMES } from '../core/themeRegistry';

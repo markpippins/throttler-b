@@ -1,0 +1,27 @@
+[Unit]
+Description=throttler-ui — Vite dev server
+After=network.target
+
+[Service]
+Type=simple
+# Replace with the checkout path on the target machine.
+WorkingDirectory=/path/to/angular/throttler-ui
+
+Environment=NODE_ENV=development
+Environment=PORT=4211
+
+ExecStart=/usr/bin/env npm run dev
+ExecReload=/bin/kill -HUP $MAINPID
+
+Restart=on-failure
+RestartSec=10
+
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
+ProtectHome=read-only
+# Must match WorkingDirectory on the target machine.
+ReadWritePaths=/path/to/angular/throttler-ui
+
+[Install]
+WantedBy=default.target
