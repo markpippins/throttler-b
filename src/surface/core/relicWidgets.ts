@@ -36,6 +36,7 @@ import { BUILDER_PALETTE_RELIC_IDS } from './surfaceBuilderModel';
 export const RELIC_WIDGET_IDS: readonly string[] = BUILDER_PALETTE_RELIC_IDS;
 
 const roots = new Map<HTMLElement, Root>();
+const latestProps = new Map<HTMLElement, Record<string, unknown>>();
 
 /** React roots need explicit teardown; the mount path invokes this via the seam. */
 registerHostWidgetTeardown((container) => disposeRelicWidgets(container));
@@ -46,6 +47,33 @@ function rootFor(container: HTMLElement): Root {
   const root = createRoot(container);
   roots.set(container, root);
   return root;
+}
+
+/**
+ * Keeps the selection/document relics controllable when they receive
+ * prop-driven updates or the operator clicks a row/tab. The absorbed relic
+ * components expose optional controlled props; the host binds their change
+ * callbacks so an incoming wired update and a user click stay consistent.
+ */
+function bindRelicInteractions(
+  relicId: string,
+  props: Record<string, unknown>,
+  rerender: (patch: Record<string, unknown>) => void,
+): Record<string, unknown> {
+  if (relicId === 'relic-scd4-document-inspector') {
+    if (props.onTabChange !== undefined) return props;
+    return { ...props, onTabChange: (activeTabId: unknown) => rerender({ activeTabId }) };
+  }
+  if (
+    relicId === 'relic-hierarchy-navigator' ||
+    relicId === 'relic-wr-reducer-board' ||
+    relicId === 'relic-gestalt-pressure-tables' ||
+    relicId === 'relic-aggregate-platform-visualizer'
+  ) {
+    if (props.onSelectionChange !== undefined) return props;
+    return { ...props, onSelectionChange: (selection: unknown) => rerender({ selection }) };
+  }
+  return props;
 }
 
 /**
@@ -66,36 +94,52 @@ export function registerRelicWidgets(): string[] {
         `[RelicWidgets] palette relic "${relicId}" is not in the absorption registry`,
       );
     }
+    const defaultProps = widget.defaultProps ?? {};
+    const draw = (props: Record<string, unknown>, container: HTMLElement): void => {
+      const root = rootFor(container);
+      const merged = { ...defaultProps, ...props };
+      const rerender = (patch: Record<string, unknown>): void => {
+        const current = latestProps.get(container) ?? props;
+        const next = { ...current, ...patch };
+        latestProps.set(container, next);
+        draw(next, container);
+      };
+      const element = React.createElement(
+        'div',
+        {
+          'data-relic-binding': 'fixture',
+          'data-relic-preview': 'true',
+        } as React.HTMLAttributes<HTMLDivElement>,
+        React.createElement(
+          'div',
+          { className: 'mb-1 flex justify-end' },
+          React.createElement(
+            'span',
+            {
+              'data-relic-preview-badge': 'true',
+              title:
+                'Rendered from deterministic defaultProps; no live feed is bound in this host-mounted preview.',
+              className:
+                'rounded border border-border/60 bg-muted/40 px-1.5 py-0.2 font-mono text-[10px] text-muted-foreground',
+            } as React.HTMLAttributes<HTMLSpanElement>,
+            'fixture preview',
+          ),
+        ),
+        widget.render(bindRelicInteractions(relicId, merged, rerender)),
+      );
+      // SurfaceBuilder mounts inside a React passive effect; React defers a
+      // flushSync from there, so schedule a normal render on this root.
+      root.render(element);
+    };
     registerHostWidget({
       id: relicId,
       render: (props, container) => {
-        const root = rootFor(container);
-        const element = React.createElement(
-          'div',
-          {
-            'data-relic-binding': 'fixture',
-            'data-relic-preview': 'true',
-          } as React.HTMLAttributes<HTMLDivElement>,
-          React.createElement(
-            'div',
-            { className: 'mb-1 flex justify-end' },
-            React.createElement(
-              'span',
-              {
-                'data-relic-preview-badge': 'true',
-                title:
-                  'Rendered from deterministic defaultProps; no live feed is bound in this host-mounted preview.',
-                className:
-                  'rounded border border-border/60 bg-muted/40 px-1.5 py-0.2 font-mono text-[10px] text-muted-foreground',
-              } as React.HTMLAttributes<HTMLSpanElement>,
-              'fixture preview',
-            ),
-          ),
-          widget.render({ ...(widget.defaultProps ?? {}), ...props }),
-        );
-        // SurfaceBuilder mounts inside a React passive effect; React defers a
-        // flushSync from there, so schedule a normal render on this root.
-        root.render(element);
+        latestProps.set(container, { ...props });
+        draw(props, container);
+      },
+      update: (props, container) => {
+        latestProps.set(container, { ...props });
+        draw(props, container);
       },
       destroy: (container) => disposeRelicWidgets(container),
       events: ['click', 'select'],
@@ -121,6 +165,7 @@ export function disposeRelicWidgets(container?: HTMLElement): void {
   for (const [target, root] of [...roots]) {
     if (container && target !== container && !container.contains(target)) continue;
     roots.delete(target);
+    latestProps.delete(target);
     root.unmount();
   }
 }
