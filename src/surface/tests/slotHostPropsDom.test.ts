@@ -181,7 +181,7 @@ export async function runSlotHostPropsDomConformance(): Promise<{
       equal(updates.length, 1, 'prop change forwards one update');
       equal(updates[0]?.label, 'second', 'update carries the changed prop');
       equal(updates[0]?.extra, 123, 'update carries the new prop');
-      equal(updates[0]?.keep, 'yes', 'update shallow-merges earlier props');
+      equal(updates[0]?.keep, undefined, 'update clears omitted earlier props');
       equal(updates[0]?.stateToken, 'live', 'update preserves the slot token');
 
       render(rendererSlot({ label: 'second', extra: 123 }));

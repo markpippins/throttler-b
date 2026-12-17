@@ -148,7 +148,7 @@ export function runRendererHostConformance(): { allPassed: boolean; logs: string
   equal(bridgeSpy.mounts, 3, "a new container mounts the adapter for that node");
   equal(bridgeSpy.lastContainer, secondContainer, "the adapter receives the replacement node");
 
-  // ── Bridge update: merges props, preserves token, idempotent, updates future mounts ──
+  // ── Bridge update: replaces props, preserves token, idempotent, updates future mounts ──
   const updateSpy: StubSpy = { mounts: 0, updates: [], disposes: 0, tokens: [], lastContainer: undefined, mountProps: [] };
   const updateRegistry = new RendererAdapterRegistry();
   updateRegistry.register(stubAdapter("r-update", "canvas2d", updateSpy));
@@ -162,11 +162,11 @@ export function runRendererHostConformance(): { allPassed: boolean; logs: string
   equal(updateSpy.mounts, 0, "pre-attach update does not mount");
   equal(updating.attach(bridgeContainer), true, "bridge attaches after pre-attach update");
   equal(updateSpy.mountProps[0]?.nodeCount, 4, "pre-attach update is used by the mount");
-  equal(updateSpy.mountProps[0]?.label, "initial", "mount keeps initial props not replaced by update");
+  equal(updateSpy.mountProps[0]?.label, undefined, "pre-attach update replaces omitted initial props");
   equal(updateSpy.mountProps[0]?.stateToken, "degraded", "mount carries the preserved token");
   updating.update({ label: "next" });
   equal(updateSpy.updates.length, 1, "mounted update forwards once");
-  equal(updateSpy.updates[0]?.nodeCount, 4, "mounted update merges existing props");
+  equal(updateSpy.updates[0]?.nodeCount, undefined, "mounted update clears omitted props");
   equal(updateSpy.updates[0]?.label, "next", "mounted update carries the changed prop");
   equal(updateSpy.updates[0]?.stateToken, "degraded", "mounted update preserves the token");
   updating.update({ label: "next" });
@@ -181,8 +181,48 @@ export function runRendererHostConformance(): { allPassed: boolean; logs: string
   updating.update({ stateToken: "live", nodeCount: 8 });
   equal(updateSpy.updates.length, 2, "explicit token change forwards");
   equal(updateSpy.updates[1]?.stateToken, "live", "explicit stateToken overrides the preserved token");
+  updating.update({ nodeCount: 8, stateToken: undefined });
+  equal(updateSpy.updates.length, 3, "explicit undefined stateToken forwards");
+  equal(
+    Object.prototype.hasOwnProperty.call(updateSpy.updates[2] ?? {}, "stateToken"),
+    false,
+    "explicit undefined stateToken removes the token key",
+  );
+  updating.update({ nodeCount: 8 });
+  equal(updateSpy.updates.length, 3, "cleared token is not resurrected by an omitted token");
   updating.dispose();
-  logs.push("bridge: update merges props, preserves token, is idempotent, and survives attach/detach");
+  logs.push("bridge: update replaces props, preserves token, is idempotent, and survives attach/detach");
+
+  // ── Bridge update clears omitted non-token props (selectedId etc.) ──
+  {
+    const clearSpy: StubSpy = { mounts: 0, updates: [], disposes: 0, tokens: [], lastContainer: undefined, mountProps: [] };
+    const clearRegistry = new RendererAdapterRegistry();
+    clearRegistry.register(stubAdapter("r-clear", "canvas2d", clearSpy));
+    const clearBridge = new RendererSlotBridge(
+      clearRegistry,
+      { adapterId: "r-clear", kind: "canvas2d" },
+      { nodes: ["n1"], edges: ["e1"], selectedId: "node-1" },
+    );
+    equal(clearBridge.attach(bridgeContainer), true, "clear bridge attaches");
+    equal(clearSpy.mountProps[0]?.selectedId, "node-1", "initial selectedId reaches mount");
+    clearBridge.update({ nodes: ["n1"], edges: ["e1"] });
+    equal(clearSpy.updates.length, 1, "omitting selectedId forwards an update");
+    equal(
+      Object.prototype.hasOwnProperty.call(clearSpy.updates[0] ?? {}, "selectedId"),
+      false,
+      "omitted selectedId is removed instead of stuck",
+    );
+    clearBridge.update({ nodes: ["n2"], extra: true });
+    equal(clearSpy.updates.length, 2, "mixed change/omission forwards");
+    equal(clearSpy.updates[1]?.nodes?.[0], "n2", "changed prop is set");
+    equal(clearSpy.updates[1]?.extra, true, "new prop is set");
+    equal(
+      Object.prototype.hasOwnProperty.call(clearSpy.updates[1] ?? {}, "edges"),
+      false,
+      "omitted edges prop is cleared",
+    );
+    clearBridge.dispose();
+  }
 
   const unresolvedBridge = new RendererSlotBridge(bridgeRegistry, { adapterId: "r-bridge", kind: "canvas2d" });
   equal(unresolvedBridge.attach(bridgeContainer), false, "an unresolved ref does not mount");
