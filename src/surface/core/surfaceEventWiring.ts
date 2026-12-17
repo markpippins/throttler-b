@@ -198,6 +198,12 @@ export interface WireDelivery {
 export interface EventWiring {
   /** Validates and connects an edge; returns its deterministic edge id. */
   connect(model: SurfaceLayoutModel, edge: WireEdge): string;
+  /**
+   * Removes one connected edge by id and unsubscribes its handler. Returns
+   * `true` when an edge was removed and `false` for an unknown id. Delivery
+   * history is retained: disconnect is an edit operation, not a log purge.
+   */
+  disconnect(edgeId: string): boolean;
   /** Publishes an event from a source role; returns deliveries it caused. */
   publish(fromRoleId: string, eventType: string, payload?: Record<string, unknown>): number;
   /** Drops edges whose roles are no longer placed; returns dropped edge ids. */
@@ -244,6 +250,14 @@ export function createEventWiring(bus: SimpleEventBus = new SimpleEventBus()): E
       bus.subscribe(valid.fromRoleId, handler);
       connected.push({ edge: valid, id, handler });
       return id;
+    },
+
+    disconnect(edgeId: string): boolean {
+      const index = connected.findIndex((entry) => entry.id === edgeId);
+      if (index < 0) return false;
+      const [entry] = connected.splice(index, 1);
+      if (entry) bus.unsubscribe(entry.edge.fromRoleId, entry.handler);
+      return true;
     },
 
     publish(fromRoleId: string, eventType: string, payload?: Record<string, unknown>): number {

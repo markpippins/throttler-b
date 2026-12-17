@@ -646,6 +646,10 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
       document
         .querySelector('[data-surface-session-active="true"]')
         ?.getAttribute('data-surface-session-open') ?? '';
+    const sessionDirty = (key: string) =>
+      document
+        .querySelector(`[data-surface-session-open="${key}"]`)
+        ?.getAttribute('data-surface-session-dirty') ?? '';
 
     const seedLibrary = () => {
       storage.clear();
@@ -726,22 +730,25 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
       storage.clear();
     }
 
-    // Duplicate starts with clean wiring; Save as new starts a clean library key.
+    // Duplicate and Save as new carry active edges, matching library Duplicate;
+    // deliveries are transient runtime history and are never copied.
     {
       seedLibrary();
       const { root, container } = await mount();
       equal(activeSession(), 'library:alpha-board', 'wiring: duplicate scenario starts on Alpha');
       connectEdge('role-relic-wr-reducer-board', 'role-relic-gestalt-pressure-tables');
       equal(edgeIds().join(','), edgeA, 'wiring: Alpha edge exists before duplicate');
+      equal(sessionDirty('library:alpha-board'), 'true', 'wiring: connecting marks Alpha dirty');
 
       flushSync(() => click('[data-surface-session-duplicate]'));
       const draftButton = document.querySelector('[data-surface-session-kind="draft"]') as HTMLElement | null;
       ok(draftButton !== null, 'wiring: duplicate draft exists');
+      const draftKey = draftButton!.getAttribute('data-surface-session-open') ?? '';
       flushSync(() => draftButton!.click());
       await tick();
-      equal(edgeIds().length, 0, 'wiring: duplicate starts with empty wiring');
-      connectEdge('role-relic-wr-reducer-board', 'role-relic-gestalt-pressure-tables');
-      equal(edgeIds().join(','), edgeA, 'wiring: duplicate can wire the same edge independently');
+      equal(edgeIds().join(','), edgeA, 'wiring: session duplicate carries the active edge');
+      equal(deliveries().length, 0, 'wiring: session duplicate starts with fresh deliveries');
+      equal(sessionDirty(draftKey), 'true', 'wiring: session duplicate starts dirty');
 
       flushSync(() => type('[data-library-name]', 'Gamma Board'));
       flushSync(() => click('[data-library-save]'));
@@ -752,8 +759,14 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
         'wiring: Save as new drops the active draft',
       );
       ok(activeSession().startsWith('library:'), 'wiring: Save as new activates the new library key');
-      equal(edgeIds().length, 0, 'wiring: Save as new does not migrate edges');
+      equal(edgeIds().join(','), edgeA, 'wiring: Save as new carries the active edge');
       equal(deliveries().length, 0, 'wiring: Save as new does not copy deliveries');
+      equal(sessionDirty('library:gamma-board'), 'false', 'wiring: Save as new starts clean');
+      equal(
+        findLibrarySurface(storage, 'gamma-board').bundle.edges?.[0]?.fromPort,
+        'selection',
+        'wiring: Save as new stores the active edge in the new bundle',
+      );
       flushSync(() => click('[data-surface-session-open="library:alpha-board"]'));
       await tick();
       equal(edgeIds().join(','), edgeA, 'wiring: original Alpha retains its edge');
@@ -1155,12 +1168,15 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
       storage.clear();
     }
 
-    // Save changes stores active edges; a fresh mount restores them.
+    // Save changes stores active edges; add/remove dirty state, async-free
+    // save behavior, transient publish semantics, and remount hydration.
     {
       seedLibrary();
       const first = await mount();
       equal(activeSession(), 'library:alpha-board', 'persist: Alpha starts active');
+      equal(sessionDirty('library:alpha-board'), 'false', 'persist: Alpha starts clean');
       connectEdge('role-relic-wr-reducer-board', 'role-relic-gestalt-pressure-tables');
+      equal(sessionDirty('library:alpha-board'), 'true', 'persist: Connect marks Alpha dirty');
       flushSync(() => click('[data-library-save-edits]'));
       await tick();
       const stored = findLibrarySurface(storage, 'alpha-board');
@@ -1170,6 +1186,30 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
         'role-relic-wr-reducer-board',
         'persist: stored edge names its source role',
       );
+      equal(sessionDirty('library:alpha-board'), 'false', 'persist: Save changes clears Alpha dirty');
+
+      flushSync(() => click(`[data-wire-remove="${edgeA}"]`));
+      equal(edgeIds().length, 0, 'persist: Remove disconnects the active edge');
+      equal(sessionDirty('library:alpha-board'), 'true', 'persist: Remove marks Alpha dirty');
+      flushSync(() => click('[data-library-save-edits]'));
+      await tick();
+      equal(
+        findLibrarySurface(storage, 'alpha-board').bundle.edges?.length ?? 0,
+        0,
+        'persist: Save changes persists the removed edge',
+      );
+      equal(sessionDirty('library:alpha-board'), 'false', 'persist: saving the removal clears Alpha dirty');
+
+      connectEdge('role-relic-wr-reducer-board', 'role-relic-gestalt-pressure-tables');
+      equal(sessionDirty('library:alpha-board'), 'true', 'persist: reconnecting marks Alpha dirty');
+      flushSync(() => click('[data-library-save-edits]'));
+      await tick();
+      equal(
+        findLibrarySurface(storage, 'alpha-board').bundle.edges?.length ?? 0,
+        1,
+        'persist: Save changes stores the reconnected edge',
+      );
+      equal(sessionDirty('library:alpha-board'), 'false', 'persist: saving the reconnect clears Alpha dirty');
       flushSync(() => first.root.unmount());
       first.container.remove();
 
@@ -1179,6 +1219,7 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
       flushSync(() => setSelect('[data-wire-from]', 'role-relic-wr-reducer-board'));
       flushSync(() => click('[data-wire-publish]'));
       equal(deliveries().length, 1, 'persist: the hydrated edge publishes after remount');
+      equal(sessionDirty('library:alpha-board'), 'false', 'persist: publish is transient and keeps Alpha clean');
       flushSync(() => reloaded.root.unmount());
       reloaded.container.remove();
       storage.clear();
@@ -1210,7 +1251,7 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
     }
 
     logs.push(
-      'per-surface wiring dom: switch isolation, edit pruning, duplicate/save-as-new fresh wiring, delete cleanup, LIBRARY_NOT_FOUND switch cleanup, openLibrarySurface LIBRARY_NOT_FOUND stale cleanup, same-cycle switch+commit active key, persisted edges across save/remount and ViewSpec save/load',
+      'per-surface wiring dom: switch isolation, edit pruning, duplicate/save-as-new edge carry and dirty state, edge removal, delete cleanup, LIBRARY_NOT_FOUND switch cleanup, openLibrarySurface LIBRARY_NOT_FOUND stale cleanup, same-cycle switch+commit active key, persisted edges across save/remount and ViewSpec save/load',
     );
   });
 

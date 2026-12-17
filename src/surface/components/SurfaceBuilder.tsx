@@ -22,6 +22,7 @@ import {
 import {
   activeLibrarySurface,
   duplicateLibrarySurface,
+  edgeSetsEqual,
   exportLibrarySurface,
   importLibrarySurface,
   listLibrarySurfaces,
@@ -63,6 +64,7 @@ import {
 } from '../core/surfaceOrganize';
 import {
   createEventWiring,
+  hydrateEventWiring,
   inputPortsForRole,
   outputPortsForRole,
   SurfaceEventWiringError,
@@ -177,6 +179,22 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       setSurfaceEntries((entries) =>
         entries.map((entry) =>
           entry.key === key ? { ...entry, model: next, dirty } : entry,
+        ),
+      );
+    }
+  };
+  /**
+   * Wiring edits change the persisted edge set without changing the model.
+   * Mark the active surface dirty in both the local flag and its session entry
+   * so an unsaved edge change survives a switch and is never reported saved.
+   */
+  const markActiveWiringDirty = (): void => {
+    setSurfaceDirty(true);
+    const key = activeSurfaceKeyRef.current;
+    if (key !== null) {
+      setSurfaceEntries((entries) =>
+        entries.map((entry) =>
+          entry.key === key ? { ...entry, dirty: true } : entry,
         ),
       );
     }
@@ -381,16 +399,21 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     setActiveLibraryId(nextActiveLibraryId);
   };
 
-  /** Keep the surface being left in the session before navigation. */
+  /**
+   * Keep the surface being left in the session before navigation. A dirty
+   * seeded canvas becomes a draft entry; its active wiring carries with it so
+   * switching to a library surface never silently drops the seeded edges.
+   */
   const snapshotActiveForLeave = (
     entries: SurfaceSessionEntry[],
   ): SurfaceSessionEntry[] => {
     if (activeSurfaceKey === null) {
       if (!surfaceDirty) return entries;
-      return upsertSurfaceSessionEntry(
-        entries,
-        createDraftSessionEntry(model, 'Canvas draft', true),
-      );
+      const draft = createDraftSessionEntry(model, 'Canvas draft', true);
+      const carried = hydrateEventWiring(draft.model, activeWiring().edges());
+      wiringByKeyRef.current.set(draft.key, carried.wiring);
+      wiringByKeyRef.current.delete(null);
+      return upsertSurfaceSessionEntry(entries, draft);
     }
     return entries.map((entry) =>
       entry.key === activeSurfaceKey
@@ -418,6 +441,11 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     setLibraryEntries(listLibrarySurfaces(storage));
   };
 
+  /**
+   * Save-as-new carries the active surface's wiring policy: like library
+   * Duplicate and session duplicate, the new bundle keeps the active edges.
+   * Deliveries are transient runtime history and are never persisted.
+   */
   const saveLibrarySurface = () => {
     const storage = browserStorage();
     if (!storage) {
@@ -425,7 +453,8 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       return;
     }
     try {
-      const saved = saveSurfaceToLibrary(storage, libraryName, model);
+      const edgesAtStart = activeWiring().edges();
+      const saved = saveSurfaceToLibrary(storage, libraryName, model, undefined, edgesAtStart);
       // Adopt the saved bundle back into the canvas, so model.surfaceId matches
       // the new entry and the next "Save changes" resolves to it.
       const restored = restoreBuilderViewSpec(saved.entry.bundle, model);
@@ -445,6 +474,10 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
               : entry,
           );
         }
+      } else {
+        // The seeded canvas has no session key; once its edges are copied into
+        // the new library entry, its old null-key wiring is no longer needed.
+        disposeWiring(null, model);
       }
       nextEntries = upsertSurfaceSessionEntry(
         nextEntries,
@@ -503,24 +536,29 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
         });
         if (saveTokensRef.current.get(entryKey) !== token) return;
         const currentEntry = sessionEntryByKey(surfaceEntriesRef.current, entryKey);
+        const modelChanged =
+          currentEntry !== null &&
+          JSON.stringify(currentEntry.model) !== JSON.stringify(modelAtStart);
+        const edgesChanged =
+          currentEntry !== null &&
+          !edgeSetsEqual(getOrCreateWiring(entryKey).edges(), edgesAtStart);
+        const dirty = modelChanged || edgesChanged;
         if (currentEntry !== null) {
-          const modelChanged =
-            JSON.stringify(currentEntry.model) !== JSON.stringify(modelAtStart);
           setSurfaceEntries((entries) =>
             entries.map((entry) =>
               entry.key === entryKey
                 ? {
                     ...entry,
                     model: modelChanged ? entry.model : modelAtStart,
-                    dirty: modelChanged,
+                    dirty,
                     name: saved.entry.name,
                     savedAt: saved.entry.savedAt,
                   }
                 : entry,
             ),
           );
-          if (activeSurfaceKeyRef.current === entryKey && !modelChanged) {
-            setSurfaceDirty(false);
+          if (activeSurfaceKeyRef.current === entryKey) {
+            setSurfaceDirty(dirty);
           }
         }
         // Refresh the library list without moving the active pointer: the user
@@ -531,7 +569,9 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
             ? 'published'
             : `publish ${saved.publish.status}${saved.publish.code ? ` (${saved.publish.code})` : ''}`;
         setLibraryStatus(
-          `Saved changes to "${saved.entry.name}" (${saved.entry.bundle.viewSpec.widgets.length} widget(s)); ${publish}.`,
+          edgesChanged
+            ? `Saved snapshot of "${saved.entry.name}" (${saved.entry.bundle.viewSpec.widgets.length} widget(s)); newer wiring changes remain unsaved.`
+            : `Saved changes to "${saved.entry.name}" (${saved.entry.bundle.viewSpec.widgets.length} widget(s)); ${publish}.`,
         );
       } catch (caught) {
         if (saveTokensRef.current.get(entryKey) !== token) return;
@@ -696,6 +736,11 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     );
   };
 
+  /**
+   * Session duplicate carries the source surface's active wiring, matching
+   * library Duplicate and Save as new. The copied draft starts dirty with fresh
+   * wiring (no copied deliveries) so both copies stay independently editable.
+   */
   const duplicateOpenSurfaceInSession = () => {
     if (activeSurfaceKey === null) {
       setLibraryStatus('Session duplicate refused: no surface is active in the session.');
@@ -710,6 +755,8 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
         takenNames: libraryEntries.map((entry) => entry.name),
         takenIds,
       });
+      const carried = hydrateEventWiring(result.entry.model, activeWiring().edges());
+      wiringByKeyRef.current.set(result.entry.key, carried.wiring);
       setSurfaceEntries(result.entries);
       setLibraryStatus(
         `Duplicated "${source?.name ?? 'surface'}" in the session as "${result.entry.name}" (unsaved).`,
@@ -936,6 +983,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     try {
       activeWiring().connect(model, { fromRoleId: fromRole, fromPort, toRoleId: toRole, toPort });
       setWireError(null);
+      markActiveWiringDirty();
       setWiringTick((tick) => tick + 1);
     } catch (caught) {
       setWireError(
@@ -944,6 +992,16 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
           : `Connection failed: ${String(caught)}`,
       );
     }
+  };
+
+  const removeEdge = (edgeId: string) => {
+    if (!activeWiring().disconnect(edgeId)) {
+      setWireError(`Edge "${edgeId}" is not connected.`);
+      return;
+    }
+    setWireError(null);
+    markActiveWiringDirty();
+    setWiringTick((tick) => tick + 1);
   };
 
   const publish = () => {
@@ -1151,8 +1209,23 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
           {edges.map((edge) => {
             const id = `edge-${edge.fromRoleId}:${edge.fromPort}->${edge.toRoleId}:${edge.toPort}`;
             return (
-              <li key={id} data-wire-edge={id} className="text-xs font-mono text-foreground">
-                {edge.fromRoleId}:{edge.fromPort} → {edge.toRoleId}:{edge.toPort}
+              <li
+                key={id}
+                data-wire-edge={id}
+                className="flex items-center justify-between gap-2 text-xs font-mono text-foreground"
+              >
+                <span>
+                  {edge.fromRoleId}:{edge.fromPort} → {edge.toRoleId}:{edge.toPort}
+                </span>
+                <button
+                  type="button"
+                  data-wire-remove={id}
+                  aria-label={`Remove edge ${id}`}
+                  onClick={() => removeEdge(id)}
+                  className="rounded border border-border/60 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground hover:border-red-500/60 hover:text-red-600"
+                >
+                  Remove
+                </button>
               </li>
             );
           })}

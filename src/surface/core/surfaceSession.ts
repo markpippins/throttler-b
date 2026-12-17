@@ -159,6 +159,10 @@ function uniqueSurfaceId(base: string, used: Set<string>): string {
  * Copies one open surface into a new session-only draft. The copy gets its own
  * DesignIR surface id and a unique session name; the original entry and storage
  * are untouched. Nothing is persisted until an explicit save-as-new.
+ *
+ * Active wiring is host-side per session key; the builder copies the source
+ * wiring's edges into the new draft key so session duplicate matches library
+ * Duplicate and Save as new (edges carried, deliveries fresh).
  */
 export function duplicateSessionEntry(
   entries: readonly SurfaceSessionEntry[],
