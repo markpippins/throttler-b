@@ -14,7 +14,7 @@ import {
   compileDesignIR,
   registerPinnedHosts,
   WidgetCatalog,
-} from '../../../typescript/projection-core/src/index';
+} from '@nexus/projection-core';
 import {
   createSurfaceLayoutModel,
   deserializeSurfaceLayoutModel,

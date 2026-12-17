@@ -23,7 +23,7 @@ import {
   type SlotReadSetSnapshot,
   type ViewSpec,
   type WidgetInstance,
-} from '../../../typescript/projection-core/src/index';
+} from '@nexus/projection-core';
 import { SlotHost } from '../components/SlotHost';
 
 function ok(condition: unknown, message: string): void {

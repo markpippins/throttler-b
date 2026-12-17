@@ -17,7 +17,7 @@ import {
   SERVICEDOMAIN_RUNTIME_CATALOG,
   registerPinnedHosts,
   WidgetCatalog,
-} from '../../../typescript/projection-core/src/index';
+} from '@nexus/projection-core';
 import {
   AggregatePlatformVisualizer,
   type AggregatePlatformVisualizerProps,

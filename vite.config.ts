@@ -8,6 +8,12 @@ import { surfaceFeedDevPlugin } from './src/surface/dev/surfaceFeedDev';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const port = Number(process.env.PORT) || 4211;
+const allowedHosts = (process.env.NEXUS_UI_ALLOWED_HOSTS ?? '')
+  .split(',')
+  .map((h) => h.trim())
+  .filter(Boolean);
+
 export default defineConfig({
   // The feed plugin applies to the dev server only; it is absent from the
   // production build. Production feeds come from VITE_SURFACE_SRV_URL.
@@ -22,16 +28,15 @@ export default defineConfig({
     // Hosts accepted by Vite's Host-header check. It refuses unknown Host
     // values even when bound to 0.0.0.0, so the LAN name comes from the
     // environment (bin/start-nexus-uis.sh installs it) rather than the repo.
-    allowedHosts: (process.env.NEXUS_UI_ALLOWED_HOSTS ?? '')
-      .split(',')
-      .map((h) => h.trim())
-      .filter(Boolean),
+    // When NEXUS_UI_ALLOWED_HOSTS is unset, Vite's default localhost/IP check
+    // applies instead of an empty allow-list.
+    ...(allowedHosts.length > 0 ? { allowedHosts } : {}),
     host: '0.0.0.0',
-    port: 4211,
+    port,
     strictPort: true,
   },
   preview: {
     host: '0.0.0.0',
-    port: 4211,
+    port,
   },
 });
