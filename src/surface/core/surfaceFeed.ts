@@ -104,20 +104,20 @@ export interface SurfaceFeedPropsMap {
   'relic-wr-reducer-board': {
     requests: WorkRequestSummary[];
     selection: string | null;
-    envelope: FeedEnvelopeState;
+    envelope?: FeedEnvelopeState;
     title?: string;
   };
   'relic-gestalt-pressure-tables': {
     pressure: GestaltPressure;
     selection: PressureSelection | null;
     expandedId: string | null;
-    envelope: FeedEnvelopeState;
+    envelope?: FeedEnvelopeState;
     title?: string;
   };
   'relic-aggregate-platform-visualizer': {
     domains: PlatformDomains;
     selection: EntitySelection | null;
-    envelope: FeedEnvelopeState;
+    envelope?: FeedEnvelopeState;
     title?: string;
   };
   'relic-scd4-document-inspector': {
@@ -766,20 +766,17 @@ function emptyProps<K extends SurfaceFeedKind>(kind: K): SurfaceFeedPropsMap[K] 
       return {
         requests: [],
         selection: null,
-        envelope: 'live',
       } as unknown as SurfaceFeedPropsMap[K];
     case 'relic-gestalt-pressure-tables':
       return {
         pressure: { packages: [], services: [], jobs: [], projects: [] },
         selection: null,
         expandedId: null,
-        envelope: 'live',
       } as unknown as SurfaceFeedPropsMap[K];
     case 'relic-aggregate-platform-visualizer':
       return {
         domains: { systems: [], services: [], servers: [], deployments: [] },
         selection: null,
-        envelope: 'live',
       } as unknown as SurfaceFeedPropsMap[K];
     case 'relic-scd4-document-inspector':
       return {} as unknown as SurfaceFeedPropsMap[K];

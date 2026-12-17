@@ -323,6 +323,7 @@ export async function runSurfaceFeedConformance(): Promise<{
     );
     equal(hierarchyEmpty.result.props.systems.length, 0, 'an empty hierarchy result has no systems');
     equal(hierarchyEmpty.result.props.expandedIds.size, 0, 'an empty hierarchy result has an empty Set');
+    equal(hierarchyEmpty.result.props.envelope, undefined, 'an empty hierarchy result without an envelope stays unknown');
 
     const wr = await fetchWith(
       'relic-wr-reducer-board',
@@ -337,7 +338,7 @@ export async function runSurfaceFeedConformance(): Promise<{
     equal(wr.result.props.selection, null, 'the board selection is carried through');
     const wrEmpty = await fetchWith('relic-wr-reducer-board', envelopeFor('relic-wr-reducer-board', []));
     equal(wrEmpty.result.props.requests.length, 0, 'an empty board result has no requests');
-    equal(wrEmpty.result.props.envelope, 'live', 'an empty result is a successful live fetch');
+    equal(wrEmpty.result.props.envelope, undefined, 'an empty board without an envelope stays unknown');
 
     const gestalt = await fetchWith(
       'relic-gestalt-pressure-tables',
@@ -354,6 +355,7 @@ export async function runSurfaceFeedConformance(): Promise<{
       envelopeFor('relic-gestalt-pressure-tables', []),
     );
     equal(gestaltEmpty.result.props.pressure.packages.length, 0, 'an empty pressure result has no packages');
+    equal(gestaltEmpty.result.props.envelope, undefined, 'an empty pressure result without an envelope stays unknown');
     equal(gestaltEmpty.result.props.pressure.jobs.length, 0, 'an empty pressure result has no jobs');
 
     const aggregate = await fetchWith(
@@ -372,6 +374,7 @@ export async function runSurfaceFeedConformance(): Promise<{
     );
     equal(aggregateEmpty.result.props.domains.services.length, 0, 'an empty aggregate result has no services');
     equal(aggregateEmpty.result.props.domains.deployments.length, 0, 'an empty aggregate result has no deployments');
+    equal(aggregateEmpty.result.props.envelope, undefined, 'an empty aggregate result without an envelope stays unknown');
 
     const scd4 = await fetchWith(
       'relic-scd4-document-inspector',
@@ -395,6 +398,7 @@ export async function runSurfaceFeedConformance(): Promise<{
       envelopeFor('relic-scd4-document-inspector', []),
     );
     equal(scd4Empty.result.props.document, undefined, 'an empty inspector result has no document');
+    equal(scd4Empty.result.props.envelope, undefined, 'an empty inspector result without an envelope stays unknown');
 
     logs.push('clients: five kinds decode one item into props; empty is success with empty props');
   }

@@ -752,6 +752,34 @@ export async function runSurfaceFeedMountConformance(): Promise<{
       };
       equal(surfaceFeedBadge(empty), 'unknown feed', 'unknown badge for absent envelope');
       equal(surfaceFeedEnvelope(empty), null, 'empty hierarchy has no envelope');
+      const emptyBoard: SurfaceFeedMountState<'relic-wr-reducer-board'> = {
+        status: 'live',
+        props: { requests: [], selection: null },
+        fetchedAt: ISO,
+        error: null,
+      };
+      equal(surfaceFeedBadge(emptyBoard), 'unknown feed', 'empty board without envelope is unknown');
+      const emptyPressure: SurfaceFeedMountState<'relic-gestalt-pressure-tables'> = {
+        status: 'live',
+        props: {
+          pressure: { packages: [], services: [], jobs: [], projects: [] },
+          selection: null,
+          expandedId: null,
+        },
+        fetchedAt: ISO,
+        error: null,
+      };
+      equal(surfaceFeedBadge(emptyPressure), 'unknown feed', 'empty pressure without envelope is unknown');
+      const emptyAggregate: SurfaceFeedMountState<'relic-aggregate-platform-visualizer'> = {
+        status: 'live',
+        props: {
+          domains: { systems: [], services: [], servers: [], deployments: [] },
+          selection: null,
+        },
+        fetchedAt: ISO,
+        error: null,
+      };
+      equal(surfaceFeedBadge(emptyAggregate), 'unknown feed', 'empty aggregate without envelope is unknown');
     }
     logs.push('badges: loading/live/demo/empty labels are truthful');
 
