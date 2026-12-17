@@ -796,8 +796,151 @@ export async function runSurfaceLibraryPolishConformance(): Promise<{
     );
     equal(cleanStorage.writes(), cleanWrites, 'a clean wired library is not written');
 
+    // Library save paths validate structurally malformed edges like ViewSpec saves.
+    {
+      const malformedEdge = { fromRoleId: 'incomplete' } as unknown as WireEdge;
+      const badSaveStorage = memoryStorage();
+      throwsCode(
+        () =>
+          saveSurfaceToLibrary(
+            badSaveStorage,
+            'Malformed Save',
+            wiredModel(),
+            '2026-12-17T02:20:00.000Z',
+            [malformedEdge],
+          ),
+        'INVALID_VIEWSPEC',
+        'library save refuses structurally malformed caller edges',
+      );
+      equal(badSaveStorage.raw(), null, 'a structurally malformed library save writes nothing');
+      equal(badSaveStorage.writes(), 0, 'a structurally malformed library save does not write');
+      throwsCode(
+        () =>
+          saveSurfaceToLibrary(
+            badSaveStorage,
+            'Null Edges',
+            wiredModel(),
+            '2026-12-17T02:20:00.000Z',
+            null as unknown as readonly WireEdge[],
+          ),
+        'INVALID_VIEWSPEC',
+        'library save refuses non-array caller edges',
+      );
+      equal(badSaveStorage.raw(), null, 'a non-array library save writes nothing');
+
+      const emptyStorage = memoryStorage();
+      const noEdges = saveSurfaceToLibrary(
+        emptyStorage,
+        'No Edges',
+        wiredModel(),
+        '2026-12-17T02:21:00.000Z',
+      );
+      equal(
+        JSON.stringify(noEdges.entry.bundle.edges),
+        '[]',
+        'library save without edges stores empty edges',
+      );
+
+      const beforeReplaceRaw = storage.raw();
+      const beforeReplaceWrites = storage.writes();
+      throwsCode(
+        () =>
+          replaceLibrarySurface(
+            storage,
+            saved.entry.id,
+            wiredModel(),
+            '2026-12-17T02:22:00.000Z',
+            [malformedEdge],
+          ),
+        'INVALID_VIEWSPEC',
+        'library replace refuses structurally malformed caller edges',
+      );
+      equal(
+        storage.raw(),
+        beforeReplaceRaw,
+        'a malformed library replace leaves the stored library unchanged',
+      );
+      equal(storage.writes(), beforeReplaceWrites, 'a malformed library replace does not write');
+
+      const corruptLibrary = JSON.parse(storage.raw() as string) as {
+        entries: Array<{ bundle: { edges?: unknown } }>;
+      };
+      corruptLibrary.entries[0]!.bundle.edges = [malformedEdge];
+      const duplicateCorruptStorage = memoryStorage();
+      duplicateCorruptStorage.setItem(
+        SURFACE_LIBRARY_STORAGE_KEY,
+        JSON.stringify(corruptLibrary),
+      );
+      const beforeDuplicateRaw = duplicateCorruptStorage.raw();
+      const beforeDuplicateWrites = duplicateCorruptStorage.writes();
+      throwsCode(
+        () =>
+          duplicateLibrarySurface(
+            duplicateCorruptStorage,
+            saved.entry.id,
+            'Corrupt Copy',
+            '2026-12-17T02:23:00.000Z',
+          ),
+        'INVALID_VIEWSPEC',
+        'duplicate refuses structurally malformed stored edges',
+      );
+      equal(
+        duplicateCorruptStorage.raw(),
+        beforeDuplicateRaw,
+        'a malformed stored duplicate writes nothing',
+      );
+      equal(
+        duplicateCorruptStorage.writes(),
+        beforeDuplicateWrites,
+        'a malformed stored duplicate does not write',
+      );
+
+      const corruptRepairStorage = memoryStorage();
+      const corruptBase = saveSurfaceToLibrary(
+        corruptRepairStorage,
+        'Alpha Repair',
+        wiredModel(),
+        '2026-12-17T02:24:00.000Z',
+        [edgeBA],
+      );
+      const corruptRepairLibrary = readSurfaceLibrary(corruptRepairStorage);
+      const corruptBundle = JSON.parse(JSON.stringify(corruptBase.entry.bundle)) as {
+        edges?: unknown;
+      };
+      corruptBundle.edges = [malformedEdge];
+      writeSurfaceLibrary(corruptRepairStorage, {
+        ...corruptRepairLibrary,
+        entries: [
+          ...corruptRepairLibrary.entries,
+          {
+            id: 'alpha-repair-copy',
+            name: 'Alpha Repair Copy',
+            savedAt: '2026-12-17T02:25:00.000Z',
+            bundle: corruptBundle as typeof corruptBase.entry.bundle,
+          },
+        ],
+      });
+      const beforeRepairRaw = corruptRepairStorage.raw();
+      const beforeRepairWrites = corruptRepairStorage.writes();
+      throwsCode(
+        () => reidentifyDuplicateLibrarySurfaces(corruptRepairStorage),
+        'INVALID_VIEWSPEC',
+        're-identification refuses structurally malformed stored edges',
+      );
+      equal(
+        corruptRepairStorage.raw(),
+        beforeRepairRaw,
+        'a malformed stored re-identification writes nothing',
+      );
+      equal(
+        corruptRepairStorage.writes(),
+        beforeRepairWrites,
+        'a malformed stored re-identification does not write',
+      );
+    }
+
     logs.push(
-      'library wiring: save/replace/duplicate/export/import/reidentify pass edges; structural refusal vs hydration drop; old bundles remain valid',
+      'library wiring: save/replace/duplicate/export/import/reidentify pass edges; structural refusal vs hydration drop; old bundles remain valid; malformed library edge saves refuse with INVALID_VIEWSPEC',
     );
   }
 

@@ -34,6 +34,7 @@ import {
   SurfaceBuilderError,
   compileBuilderSurface,
   parseBuilderViewSpecBundle,
+  parseSavedEdges,
   restoreBuilderViewSpec,
   type BuilderViewSpecStorage,
   type CompiledBuilderProvenance,
@@ -265,7 +266,7 @@ function slugFor(name: string, entries: SurfaceLibraryEntry[]): string {
  * `replaceLibrarySurface`.
  */
 function cloneEdges(edges: readonly WireEdge[] = []): WireEdge[] {
-  return edges.map((edge) => ({
+  return parseSavedEdges(edges).map((edge) => ({
     fromRoleId: edge.fromRoleId,
     fromPort: edge.fromPort,
     toRoleId: edge.toRoleId,
