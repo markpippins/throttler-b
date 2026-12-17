@@ -4,9 +4,12 @@
  * Contract (decision f0d3b3ce, section 5):
  *
  *   GET /api/feed?kind=<relic-id>
- *   { kind, fetchedAt, sourceServerId?, runId?, digest?, items: [...] }
+ *   { kind, fetchedAt, envelope?, sourceServerId?, runId?, digest?, items: [...] }
  *
- * The three provenance fields are optional and live on the response envelope,
+ * The optional `envelope` field marks the feed payload state: it may sit on
+ * the response envelope or, for hierarchy and inspector items, on the item.
+ * A response-level envelope wins over an item envelope, and an absent one
+ * stays absent (the UI shows it as unknown, never as live). The three provenance fields are optional and live on the response envelope,
  * not on individual items. They are exposed on `SurfaceFeedResult` and the
  * live `SurfaceFeedMountState`; a response without them decodes to undefined.
  * Empty or whitespace-only values are treated as absent, and a non-string
@@ -96,6 +99,7 @@ export interface SurfaceFeedPropsMap {
   'relic-hierarchy-navigator': {
     systems: HierarchySystem[];
     expandedIds: ReadonlySet<string>;
+    envelope?: FeedEnvelopeState;
   };
   'relic-wr-reducer-board': {
     requests: WorkRequestSummary[];
@@ -119,6 +123,7 @@ export interface SurfaceFeedPropsMap {
   'relic-scd4-document-inspector': {
     document?: Scd4SystemDocument;
     themeId?: ThemeId;
+    envelope?: FeedEnvelopeState;
   };
 }
 
@@ -438,7 +443,12 @@ function decodeHierarchy(item: JsonObject, path: string): SurfaceFeedPropsMap['r
       subsystems,
     };
   });
-  return { systems, expandedIds: new Set(stringArrayAt(item.expandedIds, `${path}.expandedIds`)) };
+  const envelope = optionalEnumAt(item, 'envelope', FEED_ENVELOPE_STATES, path);
+  return {
+    systems,
+    expandedIds: new Set(stringArrayAt(item.expandedIds, `${path}.expandedIds`)),
+    ...(envelope !== undefined ? { envelope } : {}),
+  };
 }
 
 function decodeWorkRequests(item: JsonObject, path: string): SurfaceFeedPropsMap['relic-wr-reducer-board'] {
@@ -728,6 +738,7 @@ function decodeScd4(item: JsonObject, path: string): SurfaceFeedPropsMap['relic-
         };
       });
 
+  const envelope = optionalEnumAt(item, 'envelope', FEED_ENVELOPE_STATES, path);
   return {
     document: {
       system: {
@@ -743,6 +754,7 @@ function decodeScd4(item: JsonObject, path: string): SurfaceFeedPropsMap['relic-
     ...(item.themeId !== undefined
       ? { themeId: enumAt(item.themeId, THEME_IDS, `${path}.themeId`) }
       : {}),
+    ...(envelope !== undefined ? { envelope } : {}),
   };
 }
 
@@ -803,6 +815,7 @@ function decodeProps<K extends SurfaceFeedKind>(
 interface DecodedEnvelope extends SurfaceFeedProvenance {
   fetchedAt: string;
   items: unknown[];
+  envelope?: FeedEnvelopeState;
 }
 
 function optionalProvenanceStringAt(
@@ -827,12 +840,14 @@ function decodeEnvelope(kind: SurfaceFeedKind, parsed: unknown): DecodedEnvelope
   if (!isIsoTimestamp(fetchedAt)) {
     invalidPayload('response.fetchedAt', 'expected an ISO-8601 timestamp');
   }
+  const responseEnvelope = optionalEnumAt(envelope, 'envelope', FEED_ENVELOPE_STATES, 'response');
   const sourceServerId = optionalProvenanceStringAt(envelope, 'sourceServerId');
   const runId = optionalProvenanceStringAt(envelope, 'runId');
   const digest = optionalProvenanceStringAt(envelope, 'digest');
   return {
     fetchedAt,
     items: arrayAt(envelope.items, 'response.items'),
+    ...(responseEnvelope !== undefined ? { envelope: responseEnvelope } : {}),
     ...(sourceServerId !== undefined ? { sourceServerId } : {}),
     ...(runId !== undefined ? { runId } : {}),
     ...(digest !== undefined ? { digest } : {}),
@@ -925,12 +940,17 @@ export async function fetchSurfaceFeed<K extends SurfaceFeedKind>(
   } catch {
     invalidPayload('response', 'expected JSON');
   }
-  const { fetchedAt, items, sourceServerId, runId, digest } = decodeEnvelope(kind, parsed);
+  const { fetchedAt, items, envelope, sourceServerId, runId, digest } = decodeEnvelope(kind, parsed);
+  const decodedProps = decodeProps(kind, items);
+  const props =
+    envelope !== undefined
+      ? ({ ...decodedProps, envelope } as SurfaceFeedPropsMap[K])
+      : decodedProps;
   return {
     kind,
     fetchedAt,
     url,
-    props: decodeProps(kind, items),
+    props,
     ...(sourceServerId !== undefined ? { sourceServerId } : {}),
     ...(runId !== undefined ? { runId } : {}),
     ...(digest !== undefined ? { digest } : {}),

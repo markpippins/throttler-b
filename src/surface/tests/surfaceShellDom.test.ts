@@ -293,7 +293,8 @@ export async function runSurfaceShellDomConformance(): Promise<{
       const selectedSection = document.querySelector('[data-selected-relic]')!;
       equal(selectedSection.getAttribute('data-relic-binding'), 'live', 'live provenance');
       equal(selectedSection.getAttribute('data-feed-envelope'), 'none', 'hierarchy has no envelope');
-      ok(selectedSection.textContent!.includes('live feed'), 'live badge shown');
+      ok(selectedSection.textContent!.includes('unknown feed'), 'missing envelope shows unknown badge');
+      ok(!selectedSection.textContent!.includes('live feed'), 'missing envelope never reads as live feed');
       ok(!selectedSection.textContent!.includes('fixture inputs'), 'fixture badge removed');
       equal(
         document.querySelectorAll('[data-relic-preview="true"]').length,

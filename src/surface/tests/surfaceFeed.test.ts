@@ -295,6 +295,28 @@ export async function runSurfaceFeedConformance(): Promise<{
       'http://feed.test/api/feed?kind=relic-hierarchy-navigator',
       'the hierarchy client targets its kind',
     );
+    const hierarchyItemEnvelope = await fetchWith(
+      'relic-hierarchy-navigator',
+      envelopeFor('relic-hierarchy-navigator', [
+        { ...itemFor('relic-hierarchy-navigator'), envelope: 'live' },
+      ]),
+    );
+    equal(
+      hierarchyItemEnvelope.result.props.envelope,
+      'live',
+      'a hierarchy item envelope is carried through',
+    );
+    const hierarchyResponseEnvelope = await fetchWith('relic-hierarchy-navigator', {
+      ...(envelopeFor('relic-hierarchy-navigator', [
+        itemFor('relic-hierarchy-navigator'),
+      ]) as Record<string, unknown>),
+      envelope: 'demo',
+    });
+    equal(
+      hierarchyResponseEnvelope.result.props.envelope,
+      'demo',
+      'a response envelope flows into hierarchy props',
+    );
     const hierarchyEmpty = await fetchWith(
       'relic-hierarchy-navigator',
       envelopeFor('relic-hierarchy-navigator', []),
@@ -357,6 +379,17 @@ export async function runSurfaceFeedConformance(): Promise<{
     );
     equal(scd4.result.props.document?.system.id, 'surface-ui', 'the inspector client decodes its document');
     equal(scd4.result.props.themeId, 'theme-dark', 'the inspector theme is carried through');
+    const scd4ItemEnvelope = await fetchWith(
+      'relic-scd4-document-inspector',
+      envelopeFor('relic-scd4-document-inspector', [
+        { ...itemFor('relic-scd4-document-inspector'), envelope: 'live' },
+      ]),
+    );
+    equal(
+      scd4ItemEnvelope.result.props.envelope,
+      'live',
+      'an inspector item envelope is carried through',
+    );
     const scd4Empty = await fetchWith(
       'relic-scd4-document-inspector',
       envelopeFor('relic-scd4-document-inspector', []),
@@ -682,11 +715,17 @@ export async function runSurfaceFeedConformance(): Promise<{
       } else {
         equal(body.items?.length, 1, 'the other kinds carry one payload');
       }
+      equal((body as Record<string, unknown>).envelope, 'demo', 'the dev envelope declares demo');
       const fetched = await fetchSurfaceFeed(kind, {
         config,
         transport: async () => ({ status: 200, body: JSON.stringify(handled.body) }),
       });
       equal(fetched.kind, kind, `the ${kind} client accepts the dev payload`);
+      equal(
+        (fetched.props as { envelope?: unknown }).envelope,
+        'demo',
+        `the ${kind} client decodes the dev demo envelope`,
+      );
     }
 
     const unknown = handleSurfaceFeedRequest('relic-nope');

@@ -32,7 +32,7 @@ export interface SurfaceFeedDevResponse {
 }
 
 function envelope(kind: SurfaceFeedKind, items: unknown[]): unknown {
-  return { kind, fetchedAt: new Date().toISOString(), items };
+  return { kind, fetchedAt: new Date().toISOString(), items, envelope: 'demo' };
 }
 
 /**
