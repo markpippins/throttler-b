@@ -48,6 +48,7 @@ import { nextScd4TabId, type Scd4TabId } from './relics/Scd4DocumentInspector';
 import { DockableTelemetryDrawer } from '../components/bottom-pane/DockableTelemetryDrawer';
 import { UnifiedContainerScope } from './core/containerScope';
 import { GenerativeResponseViewer } from './components/GenerativeResponseViewer';
+import { Canvas2dGuardSurface } from './components/Canvas2dGuardSurface';
 import { globalThemeRegistry } from './core/themeRegistry';
 import { Palette } from 'lucide-react';
 
@@ -349,7 +350,9 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
     }
   };
 
-  const [canvasViewMode, setCanvasViewMode] = useState<'diagram' | 'aegis' | 'uml' | 'generative'>('diagram');
+  const [canvasViewMode, setCanvasViewMode] = useState<
+    'diagram' | 'aegis' | 'uml' | 'generative' | 'canvas2d-guards'
+  >('diagram');
   const [inspectedEntity, setInspectedEntity] = useState<UniversalInspectorEntity | null>({
     id: 'node-gov-1',
     name: 'GovernedDirector',
@@ -644,6 +647,18 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                     Aegis State Machine (TLA+/TLC)
                   </button>
                   <button
+                    id="tab-canvas2d-guards"
+                    onClick={() => setCanvasViewMode('canvas2d-guards')}
+                    className={`px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap transition-colors ${
+                      canvasViewMode === 'canvas2d-guards'
+                        ? 'bg-emerald-600 text-white font-semibold shadow'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Layout className="mr-1 inline h-3.5 w-3.5" />
+                    Canvas2d + Slot Guards
+                  </button>
+                  <button
                     onClick={() => setCanvasViewMode('generative')}
                     className={`px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap transition-colors ${
                       canvasViewMode === 'generative'
@@ -784,6 +799,8 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                       { id: 'edge-4', source: 'node-grp-1', target: 'node-gov-1', label: 'feeds read-set' },
                     ]}
                   />
+                ) : canvasViewMode === 'canvas2d-guards' ? (
+                  <Canvas2dGuardSurface />
                 ) : canvasViewMode === 'aegis' || canvasViewMode === 'uml' ? (
                   <AegisStateMachineRelic
                     selectedId={inspectedEntity?.id}
