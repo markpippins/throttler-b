@@ -66,6 +66,9 @@ const CAPABILITY_PORTS: Readonly<Record<string, { outputs: readonly string[]; in
   MetricSeries: { outputs: ['hover'], inputs: ['range'] },
   KeyMetricMatrix: { outputs: ['select'], inputs: ['threshold'] },
   AuditStream: { outputs: ['filter'], inputs: ['query'] },
+  Timeline: { outputs: ['selection'], inputs: ['range'] },
+  ConsensusMatrix: { outputs: ['compare'], inputs: ['inspect'] },
+  SurfaceContext: { outputs: ['surfaceChange'], inputs: ['surfaceConfig'] },
 };
 
 /** Output ports declared for a capability (empty for undeclared capabilities). */
