@@ -52,6 +52,11 @@ import {
   SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY,
 } from '../core/surfaceBuilderModel';
 import { wireEdgeId, type WireEdge } from '../core/surfaceEventWiring';
+import {
+  SurfaceLayoutError,
+  withGridSplit,
+  withoutGridSplit,
+} from '../core/surfaceLayoutModel';
 import { registerRelicStubs } from './relicStubs';
 
 function ok(condition: unknown, message: string): void {
@@ -239,6 +244,32 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
     logs.push(
       'p5-e: authored roles pin to registered widget types; unregistered widgets and orphan layout nodes refuse the mount',
     );
+  }
+
+  // ── Neon-05: withoutGridSplit is pure and typed ──
+  {
+    const base = seedBuilderSurface();
+    const split = withGridSplit(base, 'main', { axis: 'columns', fractions: [0.5, 0.5] });
+    equal(split.regions[0]?.split?.axis, 'columns', 'withGridSplit applies the columns split');
+    const cleared = withoutGridSplit(split, 'main');
+    equal(cleared.regions[0]?.split, undefined, 'withoutGridSplit removes the split');
+    ok(split.regions[0]?.split !== undefined, 'withoutGridSplit leaves the input model untouched');
+    ok(cleared !== split && cleared.regions[0] !== split.regions[0], 'withoutGridSplit returns fresh objects');
+    try {
+      withoutGridSplit(base, 'no-such-region');
+      throw new Error('expected withoutGridSplit to throw for an unknown region');
+    } catch (error) {
+      ok(error instanceof SurfaceLayoutError, 'unknown region throws SurfaceLayoutError');
+      equal((error as SurfaceLayoutError).code, 'UNKNOWN_REGION', 'unknown region error code');
+    }
+    try {
+      withGridSplit(base, 'main', { axis: 'columns', fractions: [0.5, 0.4] });
+      throw new Error('expected withGridSplit to throw for a bad fraction sum');
+    } catch (error) {
+      ok(error instanceof SurfaceLayoutError, 'bad fraction sum throws SurfaceLayoutError');
+      equal((error as SurfaceLayoutError).code, 'FRACTION_SUM', 'bad fraction sum error code');
+    }
+    logs.push('neon-05 model: withoutGridSplit clears purely; invalid splits throw typed SurfaceLayoutError');
   }
 
   // ── DOM: keyboard placement emits DesignIR ──
@@ -1631,6 +1662,112 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
     container.remove();
     storage.clear();
     logs.push('neon-04 lazy viewspec: SurfaceRecomposedView lazy-loads SurfaceBuilder; session and library panel markers intact');
+  });
+
+  // ── Neon-05: per-region grid-split builder control ──
+  await withDom(async (window) => {
+    const document = window.document as unknown as Document;
+    const storage = window.localStorage;
+    storage.clear();
+    const { createRoot } = await import('react-dom/client');
+    const { flushSync } = await import('react-dom');
+    const vfs = createFixtureVfs();
+    const emitted: unknown[] = [];
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    flushSync(() => {
+      root.render(
+        createElement(SurfaceBuilder, {
+          vfs,
+          onEmitDesignIR: (ir: unknown) => emitted.push(ir),
+        }),
+      );
+    });
+    const click = (selector: string) => {
+      const node = container.querySelector(selector) as HTMLElement | null;
+      ok(node !== null, `expected ${selector} to exist`);
+      node!.click();
+    };
+    const splitReadout = (regionId: string) =>
+      container
+        .querySelector(`[data-builder-region="${regionId}"] [data-region-split]`)
+        ?.textContent?.trim() ?? '';
+    const designIR = () =>
+      JSON.parse(container.querySelector('[data-builder-designir]')!.textContent ?? '{}') as {
+        layoutTree?: {
+          regions: Array<{
+            id: string;
+            split?: { axis: string; fractions: number[] };
+          }>;
+        };
+      };
+    const regionSplit = (regionId: string) =>
+      designIR().layoutTree?.regions.find((region) => region.id === regionId)?.split;
+
+    equal(splitReadout('main'), 'split: none', 'main starts unsplit');
+    equal(splitReadout('sidebar'), 'split: none', 'sidebar starts unsplit');
+
+    flushSync(() => click('[data-builder-region="main"] [data-split-columns]'));
+    equal(splitReadout('main'), 'split: columns 1/2, 1/2', 'columns split readout updates');
+    equal(regionSplit('main')?.axis, 'columns', 'emitted layoutTree carries columns split');
+    equal(regionSplit('main')?.fractions.join(','), '0.5,0.5', 'emitted layoutTree carries preset fractions');
+    equal(emitted.length, 1, 'split emits DesignIR');
+    equal(
+      container.querySelector('[data-builder-region="main"]')?.getAttribute('data-active'),
+      'false',
+      'split button does not change the selected drop target',
+    );
+    equal(
+      vfs.load('authored-surface').regions.find((region) => region.id === 'main')?.split?.axis,
+      'columns',
+      'VFS persists the split',
+    );
+
+    flushSync(() => click('[data-builder-region="main"] [data-split-rows]'));
+    equal(splitReadout('main'), 'split: rows 1/2, 1/2', 'rows split replaces columns');
+    equal(regionSplit('main')?.axis, 'rows', 'emitted layoutTree carries rows split');
+    equal(emitted.length, 2, 'split change emits DesignIR');
+
+    flushSync(() => click('[data-builder-region="main"] [data-split-clear]'));
+    equal(splitReadout('main'), 'split: none', 'clear split readout resets');
+    equal(regionSplit('main'), undefined, 'emitted layoutTree has no split after clear');
+    equal(emitted.length, 3, 'clear emits DesignIR');
+    equal(
+      vfs.load('authored-surface').regions.find((region) => region.id === 'main')?.split,
+      undefined,
+      'VFS clears the split',
+    );
+
+    flushSync(() => click('[data-builder-region="sidebar"]'));
+    equal(
+      container.querySelector('[data-builder-region="sidebar"]')?.getAttribute('data-active'),
+      'true',
+      'region click still selects the drop target',
+    );
+    flushSync(() => click('[data-builder-region="sidebar"] [data-split-columns]'));
+    equal(
+      container.querySelector('[data-builder-region="sidebar"]')?.getAttribute('data-active'),
+      'true',
+      'split button preserves the active drop target',
+    );
+    equal(splitReadout('sidebar'), 'split: columns 1/2, 1/2', 'sidebar split readout updates');
+
+    flushSync(() => click('[data-palette-entry="relic-wr-reducer-board"]'));
+    ok(
+      container.querySelector(
+        '[data-builder-region="sidebar"] [data-placed-role="role-relic-wr-reducer-board"]',
+      ) !== null,
+      'placement still works in a split region',
+    );
+    equal(regionSplit('sidebar')?.axis, 'columns', 'placement preserves the region split');
+
+    flushSync(() => root.unmount());
+    container.remove();
+    storage.clear();
+    logs.push(
+      'neon-05 dom: per-region columns/rows/clear split controls update readout, DesignIR layoutTree and VFS without changing drop target; placement preserved',
+    );
   });
 
   return { allPassed: true, logs };

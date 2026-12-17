@@ -294,6 +294,28 @@ export function withGridSplit(
   return next;
 }
 
+/**
+ * Returns a new model with the split removed from the region `regionId`.
+ * Pure: the input model is never mutated. Throws `SurfaceLayoutError` with
+ * code `UNKNOWN_REGION` if the region does not exist.
+ */
+export function withoutGridSplit(
+  model: SurfaceLayoutModel,
+  regionId: string,
+): SurfaceLayoutModel {
+  const next = cloneModel(model);
+  const region = next.regions.find((entry) => entry.id === regionId);
+  if (!region) {
+    throw new SurfaceLayoutError(
+      'UNKNOWN_REGION',
+      `[SurfaceLayoutModel] unknown region "${regionId}"`,
+    );
+  }
+  delete region.split;
+  assertValidModel(next);
+  return next;
+}
+
 /** Canonical JSON: object keys sorted recursively, array order preserved. */
 function stableStringify(value: unknown): string {
   if (value === null || typeof value !== 'object') {

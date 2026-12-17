@@ -32,7 +32,13 @@ import {
   type SurfaceLibraryEntry,
   type SurfaceLibraryPreview,
 } from '../core/surfaceLibrary';
-import type { SurfaceLayoutModel } from '../core/surfaceLayoutModel';
+import {
+  SurfaceLayoutError,
+  withGridSplit,
+  withoutGridSplit,
+  type GridSplit,
+  type SurfaceLayoutModel,
+} from '../core/surfaceLayoutModel';
 import { SurfaceSessionPanel } from './SurfaceSessionPanel';
 import { SurfaceLibraryPanel } from './SurfaceLibraryPanel';
 import {
@@ -1023,6 +1029,24 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
   const edges = wiring.edges();
   const deliveries = wiring.deliveries();
 
+  const applySplit = (regionId: string, split: GridSplit | null) => {
+    try {
+      const next =
+        split === null
+          ? withoutGridSplit(model, regionId)
+          : withGridSplit(model, regionId, split);
+      commitActiveModel(next, true);
+      setError(null);
+      onEmitDesignIR?.(builderToDesignIR(next));
+    } catch (caught) {
+      setError(
+        caught instanceof SurfaceLayoutError
+          ? caught.message
+          : `Grid split failed: ${String(caught)}`,
+      );
+    }
+  };
+
   const place = (relicId: string, regionId: string | null) => {
     if (regionId === null) {
       setError('Select a region first, then choose a palette relic to place.');
@@ -1119,6 +1143,59 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
               ))}
             </ul>
             {region.placements.length === 0 && <span data-region-empty="true" className="text-xs text-muted-foreground">empty — click to select as drop target</span>}
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                data-split-columns
+                aria-label={`Split ${region.id} into two columns`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  applySplit(region.id, { axis: 'columns', fractions: [0.5, 0.5] });
+                }}
+                className="px-2 py-1 rounded-md bg-primary/10 border border-primary/20 text-primary text-[10px] font-semibold hover:bg-primary/20"
+              >
+                Columns
+              </button>
+              <button
+                type="button"
+                data-split-rows
+                aria-label={`Split ${region.id} into two rows`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  applySplit(region.id, { axis: 'rows', fractions: [0.5, 0.5] });
+                }}
+                className="px-2 py-1 rounded-md bg-primary/10 border border-primary/20 text-primary text-[10px] font-semibold hover:bg-primary/20"
+              >
+                Rows
+              </button>
+              <button
+                type="button"
+                data-split-clear
+                aria-label={`Clear split on ${region.id}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  applySplit(region.id, null);
+                }}
+                className="px-2 py-1 rounded-md border border-border/60 text-[10px] font-semibold text-muted-foreground hover:border-primary/40 hover:text-primary"
+              >
+                Clear split
+              </button>
+              <span
+                data-region-split={
+                  region.split
+                    ? `${region.split.axis}:${region.split.fractions.join('/')}`
+                    : 'none'
+                }
+                aria-label={`Split state for ${region.id}`}
+                className="text-[10px] font-mono text-muted-foreground"
+              >
+                {region.split
+                  ? `split: ${region.split.axis} ${region.split.fractions
+                      .map((fraction) => (fraction === 0.5 ? '1/2' : String(fraction)))
+                      .join(', ')}`
+                  : 'split: none'}
+              </span>
+            </div>
           </div>
         ))}
       </div>
