@@ -2,8 +2,12 @@ import React from 'react';
 
 import {
   RendererSlotBridge,
+  evaluateSlotGuards,
   type RendererAdapterRegistry,
   type ResolvedSlot,
+  type SlotGuardEvaluator,
+  type SlotGuardTable,
+  type SlotReadSetSnapshot,
   type WidgetInstance,
 } from '@nexus/projection-core';
 import { globalThemeRegistry, type StateTokenTreatment, type ThemeDefinition } from '../core/themeRegistry';
@@ -40,6 +44,12 @@ export interface SlotHostProps {
    * mount node is rendered unwired for a host that owns its own canvas.
    */
   rendererRegistry?: RendererAdapterRegistry;
+  /** Optional guard table; requires readSet and evaluator to evaluate slots before render. */
+  guardTable?: SlotGuardTable;
+  /** Optional pinned read-set for guard evaluation. */
+  readSet?: SlotReadSetSnapshot;
+  /** Optional guard evaluator; all three guard props are required for evaluation. */
+  evaluator?: SlotGuardEvaluator;
   className?: string;
 }
 
@@ -100,9 +110,22 @@ export const SlotHost: React.FC<SlotHostProps> = ({
   themeId,
   renderOccupant,
   rendererRegistry,
+  guardTable,
+  readSet,
+  evaluator,
   className,
 }) => {
   const theme = globalThemeRegistry.getTheme(themeId);
+  const evaluatedSlots = React.useMemo(() => {
+    if (!guardTable || !readSet || !evaluator) return slots;
+    const report = evaluateSlotGuards(
+      new Map([[hostWidgetId, slots]]),
+      guardTable,
+      readSet,
+      evaluator,
+    );
+    return report.slotsByHost.get(hostWidgetId) ?? slots;
+  }, [slots, hostWidgetId, guardTable, readSet, evaluator]);
 
   return (
     <div
@@ -110,7 +133,7 @@ export const SlotHost: React.FC<SlotHostProps> = ({
       data-slot-host={hostWidgetId}
       data-theme-id={theme.id}
     >
-      {slots.map((slot) => {
+      {evaluatedSlots.map((slot) => {
         // A guard refusal is an overlay on the slot's own claim (F-1): the claim channel
         // stays what it was — a refused demo panel is still demo — while the TREATMENT
         // channel becomes the blocking refusal token.

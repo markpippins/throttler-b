@@ -251,5 +251,86 @@ export function runSlotGuardSurfaceConformance(): { allPassed: boolean; logs: st
     logs.push('regression: an unguarded surface renders exactly as before');
   }
 
+  // ── SlotHost guard wiring (Neon item 6a) ─────────────────────────────────
+  {
+    const analysis = analyzeComposition(base, resolveDefinition);
+    const slots = analysis.slotsByHost.get(HOST_ID) ?? [];
+    const guardTable = { systems: [{ id: 'systems-readable', condition: 'systems present' }] };
+
+    // AC1: guard props make SlotHost evaluate and refuse a guarded slot.
+    const markup = renderToStaticMarkup(
+      createElement(SlotHost, {
+        hostWidgetId: HOST_ID,
+        slots,
+        guardTable,
+        readSet: READ_SET,
+        evaluator: evaluator(),
+      }),
+    );
+    const refusedSection = sectionFor(markup, 'systems');
+    ok(refusedSection.includes('data-status="refused"'), 'AC1: guarded slot is refused');
+    ok(refusedSection.includes('data-refusal="true"'), 'AC1: refusal overlay is set');
+    ok(
+      refusedSection.includes('data-refusal-guard="systems-readable"'),
+      'AC1: refusal names the guard',
+    );
+    ok(
+      refusedSection.includes('data-refusal-reason="read-set has no systems table"'),
+      'AC1: refusal names the reason',
+    );
+    ok(!refusedSection.includes('data-occupant='), 'AC1: refused slot renders no occupant');
+    logs.push('slot-host guards: guarded slot is refused before render');
+
+    // AC2: no guard props keeps current behavior.
+    const unguarded = renderToStaticMarkup(createElement(SlotHost, { hostWidgetId: HOST_ID, slots }));
+    ok(!unguarded.includes('data-status="refused"'), 'AC2: no guard props means no refusal');
+    ok(
+      sectionFor(unguarded, 'systems').includes('data-occupant="DataTable"'),
+      'AC2: filled slot still renders its occupant',
+    );
+    logs.push('slot-host guards: absent guard props leave rendering unchanged');
+
+    // AC3: partial guard props are opt-in and never evaluate.
+    let calls = 0;
+    const countingEvaluator: SlotGuardEvaluator = {
+      has: () => true,
+      evaluate: (_guardId, _condition, readSet) => {
+        calls += 1;
+        return { passed: false, readSetDigest: readSet.digest };
+      },
+    };
+    const partial = renderToStaticMarkup(
+      createElement(SlotHost, {
+        hostWidgetId: HOST_ID,
+        slots,
+        guardTable,
+        evaluator: countingEvaluator,
+      }),
+    );
+    equal(calls, 0, 'AC3: partial guard props do not evaluate');
+    ok(!partial.includes('data-status="refused"'), 'AC3: partial guard props render unchanged');
+    logs.push('slot-host guards: partial guard props do not evaluate');
+
+    // AC4: identical guard props produce byte-identical markup.
+    const props = {
+      hostWidgetId: HOST_ID,
+      slots,
+      guardTable,
+      readSet: READ_SET,
+      evaluator: evaluator(),
+    };
+    const first = renderToStaticMarkup(createElement(SlotHost, props));
+    const second = renderToStaticMarkup(createElement(SlotHost, props));
+    equal(first, second, 'AC4: identical guard props render byte-identical markup');
+    logs.push('slot-host guards: identical guard props render deterministically');
+
+    // AC5: unguarded siblings still render beside a refused slot.
+    ok(
+      sectionFor(markup, 'services').includes('data-occupant="DataTable"'),
+      'AC5: unguarded sibling still renders its occupant',
+    );
+    logs.push('slot-host guards: unguarded siblings still render');
+  }
+
   return { allPassed: true, logs };
 }
