@@ -51,6 +51,7 @@ import {
   SurfaceBuilderError,
   SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY,
 } from '../core/surfaceBuilderModel';
+import { wireEdgeId, type WireEdge } from '../core/surfaceEventWiring';
 import { registerRelicStubs } from './relicStubs';
 
 function ok(condition: unknown, message: string): void {
@@ -584,6 +585,192 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
       root.unmount();
     });
     container.remove();
+  });
+
+  // ── DOM: mounted-view wiring hydration, port routing and cleanup (item 2) ──
+  await withDom(async (window) => {
+    const document = window.document as unknown as Document;
+    const palette = buildBuilderPalette(widgetAbsorptionService.getHarvestedWidgets());
+    let model = seedBuilderSurface();
+    model = placeRelic(model, 'relic-wr-reducer-board', 'main', palette);
+    model = placeRelic(model, 'relic-gestalt-pressure-tables', 'sidebar', palette);
+    const spec = compileBuilderSurface(model).viewSpec;
+    const edge: WireEdge = {
+      fromRoleId: 'role-relic-wr-reducer-board',
+      fromPort: 'selection',
+      toRoleId: 'role-relic-gestalt-pressure-tables',
+      toPort: 'filter',
+    };
+    const invalidEdge: WireEdge = { ...edge, fromPort: 'filter' };
+    const customEvent = (detail: unknown): Event =>
+      new (
+        window as unknown as {
+          CustomEvent: new (type: string, init: { detail: unknown; bubbles?: boolean }) => Event;
+        }
+      ).CustomEvent('widget-event', { detail, bubbles: true });
+    const findWidgetElement = (host: HTMLElement, roleId: string) => {
+      const widget = spec.widgets.find((candidate) => candidate.role === roleId);
+      ok(widget !== undefined, `compiled widget exists for ${roleId}`);
+      const element = Array.from(host.querySelectorAll('.runtime-widget-container')).find(
+        (node) => node.getAttribute('data-widget-id') === widget!.id,
+      ) as HTMLElement | undefined;
+      ok(element !== undefined, `mounted widget element exists for ${roleId}`);
+      return { widget: widget!, element: element! };
+    };
+
+    const emptyHost = document.createElement('div');
+    document.body.appendChild(emptyHost);
+    const emptyMounted = mountBuilderSurfaceView(spec, emptyHost);
+    equal(emptyMounted.wiring.edges().length, 0, 'mount without edges returns fresh empty wiring');
+    equal(emptyMounted.hydration.droppedEdges, 0, 'mount without edges reports zero drops');
+    equal(emptyMounted.hydration.droppedEdgeIds.length, 0, 'mount without edges reports empty dropped ids');
+    emptyMounted.destroy();
+    equal(emptyHost.childElementCount, 0, 'mount without edges tears down cleanly');
+    emptyHost.remove();
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const mounted = mountBuilderSurfaceView(spec, host, { edges: [edge, invalidEdge, edge] });
+    equal(mounted.wiring.edges().length, 1, 'mount hydrates only the valid edge');
+    ok(
+      mounted.wiring.edges()[0]?.fromPort === 'selection' && mounted.wiring.edges()[0]?.toPort === 'filter',
+      'hydrated edge keeps its validated ports',
+    );
+    equal(mounted.hydration.droppedEdges, 2, 'mount reports invalid and duplicate edges dropped');
+    equal(
+      mounted.hydration.droppedEdgeIds.join(','),
+      [wireEdgeId(invalidEdge), wireEdgeId(edge)].join(','),
+      'mount reports dropped edge ids in persisted order',
+    );
+
+    const received: Array<Record<string, unknown> | undefined> = [];
+    const offInput = mounted.wiring.registerInput(edge.toRoleId, edge.toPort, (payload) => received.push(payload));
+    const source = findWidgetElement(host, edge.fromRoleId);
+    const payload = { id: 'mounted-1' };
+    source.element.dispatchEvent(
+      customEvent({ type: 'selection', payload, source: edge.fromRoleId }),
+    );
+    equal(received.length, 1, 'mounted widget-event routes to the registered target input');
+    ok(received[0] === payload, 'mounted target input receives payload as-is');
+    equal(mounted.wiring.deliveries().length, 1, 'mounted bridge records one delivery');
+    equal(mounted.wiring.deliveries()[0]?.source, edge.fromRoleId, 'mounted delivery source is wired role');
+    equal(mounted.wiring.deliveries()[0]?.eventType, 'selection', 'mounted delivery type matches fromPort');
+
+    source.element.dispatchEvent(
+      customEvent({ type: 'filter', payload: { wrongPort: true }, source: edge.fromRoleId }),
+    );
+    equal(received.length, 1, 'mounted wrong-port widget-event does not reach target input');
+    equal(mounted.wiring.deliveries().length, 1, 'mounted wrong-port widget-event records nothing');
+    source.element.dispatchEvent(
+      customEvent({ type: 'selection', payload: { wrongSource: true }, source: 'role-other' }),
+    );
+    equal(received.length, 1, 'mounted mismatched detail.source is ignored');
+    equal(mounted.wiring.deliveries().length, 1, 'mounted mismatched detail.source records nothing');
+
+    const noSourcePayload = { id: 'mounted-2' };
+    source.element.dispatchEvent(customEvent({ type: 'selection', payload: noSourcePayload }));
+    equal(received.length, 2, 'mounted widget-event without detail.source routes by mapped role');
+    ok(received[1] === noSourcePayload, 'mounted no-source payload is passed as-is');
+
+    const sourceElement = source.element;
+    mounted.destroy();
+    mounted.destroy();
+    equal(host.childElementCount, 0, 'mounted wiring destroy empties the host');
+    equal(mounted.wiring.edges().length, 0, 'destroy removes hydrated edges');
+    equal(mounted.wiring.publish(edge.fromRoleId, 'selection', { after: true }), 0, 'destroyed mount wiring delivers nothing');
+    sourceElement.dispatchEvent(
+      customEvent({ type: 'selection', payload: { afterDestroy: true }, source: edge.fromRoleId }),
+    );
+    equal(received.length, 2, 'destroy removes the DOM widget-event listener');
+    offInput();
+    offInput();
+    host.remove();
+
+    const remountHost = document.createElement('div');
+    document.body.appendChild(remountHost);
+    const remounted = mountBuilderSurfaceView(spec, remountHost, { edges: [edge] });
+    const remountReceived: Array<Record<string, unknown> | undefined> = [];
+    const offRemount = remounted.wiring.registerInput(edge.toRoleId, edge.toPort, (value) =>
+      remountReceived.push(value),
+    );
+    const remountSource = findWidgetElement(remountHost, edge.fromRoleId);
+    const remountPayload = { fresh: true };
+    remountSource.element.dispatchEvent(
+      customEvent({ type: 'selection', payload: remountPayload, source: edge.fromRoleId }),
+    );
+    equal(remountReceived.length, 1, 'remount delivers once with fresh wiring');
+    equal(remounted.wiring.deliveries().length, 1, 'remount starts with fresh delivery history');
+    ok(remountReceived[0] === remountPayload, 'remount target input receives payload as-is');
+    offRemount();
+    remounted.destroy();
+    remountHost.remove();
+    logs.push(
+      'item2 mount: edges hydrate with drop report, widget-event bridges by role/port, destroy cleans listeners/wiring and remount does not duplicate',
+    );
+  });
+
+  // ── DOM: builder full-view passes active edges and remounts on edge change ──
+  await withDom(async (window) => {
+    const document = window.document as unknown as Document;
+    const { createRoot } = await import('react-dom/client');
+    const { flushSync } = await import('react-dom');
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container as unknown as Element);
+    flushSync(() => root.render(createElement(SurfaceBuilder, {})));
+    const wait = async () => {
+      for (let tick = 0; tick < 3; tick += 1) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      }
+    };
+    const click = (selector: string) => {
+      const node = container.querySelector(selector) as HTMLElement | null;
+      ok(node !== null, `expected ${selector} to exist`);
+      node!.click();
+    };
+    const setSelect = (selector: string, value: string) => {
+      const node = container.querySelector(selector) as HTMLSelectElement | null;
+      ok(node !== null, `expected ${selector} to exist`);
+      const descriptor = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value');
+      descriptor?.set?.call(node, value);
+      node!.dispatchEvent(new window.Event('change', { bubbles: true }) as unknown as Event);
+    };
+    const mountStatus = () =>
+      container.querySelector('[data-mount-view-status]')?.textContent ?? '';
+
+    flushSync(() => click('[data-builder-region="main"]'));
+    flushSync(() => click('[data-palette-entry="relic-wr-reducer-board"]'));
+    flushSync(() => click('[data-builder-region="sidebar"]'));
+    flushSync(() => click('[data-palette-entry="relic-gestalt-pressure-tables"]'));
+    flushSync(() => setSelect('[data-wire-from]', 'role-relic-wr-reducer-board'));
+    flushSync(() => setSelect('[data-wire-to]', 'role-relic-gestalt-pressure-tables'));
+    flushSync(() => click('[data-wire-connect]'));
+    await wait();
+    equal(container.querySelectorAll('[data-wire-edge]').length, 1, 'builder has one active edge before mount');
+
+    flushSync(() => click('[data-mount-view-open]'));
+    await new Promise<void>((resolve) => setTimeout(resolve, 60));
+    ok(
+      mountStatus().includes('Wiring: 1 edge(s) active.'),
+      'builder full-view mount receives active edges',
+    );
+    flushSync(() => click(`[data-wire-remove]`));
+    await new Promise<void>((resolve) => setTimeout(resolve, 60));
+    ok(
+      mountStatus().includes('Wiring: 0 edge(s) active.'),
+      'builder full-view remounts with updated active edges while open',
+    );
+    equal(
+      container.querySelectorAll('[data-mount-view]').length,
+      1,
+      'edge edit while open leaves exactly one mounted full view',
+    );
+    flushSync(() => click('[data-mount-view-exit]'));
+    equal(container.querySelector('[data-mount-view]'), null, 'builder full view exits cleanly after wiring remount');
+    flushSync(() => root.unmount());
+    container.remove();
+    window.localStorage.clear();
+    logs.push('item2 builder: full-view mount passes active edges and remounts when edges change while open');
   });
 
   // ── DOM: per-surface event wiring across session surfaces ──

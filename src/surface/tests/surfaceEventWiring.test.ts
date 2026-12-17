@@ -207,6 +207,103 @@ export async function runSurfaceEventWiringConformance(): Promise<{
     logs.push('publish: a valid edge publishes and the delivery is attributable (edge, source, target, type)');
   }
 
+  // ── Port-scoped publish + target inputs (item 2) ──
+  {
+    const model = twoRoleModel();
+    const wiring = createEventWiring();
+    const edge: WireEdge = {
+      fromRoleId: 'role-relic-hierarchy-navigator',
+      fromPort: 'selection',
+      toRoleId: 'role-relic-gestalt-pressure-tables',
+      toPort: 'filter',
+    };
+    wiring.connect(model, edge);
+    const calls: string[] = [];
+    const received: Array<Record<string, unknown> | undefined> = [];
+    const offFirst = wiring.registerInput(edge.toRoleId, edge.toPort, (payload) => {
+      calls.push('first');
+      if (payload?.boom === true) throw new Error('target input failed');
+      received.push(payload);
+    });
+    const offSecond = wiring.registerInput(edge.toRoleId, edge.toPort, (payload) => {
+      calls.push('second');
+      received.push(payload);
+    });
+
+    equal(wiring.publish(edge.fromRoleId, 'filter', { wrongPort: true }), 0, 'wrong output port causes no delivery');
+    equal(wiring.deliveries().length, 0, 'wrong output port records no delivery');
+    equal(calls.length, 0, 'wrong output port does not call target inputs');
+    equal(
+      wiring.publish('role-relic-wr-reducer-board', 'selection', { wrongRole: true }),
+      0,
+      'wrong source role causes no delivery',
+    );
+    equal(wiring.deliveries().length, 0, 'wrong source role records no delivery');
+
+    const payload = { id: 'sys-2', at: edge.fromRoleId };
+    equal(wiring.publish(edge.fromRoleId, 'selection', payload), 1, 'matching role and port delivers once');
+    equal(calls.join(','), 'first,second', 'multiple target inputs run in FIFO registration order');
+    equal(received.length, 2, 'all target inputs receive the payload');
+    ok(received[0] === payload, 'target input receives payload as-is');
+    equal(wiring.deliveries().length, 1, 'matching delivery is recorded once');
+    ok(wiring.deliveries()[0]!.payload === payload, 'delivery records payload as-is');
+
+    const boomPayload = { boom: true };
+    calls.length = 0;
+    received.length = 0;
+    equal(wiring.publish(edge.fromRoleId, 'selection', boomPayload), 1, 'throwing target input does not stop delivery');
+    equal(calls.join(','), 'first,second', 'throwing handler still lets later handlers run');
+    equal(received.length, 1, 'later target input receives payload after earlier handler throws');
+    ok(received[0] === boomPayload, 'later target input gets the same payload reference');
+
+    const wrongPortCalls: unknown[] = [];
+    const offWrongPort = wiring.registerInput(edge.toRoleId, 'wrong-port', (value) => wrongPortCalls.push(value));
+    wiring.publish(edge.fromRoleId, 'selection', { id: 'sys-3' });
+    equal(wrongPortCalls.length, 0, 'target input on another input port is not called');
+
+    calls.length = 0;
+    received.length = 0;
+    equal(wiring.publish(edge.fromRoleId, 'selection'), 1, 'matching publish without payload delivers');
+    equal(received.length, 2, 'target inputs are called with undefined payload');
+    equal(received[0], undefined, 'target input receives undefined when payload is omitted');
+    equal(wiring.deliveries().at(-1)?.payload, undefined, 'delivery records undefined payload when omitted');
+
+    offFirst();
+    offFirst();
+    offWrongPort();
+    calls.length = 0;
+    received.length = 0;
+    equal(wiring.publish(edge.fromRoleId, 'selection', { id: 'sys-4' }), 1, 'delivery continues after input unregister');
+    equal(calls.join(','), 'second', 'unregistered target input is removed');
+    offSecond();
+    offSecond();
+    calls.length = 0;
+    equal(wiring.publish(edge.fromRoleId, 'selection', { id: 'sys-5' }), 1, 'delivery proceeds with no target inputs');
+    equal(calls.length, 0, 'no target inputs are called after all unregister');
+    ok(
+      wiring.deliveries().every((delivery) => delivery.edgeId === wireEdgeId(edge)),
+      'every delivery is attributed to the matching edge',
+    );
+    logs.push(
+      'port routing: wrong port/role records nothing, matching port calls FIFO target inputs with payload as-is, handler failures stay isolated',
+    );
+
+    // Missing handler is safe and dispose tears down edges and target inputs.
+    const fresh = createEventWiring();
+    fresh.connect(model, edge);
+    equal(fresh.publish(edge.fromRoleId, 'selection', { id: 'none' }), 1, 'publish with no registered inputs still delivers');
+    let disposedCalls = 0;
+    fresh.registerInput(edge.toRoleId, edge.toPort, () => {
+      disposedCalls += 1;
+    });
+    fresh.dispose();
+    fresh.dispose();
+    equal(fresh.edges().length, 0, 'dispose removes all edges');
+    equal(fresh.publish(edge.fromRoleId, 'selection', { id: 'after' }), 0, 'disposed wiring causes no deliveries');
+    equal(disposedCalls, 0, 'disposed wiring does not call target inputs');
+    logs.push('dispose: removes edges and target inputs idempotently with no further deliveries');
+  }
+
   // ── Disconnect: remove one edge without purging delivery history ──
   {
     const wiring = createEventWiring();
