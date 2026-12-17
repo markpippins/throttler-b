@@ -352,6 +352,94 @@ export async function runSurfaceEventWiringConformance(): Promise<{
     logs.push('prune: edges for roles removed by an edit are unsubscribed and dropped');
   }
 
+  // ── Port-aware prune: capability edits that leave ports unresolved ──
+  {
+    const palette = buildBuilderPalette(widgetAbsorptionService.getHarvestedWidgets());
+    let threeRole = twoRoleModel();
+    threeRole = placeRelic(threeRole, 'relic-wr-reducer-board', 'main', palette);
+    const edgeA: WireEdge = {
+      fromRoleId: 'role-relic-hierarchy-navigator',
+      fromPort: 'selection',
+      toRoleId: 'role-relic-gestalt-pressure-tables',
+      toPort: 'filter',
+    };
+    const edgeB: WireEdge = {
+      fromRoleId: 'role-relic-hierarchy-navigator',
+      fromPort: 'selection',
+      toRoleId: 'role-relic-wr-reducer-board',
+      toPort: 'filter',
+    };
+    type EditableIR = {
+      roles: Record<string, { capability: { id: string } }>;
+      layoutTree?: unknown;
+    };
+
+    // Source output port unresolved while both roles stay placed.
+    {
+      const wiring = createEventWiring();
+      const idA = wiring.connect(threeRole, edgeA);
+      const idB = wiring.connect(threeRole, edgeB);
+      equal(
+        wiring.publish('role-relic-hierarchy-navigator', 'selection'),
+        2,
+        'port-prune: edges deliver before capability edit',
+      );
+      equal(wiring.deliveries().length, 2, 'port-prune: deliveries recorded before prune');
+      const edited = JSON.parse(JSON.stringify(builderToDesignIR(threeRole))) as EditableIR;
+      edited.roles['role-relic-hierarchy-navigator']!.capability.id = 'MetricSeries';
+      const changed = applyDesignIREdit(edited, threeRole);
+      const dropped = wiring.prune(changed);
+      equal(dropped.length, 2, 'port-prune: drops edges whose source output port is unresolved');
+      equal(
+        dropped.join(','),
+        `${idA},${idB}`,
+        'port-prune: returns dropped ids in original connection order',
+      );
+      equal(wiring.edges().length, 0, 'port-prune: no source-port-unresolved edges survive');
+      equal(
+        wiring.publish('role-relic-hierarchy-navigator', 'selection'),
+        0,
+        'port-prune: source-invalid edges no longer deliver',
+      );
+      equal(wiring.deliveries().length, 2, 'port-prune: prune retains delivery history');
+      equal(wiring.prune(changed).length, 0, 'port-prune: second prune is idempotent');
+      logs.push('prune: source output port invalidated by a capability edit drops edges in order');
+    }
+
+    // Target input port unresolved while both roles stay placed; valid edge survives.
+    {
+      const wiring = createEventWiring();
+      const idA = wiring.connect(threeRole, edgeA);
+      const idB = wiring.connect(threeRole, edgeB);
+      equal(
+        wiring.publish('role-relic-hierarchy-navigator', 'selection'),
+        2,
+        'port-prune: target-case edges deliver before edit',
+      );
+      const edited = JSON.parse(JSON.stringify(builderToDesignIR(threeRole))) as EditableIR;
+      edited.roles['role-relic-gestalt-pressure-tables']!.capability.id = 'MetricSeries';
+      const changed = applyDesignIREdit(edited, threeRole);
+      const dropped = wiring.prune(changed);
+      equal(dropped.length, 1, 'port-prune: drops edge whose target input port is unresolved');
+      equal(dropped[0], idA, 'port-prune: returns the target-invalid edge id');
+      equal(wiring.edges().length, 1, 'port-prune: valid edge survives another edge pruning');
+      equal(wiring.edges()[0]!.toPort, 'filter', 'port-prune: surviving edge keeps its input port');
+      equal(
+        wiring.publish('role-relic-hierarchy-navigator', 'selection'),
+        1,
+        'port-prune: surviving valid edge still delivers',
+      );
+      equal(
+        wiring.deliveries().length,
+        3,
+        'port-prune: delivery history retained and valid edge recorded',
+      );
+      equal(wiring.prune(changed).length, 0, 'port-prune: second target prune is idempotent');
+      ok(wiring.edges().some((edge) => wireEdgeId(edge) === idB), 'port-prune: other valid edge id survives');
+      logs.push('prune: target input port invalidated by a capability edit drops only that edge');
+    }
+  }
+
   // ── Per-surface isolation: separate wiring instances ─────────────────────
   {
     const model = twoRoleModel();

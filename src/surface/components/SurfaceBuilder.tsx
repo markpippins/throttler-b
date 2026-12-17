@@ -339,7 +339,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       const dropped = activeWiring().prune(next);
       setAstStatus(
         dropped.length > 0
-          ? `Applied. ${dropped.length} edge(s) pruned with removed roles: ${dropped.join(', ')}`
+          ? `Applied. ${dropped.length} edge(s) pruned: ${dropped.join(', ')}`
           : 'Applied. The model now matches the edited DesignIR.',
       );
       onEmitDesignIR?.(builderToDesignIR(next));
@@ -642,7 +642,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
         (existing
           ? `Loaded "${loaded.entry.name}" from the surface session (unsaved edits retained).`
           : `Loaded "${loaded.entry.name}" from the surface library (${loaded.entry.bundle.viewSpec.widgets.length} widget(s)).`) +
-          (dropped.length > 0 ? ` ${dropped.length} edge(s) pruned with removed roles.` : '') +
+          (dropped.length > 0 ? ` ${dropped.length} edge(s) pruned.` : '') +
           (hydrationDropped > 0 ? ` ${hydrationDropped} edge(s) dropped during hydration.` : ''),
       );
     } catch (caught) {
@@ -710,7 +710,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
         setLibraryEntries(listLibrarySurfaces(storage));
         setLibraryStatus(
           `Switched to "${currentEntry.name}" (${currentEntry.dirty ? 'unsaved session edits retained' : 'saved surface'}).` +
-            (dropped.length > 0 ? ` ${dropped.length} edge(s) pruned with removed roles.` : '') +
+            (dropped.length > 0 ? ` ${dropped.length} edge(s) pruned.` : '') +
             (hydrationDropped > 0 ? ` ${hydrationDropped} edge(s) dropped during hydration.` : ''),
         );
       } catch (caught) {
@@ -735,7 +735,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     setWiringTick((tick) => tick + 1);
     setLibraryStatus(
       `Switched to "${currentEntry.name}" (session draft).` +
-        (dropped.length > 0 ? ` ${dropped.length} edge(s) pruned with removed roles.` : ''),
+        (dropped.length > 0 ? ` ${dropped.length} edge(s) pruned.` : ''),
     );
   };
 
@@ -942,7 +942,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
       setWiringTick((tick) => tick + 1);
       setLibraryStatus(
         `Restored active surface "${loaded.entry.name}" from the surface library.` +
-          (dropped.length > 0 ? ` ${dropped.length} edge(s) pruned with removed roles.` : '') +
+          (dropped.length > 0 ? ` ${dropped.length} edge(s) pruned.` : '') +
           (hydrationDropped > 0 ? ` ${hydrationDropped} edge(s) dropped during hydration.` : ''),
       );
     } catch (caught) {

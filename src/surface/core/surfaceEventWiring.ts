@@ -222,7 +222,10 @@ export interface EventWiring {
    * Returns the number of deliveries caused.
    */
   publish(fromRoleId: string, eventType: string, payload?: Record<string, unknown>): number;
-  /** Drops edges whose roles are no longer placed; returns dropped edge ids. */
+  /**
+   * Drops edges whose roles are no longer placed or whose ports are no longer
+   * declared for their roles' capabilities; returns dropped edge ids.
+   */
   prune(model: SurfaceLayoutModel): string[];
   edges(): WireEdge[];
   deliveries(): WireDelivery[];
@@ -330,7 +333,14 @@ export function createEventWiring(bus: SimpleEventBus = new SimpleEventBus()): E
       const dropped: string[] = [];
       for (let index = connected.length - 1; index >= 0; index -= 1) {
         const entry = connected[index]!;
-        if (!findPlacement(model, entry.edge.fromRoleId) || !findPlacement(model, entry.edge.toRoleId)) {
+        const fromPlacement = findPlacement(model, entry.edge.fromRoleId);
+        const toPlacement = findPlacement(model, entry.edge.toRoleId);
+        const portUnresolved =
+          fromPlacement === undefined ||
+          toPlacement === undefined ||
+          !outputPortsForCapability(fromPlacement.capability).includes(entry.edge.fromPort) ||
+          !inputPortsForCapability(toPlacement.capability).includes(entry.edge.toPort);
+        if (portUnresolved) {
           bus.unsubscribe(entry.edge.fromRoleId, entry.handler);
           connected.splice(index, 1);
           dropped.push(entry.id);
