@@ -635,7 +635,7 @@ function invalidViewSpec(message: string): never {
  * malformed arrays or entries throw `INVALID_VIEWSPEC`. Validation is
  * model-independent, so unknown roles/ports are handled during hydration.
  */
-function parseSavedEdges(value: unknown): WireEdge[] {
+export function parseSavedEdges(value: unknown): WireEdge[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) {
     invalidViewSpec('saved ViewSpec bundle edges must be an array');
