@@ -100,6 +100,7 @@ const DOM_GLOBALS = [
   'navigator',
   'HTMLElement',
   'HTMLInputElement',
+  'HTMLSelectElement',
   'HTMLButtonElement',
   'Element',
   'Node',
@@ -632,6 +633,22 @@ export async function runSurfaceSessionConformance(): Promise<{
         .querySelector(`[data-surface-session-open="${key}"]`)
         ?.getAttribute('data-surface-session-dirty') ?? '';
     const status = () => document.querySelector('[data-library-status]')?.textContent ?? '';
+    const setSelect = (selector: string, value: string) => {
+      const node = document.querySelector(selector) as HTMLSelectElement | null;
+      ok(node !== null, `expected ${selector} to exist`);
+      const descriptor = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value');
+      descriptor?.set?.call(node, value);
+      node!.dispatchEvent(new window.Event('change', { bubbles: true }) as unknown as Event);
+    };
+    const connectEdge = (fromRole: string, toRole: string) => {
+      flushSync(() => setSelect('[data-wire-from]', fromRole));
+      flushSync(() => setSelect('[data-wire-to]', toRole));
+      flushSync(() => click('[data-wire-connect]'));
+    };
+    const edgeIds = () =>
+      Array.from(document.querySelectorAll('[data-wire-edge]')).map(
+        (node) => node.getAttribute('data-wire-edge') ?? '',
+      );
 
     const makeDeferredTransport = () => {
       let releasePublish: (status: number) => void = () => {};
@@ -695,6 +712,34 @@ export async function runSurfaceSessionConformance(): Promise<{
       await tick();
       return { root, container };
     };
+
+    // P1: a dirty seeded canvas screenshotted on leave carries its wiring into the draft.
+    {
+      clearStorage();
+      saveSurfaceToLibrary(storage, 'Alpha Board', boardModel(), '2026-12-16T02:01:00.000Z');
+      const library = readSurfaceLibrary(storage);
+      writeSurfaceLibrary(storage, { ...library, activeId: null });
+      const { root, container } = await renderBuilder();
+      flushSync(() => click('[data-builder-region="main"]'));
+      flushSync(() => click('[data-palette-entry="relic-wr-reducer-board"]'));
+      flushSync(() => click('[data-builder-region="sidebar"]'));
+      flushSync(() => click('[data-palette-entry="relic-gestalt-pressure-tables"]'));
+      connectEdge('role-relic-wr-reducer-board', 'role-relic-gestalt-pressure-tables');
+      const edgeA =
+        'edge-role-relic-wr-reducer-board:selection->role-relic-gestalt-pressure-tables:filter';
+      equal(edgeIds().join(','), edgeA, 'P1 seeded canvas has its edge');
+      flushSync(() => click('[data-library-open="alpha-board"]'));
+      await tick();
+      equal(edgeIds().length, 0, 'P1 Alpha Board starts with no edges');
+      const draftButton = document.querySelector('[data-surface-session-kind="draft"]') as HTMLElement | null;
+      ok(draftButton !== null, 'P1 dirty seeded canvas snapshots as a draft');
+      flushSync(() => draftButton!.click());
+      await tick();
+      equal(edgeIds().join(','), edgeA, 'P1 draft snapshot carries the seeded wiring');
+      flushSync(() => root.unmount());
+      container.remove();
+      clearStorage();
+    }
 
     // R1: switching to another library surface during publish keeps that selection.
     {
@@ -788,6 +833,65 @@ export async function runSurfaceSessionConformance(): Promise<{
           'Saved changes to "Alpha Board"',
         ),
         'R3 save still reports the completed save',
+      );
+      flushSync(() => root.unmount());
+      container.remove();
+      clearStorage();
+    }
+
+    // R4: an edge added during publish keeps the newer wiring dirty and is not
+    // reported saved; a later save after quiescence persists it and clears dirty.
+    {
+      clearStorage();
+      const wiredBase = seedBuilderSurface('draft-alpha');
+      const wiredDraft = placeRelic(
+        placeRelic(wiredBase, 'relic-wr-reducer-board', 'main', palette),
+        'relic-gestalt-pressure-tables',
+        'sidebar',
+        palette,
+      );
+      saveSurfaceToLibrary(storage, 'Alpha Board', wiredDraft, '2026-12-16T02:01:00.000Z');
+      const delayed = makeQueuedDeferredTransport();
+      const { root, container } = await renderBuilder(delayed.transport);
+      equal(sessionActive(), 'library:alpha-board', 'R4 starts on Alpha Board');
+      equal(sessionDirty('library:alpha-board'), 'false', 'R4 starts clean');
+      flushSync(() => click('[data-library-save-edits]'));
+      await delayed.started(0);
+      connectEdge('role-relic-wr-reducer-board', 'role-relic-gestalt-pressure-tables');
+      const edgeA =
+        'edge-role-relic-wr-reducer-board:selection->role-relic-gestalt-pressure-tables:filter';
+      equal(edgeIds().join(','), edgeA, 'R4 edge is added while publish is in flight');
+      equal(sessionDirty('library:alpha-board'), 'true', 'R4 edge during publish marks Alpha dirty');
+      delayed.release(0, 200);
+      await new Promise<void>((resolve) => setTimeout(resolve, 30));
+      await tick();
+      equal(edgeIds().join(','), edgeA, 'R4 completed publish keeps the newer edge');
+      equal(sessionDirty('library:alpha-board'), 'true', 'R4 completed publish keeps Alpha dirty');
+      ok(
+        !status().startsWith('Saved changes to'),
+        'R4 edge race is not reported as saved changes',
+      );
+      ok(
+        status().includes('newer wiring changes remain unsaved'),
+        'R4 edge race status names the unsaved wiring',
+      );
+      equal(
+        findLibrarySurface(storage, 'alpha-board').bundle.edges?.length ?? 0,
+        0,
+        'R4 first save stored only the pre-edge snapshot',
+      );
+
+      flushSync(() => click('[data-library-save-edits]'));
+      await delayed.started(1);
+      delayed.release(1, 200);
+      await new Promise<void>((resolve) => setTimeout(resolve, 30));
+      await tick();
+      equal(sessionDirty('library:alpha-board'), 'false', 'R4 quiesced save clears Alpha dirty');
+      ok(status().startsWith('Saved changes to "Alpha Board"'), 'R4 quiesced save reports saved');
+      equal(
+        findLibrarySurface(storage, 'alpha-board').bundle.edges?.[0]?.fromPort,
+        'selection',
+        'R4 quiesced save persists the edge',
       );
       flushSync(() => root.unmount());
       container.remove();
@@ -946,7 +1050,7 @@ export async function runSurfaceSessionConformance(): Promise<{
       clearStorage();
     }
 
-    logs.push('session/dom: delayed Save changes race guards (surface, draft, concurrent edit)');
+    logs.push('session/dom: delayed Save changes race guards (surface, draft, concurrent edit, edge snapshot)');
   });
 
   logs.push('surface/session: 4 groups passed');

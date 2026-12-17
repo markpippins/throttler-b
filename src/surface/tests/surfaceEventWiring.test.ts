@@ -207,6 +207,35 @@ export async function runSurfaceEventWiringConformance(): Promise<{
     logs.push('publish: a valid edge publishes and the delivery is attributable (edge, source, target, type)');
   }
 
+  // ── Disconnect: remove one edge without purging delivery history ──
+  {
+    const wiring = createEventWiring();
+    const model = twoRoleModel();
+    const id = wiring.connect(model, {
+      fromRoleId: 'role-relic-hierarchy-navigator',
+      fromPort: 'selection',
+      toRoleId: 'role-relic-gestalt-pressure-tables',
+      toPort: 'filter',
+    });
+    equal(wiring.publish('role-relic-hierarchy-navigator', 'selection'), 1, 'disconnect: edge delivers before removal');
+    equal(wiring.disconnect(id), true, 'disconnect removes a connected edge by id');
+    equal(wiring.edges().length, 0, 'disconnect removes the edge from edges()');
+    equal(wiring.publish('role-relic-hierarchy-navigator', 'selection'), 0, 'disconnected edge no longer delivers');
+    equal(wiring.deliveries().length, 1, 'disconnect keeps prior delivery history');
+    equal(wiring.disconnect(id), false, 'disconnect returns false for an unknown id');
+    equal(
+      wiring.connect(model, {
+        fromRoleId: 'role-relic-hierarchy-navigator',
+        fromPort: 'selection',
+        toRoleId: 'role-relic-gestalt-pressure-tables',
+        toPort: 'filter',
+      }),
+      id,
+      'a disconnected edge can be connected again with the same id',
+    );
+    logs.push('disconnect: removes one edge and unsubscribes it while retaining delivery history');
+  }
+
   // ── Prune: roles removed by a P5-D edit drop their edges ──
   {
     const wiring = createEventWiring();

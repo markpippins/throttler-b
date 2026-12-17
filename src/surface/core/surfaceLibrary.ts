@@ -273,7 +273,7 @@ function cloneEdges(edges: readonly WireEdge[] = []): WireEdge[] {
   }));
 }
 
-function edgeSetsEqual(
+export function edgeSetsEqual(
   left: readonly WireEdge[] | undefined,
   right: readonly WireEdge[] | undefined,
 ): boolean {
@@ -458,10 +458,10 @@ export function renameLibrarySurface(
 /**
  * Duplicates a surface as a copy. The copy gets its own entry id, its own
  * unique name, and its own DesignIR surface id (minted from the entry id, so
- * both copies can be saved). The authored layout and roles are kept; the
- * bundle is recompiled once so its DesignIR and ViewSpec agree on the new id.
- * The active pointer is left alone (duplicating is organisation, not
- * navigation).
+ * both copies can be saved). The authored layout, roles, and stored edges are
+ * kept; the bundle is recompiled once so its DesignIR and ViewSpec agree on
+ * the new id. The active pointer is left alone (duplicating is organisation,
+ * not navigation).
  */
 export function duplicateLibrarySurface(
   storage: BuilderViewSpecStorage,
