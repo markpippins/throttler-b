@@ -452,6 +452,11 @@ export async function runSurfaceFeedMountConformance(): Promise<{
           const section = selectedSection(document)!;
           equal(section.getAttribute('data-relic-binding'), 'live', 'empty scd4 is live');
           equal(section.getAttribute('data-feed-envelope'), 'none', 'empty scd4 has no envelope');
+          ok(section.textContent!.includes('unknown feed'), 'missing envelope shows unknown feed badge');
+          ok(!section.textContent!.includes('live feed'), 'missing envelope never reads as live feed');
+          const badge = section.querySelector('span[title]') as HTMLElement | null;
+          ok(badge !== null, 'empty scd4 badge element present');
+          equal(badge!.getAttribute('title'), 'Unknown feed response', 'missing envelope tooltip says unknown');
           ok(body.textContent!.includes('Select a system to view its documentation.'), 'scd4 empty state');
           ok(!body.querySelector('[data-system-id]'), 'no document rendered for empty scd4');
           ok(!body.textContent!.includes('Recomposed Throttler toolspace'), 'no fixture Readme');
@@ -677,39 +682,47 @@ export async function runSurfaceFeedMountConformance(): Promise<{
 
     // ── Group G: the dev payloads keep their demo envelope ──
     {
-      const scheduler = manualScheduler();
-      const options: SurfaceFeedMountOptions = {
-        transport: transportFor((kind) => devPayload(kind as SurfaceFeedKind)),
-        scheduler: scheduler.scheduler,
-      };
-      await withDom(async (window) => {
-        const document = window.document as unknown as Document;
-        const { createRoot } = await import('react-dom/client');
-        const { flushSync } = await import('react-dom');
-        const container = document.createElement('div');
-        document.body.appendChild(container);
-        const root = createRoot(container);
-        try {
-          flushSync(() => {
-            root.render(
-              createElement(SurfaceRecomposedView, {
-                activeTab: 'relics',
-                selectedRelicId: 'relic-wr-reducer-board',
-                feedOptions: options,
-              }),
-            );
-          });
-          await settle();
-          const section = selectedSection(document)!;
-          equal(section.getAttribute('data-relic-binding'), 'live', 'dev WR is live');
-          equal(section.getAttribute('data-feed-envelope'), 'demo', 'dev WR envelope is demo');
-          ok(section.textContent!.includes('demo feed'), 'dev WR badge says demo');
-          ok(!section.textContent!.includes('fixture inputs'), 'dev WR has no fixture badge');
-        } finally {
-          flushSync(() => root.unmount());
-          container.remove();
-        }
-      });
+      for (const kind of SURFACE_FEED_KINDS) {
+        const scheduler = manualScheduler();
+        const options: SurfaceFeedMountOptions = {
+          transport: transportFor((requested) => devPayload(requested as SurfaceFeedKind)),
+          scheduler: scheduler.scheduler,
+        };
+        await withDom(async (window) => {
+          const document = window.document as unknown as Document;
+          const { createRoot } = await import('react-dom/client');
+          const { flushSync } = await import('react-dom');
+          const container = document.createElement('div');
+          document.body.appendChild(container);
+          const root = createRoot(container);
+          try {
+            flushSync(() => {
+              root.render(
+                createElement(SurfaceRecomposedView, {
+                  activeTab: 'relics',
+                  selectedRelicId: kind,
+                  feedOptions: options,
+                }),
+              );
+            });
+            await settle();
+            const section = selectedSection(document)!;
+            equal(section.getAttribute('data-relic-binding'), 'live', `${kind}: dev binding is live`);
+            equal(section.getAttribute('data-feed-envelope'), 'demo', `${kind}: dev envelope is demo`);
+            ok(section.textContent!.includes('demo feed'), `${kind}: dev badge says demo`);
+            ok(!section.textContent!.includes('live feed'), `${kind}: dev badge never says live`);
+            const badge = section.querySelector('span[title]') as HTMLElement | null;
+            ok(badge !== null, `${kind}: dev badge element present`);
+            const title = badge!.getAttribute('title') ?? '';
+            ok(!title.includes('live feed'), `${kind}: dev tooltip never says live feed`);
+            ok(title.includes('Demo feed response'), `${kind}: dev tooltip names the demo feed`);
+            ok(!section.textContent!.includes('fixture inputs'), `${kind}: dev has no fixture badge`);
+          } finally {
+            flushSync(() => root.unmount());
+            container.remove();
+          }
+        });
+      }
     }
     logs.push('dev: demo payloads are labelled demo, never live');
 
@@ -737,7 +750,7 @@ export async function runSurfaceFeedMountConformance(): Promise<{
         fetchedAt: ISO,
         error: null,
       };
-      equal(surfaceFeedBadge(empty), 'live feed', 'empty live badge');
+      equal(surfaceFeedBadge(empty), 'unknown feed', 'unknown badge for absent envelope');
       equal(surfaceFeedEnvelope(empty), null, 'empty hierarchy has no envelope');
     }
     logs.push('badges: loading/live/demo/empty labels are truthful');

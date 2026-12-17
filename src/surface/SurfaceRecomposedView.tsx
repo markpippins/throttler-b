@@ -304,7 +304,11 @@ const LiveRelicDetail: React.FC<{
             badge={surfaceFeedBadge(state)}
             badgeTitle={
               state.status === 'live'
-                ? `Props from the live feed response${state.fetchedAt ? ` fetched ${state.fetchedAt}` : ''}`
+                ? envelope === 'demo'
+                  ? `Demo feed response${state.fetchedAt ? ` fetched ${state.fetchedAt}` : ''}`
+                  : envelope === null
+                    ? 'Unknown feed response'
+                    : `Props from the live feed response${state.fetchedAt ? ` fetched ${state.fetchedAt}` : ''}`
                 : state.status === 'refusal'
                   ? `Feed refused: ${state.error.code}`
                   : 'Waiting for the live feed response'

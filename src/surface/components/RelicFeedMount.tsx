@@ -62,14 +62,14 @@ export function surfaceFeedEnvelope<K extends SurfaceFeedKind>(
   return typeof envelope === 'string' ? envelope : null;
 }
 
-/** The selected-detail badge; it names the envelope so demo data never reads as live. */
+/** The selected-detail badge; it names the envelope so demo data never reads as live and a missing envelope is unknown. */
 export function surfaceFeedBadge<K extends SurfaceFeedKind>(
   state: SurfaceFeedMountState<K>,
 ): string {
   if (state.status === 'loading') return 'loading feed';
   if (state.status === 'refusal') return `refusal ${state.error.code}`;
   const envelope = surfaceFeedEnvelope(state);
-  return envelope === null ? 'live feed' : `${envelope} feed`;
+  return envelope === null ? 'unknown feed' : `${envelope} feed`;
 }
 
 /**
