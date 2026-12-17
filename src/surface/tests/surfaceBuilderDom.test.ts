@@ -849,11 +849,17 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
       saveSurfaceToLibrary(storage, 'Beta Board', beta, '2026-12-16T03:00:00.000Z');
       saveSurfaceToLibrary(storage, 'Alpha Board', alpha, '2026-12-16T03:01:00.000Z');
     };
-    const mount = async () => {
+    const mount = async (onEmitDesignIR?: (designIR: unknown) => void) => {
       const container = document.createElement('div');
       document.body.appendChild(container);
       const root = createRoot(container as unknown as Element);
-      flushSync(() => root.render(createElement(SurfaceBuilder, {})));
+      flushSync(() =>
+        root.render(
+          onEmitDesignIR
+            ? createElement(SurfaceBuilder, { onEmitDesignIR })
+            : createElement(SurfaceBuilder, {}),
+        ),
+      );
       await tick();
       return { root, container };
     };
@@ -912,6 +918,57 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
       await tick();
       equal(edgeIds().join(','), edgeA, 'wiring: Alpha edge survives Beta JSON edit');
       equal(deliveries().length, 1, 'wiring: Alpha deliveries survive Beta JSON edit');
+      flushSync(() => root.unmount());
+      container.remove();
+      storage.clear();
+    }
+
+    // A DesignIR capability edit that invalidates an active port prunes only
+    // that edge and reports the drop truthfully.
+    {
+      seedLibrary();
+      const emitted: unknown[] = [];
+      const { root, container } = await mount((ir) => emitted.push(ir));
+      connectEdge('role-relic-wr-reducer-board', 'role-relic-gestalt-pressure-tables');
+      equal(edgeIds().join(','), edgeA, 'wiring: capability-edit starts with Alpha edge');
+      flushSync(() => click('[data-wire-publish]'));
+      equal(deliveries().length, 1, 'wiring: capability-edit edge delivers before edit');
+
+      const emittedDocument = JSON.parse(
+        document.querySelector('[data-builder-designir]')?.textContent ?? '{}',
+      ) as {
+        roles: Record<string, { capability: { id: string }; constraints: { layoutBias: string } }>;
+        layoutTree: unknown;
+      };
+      const portChanged = JSON.parse(JSON.stringify(emittedDocument)) as {
+        roles: Record<string, { capability: { id: string }; constraints: { layoutBias: string } }>;
+        layoutTree: unknown;
+      };
+      portChanged.roles['role-relic-gestalt-pressure-tables']!.capability.id = 'MetricSeries';
+      const emittedBefore = emitted.length;
+      flushSync(() => setTextarea('[data-designir-editor]', JSON.stringify(portChanged, null, 2)));
+      flushSync(() => click('[data-designir-apply]'));
+      const status = document.querySelector('[data-ast-status]')?.textContent ?? '';
+      ok(status.includes('Applied.'), 'wiring: capability edit applies cleanly');
+      ok(status.includes('1 edge(s) pruned'), 'wiring: capability edit reports pruned edge');
+      ok(!status.includes('removed roles'), 'wiring: capability edit does not claim removed roles');
+      equal(edgeIds().length, 0, 'wiring: capability edit prunes edge with unresolved port');
+      equal(emitted.length, emittedBefore + 1, 'wiring: capability edit emits the next DesignIR');
+      const nextRoles =
+        (emitted[emitted.length - 1] as { roles?: Record<string, { capability?: { id?: string } }> })
+          .roles ?? {};
+      equal(
+        nextRoles['role-relic-gestalt-pressure-tables']?.capability?.id,
+        'MetricSeries',
+        'wiring: emitted DesignIR carries the edited capability',
+      );
+      const deliveriesBefore = deliveries().length;
+      flushSync(() => click('[data-wire-publish]'));
+      equal(
+        deliveries().length,
+        deliveriesBefore,
+        'wiring: port-pruned edge causes no further delivery after capability edit',
+      );
       flushSync(() => root.unmount());
       container.remove();
       storage.clear();
