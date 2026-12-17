@@ -46,6 +46,7 @@ interface FakeCtx {
   rects: number;
   texts: string[];
   dashCalls: number[][];
+  transforms: number[][];
   getContext(kind: string): unknown;
   clearRect(x: number, y: number, w: number, h: number): void;
   beginPath(): void;
@@ -56,12 +57,14 @@ interface FakeCtx {
   fillRect(x: number, y: number, w: number, h: number): void;
   fillText(text: string, x: number, y: number): void;
   setLineDash(pattern: number[]): void;
+  setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void;
 }
 
-function fakeCanvas(ctxValue: FakeCtx | null): Record<string, unknown> {
+function fakeCanvas(ctxValue: FakeCtx | null, style: Record<string, unknown> = {}): Record<string, unknown> {
   const canvas = {
     width: 600,
     height: 400,
+    style,
     getContext(): FakeCtx | null {
       return ctxValue;
     },
@@ -83,6 +86,7 @@ function fakeCtx(): FakeCtx {
     rects: 0,
     texts: [],
     dashCalls: [],
+    transforms: [],
     getContext() {
       return this;
     },
@@ -104,6 +108,9 @@ function fakeCtx(): FakeCtx {
     },
     setLineDash(p: number[]) {
       this.dashCalls.push([...p]);
+    },
+    setTransform(a: number, b: number, c: number, d: number, e: number, f: number) {
+      this.transforms.push([a, b, c, d, e, f]);
     },
   } as FakeCtx;
 }
@@ -338,6 +345,12 @@ export function runCanvas2dAdapterConformance(): { allPassed: boolean; logs: str
       const r = adapter.mount(container, { nodes: NODES, edges: EDGES });
       equal(canvas.width, 640, 'AC8: width is container width × DPR');
       equal(canvas.height, 360, 'AC8: height is container height × DPR');
+      ok(
+        ctx.transforms.some(
+          (t) => t.length === 6 && t[0] === 2 && t[1] === 0 && t[2] === 0 && t[3] === 2 && t[4] === 0 && t[5] === 0,
+        ),
+        'AC8: draw applies the DPR transform',
+      );
       equal(observed, container, 'AC8: ResizeObserver observes the container');
       ok(observerCallback !== undefined, 'AC8: ResizeObserver callback captured');
       container.clientWidth = 500;
@@ -360,6 +373,59 @@ export function runCanvas2dAdapterConformance(): { allPassed: boolean; logs: str
       else delete scope.devicePixelRatio;
     }
     logs.push('AC8: canvas sizing follows container × DPR and ResizeObserver redraws');
+  }
+
+  // ── AC10: hidden mount does not lock layout to 0px; reveal restores px sizes ──
+  {
+    const scope = globalThis as unknown as Record<string, unknown>;
+    const prevRO = scope.ResizeObserver;
+    const prevDpr = Object.getOwnPropertyDescriptor(scope, 'devicePixelRatio');
+    let observerCallback: (() => void) | undefined;
+    class FakeResizeObserver {
+      constructor(callback: () => void) {
+        observerCallback = callback;
+      }
+      observe() {}
+      disconnect() {}
+    }
+    scope.ResizeObserver = FakeResizeObserver;
+    Object.defineProperty(scope, 'devicePixelRatio', {
+      value: 2,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      const ctx = fakeCtx();
+      const canvasStyle: Record<string, unknown> = {};
+      const canvas = fakeCanvas(ctx, canvasStyle);
+      const { container } = fakeContainer(canvas, 0, 0);
+      const adapter = createDiagramSurfaceCanvas2dAdapter();
+      const r = adapter.mount(container, { nodes: NODES, edges: EDGES });
+      equal(canvasStyle.width, '100%', 'AC10: hidden mount keeps CSS width flexible');
+      equal(canvasStyle.height, '100%', 'AC10: hidden mount keeps CSS height flexible');
+      equal(canvas.width, 1, 'AC10: hidden mount backing store stays at least 1px');
+      container.clientWidth = 320;
+      container.clientHeight = 180;
+      observerCallback!();
+      equal(canvasStyle.width, '320px', 'AC10: reveal writes measured width');
+      equal(canvasStyle.height, '180px', 'AC10: reveal writes measured height');
+      equal(canvas.width, 640, 'AC10: reveal recomputes DPR backing store');
+      r.dispose();
+
+      const partialStyle: Record<string, unknown> = {};
+      const partialCanvas = fakeCanvas(fakeCtx(), partialStyle);
+      const partial = fakeContainer(partialCanvas, 300, 0);
+      const rPartial = createDiagramSurfaceCanvas2dAdapter().mount(partial.container, { nodes: NODES });
+      equal(partialStyle.width, '300px', 'AC10: known width still writes px');
+      equal(partialStyle.height, '100%', 'AC10: unknown height stays flexible');
+      rPartial.dispose();
+    } finally {
+      if (prevRO === undefined) delete scope.ResizeObserver;
+      else scope.ResizeObserver = prevRO;
+      if (prevDpr) Object.defineProperty(scope, 'devicePixelRatio', prevDpr);
+      else delete scope.devicePixelRatio;
+    }
+    logs.push('AC10: hidden mount writes 100% instead of 0px and reveal restores measured px sizes');
   }
 
   // ── AC9: rAF frames are coalesced, previous frames cancelled, dispose cancels pending ──
