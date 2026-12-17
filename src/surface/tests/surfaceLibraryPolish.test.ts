@@ -45,11 +45,13 @@ import {
   moveLibrarySurface,
   readSurfaceLibrary,
   reidentifyDuplicateLibrarySurfaces,
+  replaceLibrarySurface,
   saveSurfaceToLibrary,
   switchLibrarySurface,
   writeSurfaceLibrary,
 } from '../core/surfaceLibrary';
 import type { SurfaceLayoutModel } from '../core/surfaceLayoutModel';
+import { wireEdgeId, type WireEdge } from '../core/surfaceEventWiring';
 import { widgetAbsorptionService } from '../widgetAbsorption';
 import { registerRelicStubs } from './relicStubs';
 
@@ -576,6 +578,226 @@ export async function runSurfaceLibraryPolishConformance(): Promise<{
     }
     logs.push(
       'export/import: portable document, re-identified bundle, fresh id, lossless refusal, name-collision control',
+    );
+  }
+
+  // ── Persisted event wiring through library operations ─────────────────────
+  {
+    const wiredModel = (): SurfaceLayoutModel =>
+      placeRelic(boardModel(), 'relic-gestalt-pressure-tables', 'sidebar', palette);
+    const roleA = 'role-relic-wr-reducer-board';
+    const roleB = 'role-relic-gestalt-pressure-tables';
+    const edgeAB: WireEdge = {
+      fromRoleId: roleA,
+      fromPort: 'selection',
+      toRoleId: roleB,
+      toPort: 'filter',
+    };
+    const edgeBA: WireEdge = {
+      fromRoleId: roleB,
+      fromPort: 'selection',
+      toRoleId: roleA,
+      toPort: 'filter',
+    };
+    const storage = memoryStorage();
+    const saved = saveSurfaceToLibrary(
+      storage,
+      'Wired',
+      wiredModel(),
+      '2026-12-17T01:00:00.000Z',
+      [edgeAB, edgeBA],
+    );
+    equal(saved.entry.bundle.version, 1, 'library wiring save keeps bundle version 1');
+    equal(
+      JSON.stringify(saved.entry.bundle.edges),
+      JSON.stringify([edgeAB, edgeBA]),
+      'library save stores supplied edges in order',
+    );
+    const switched = switchLibrarySurface(storage, saved.entry.id, seedBuilderSurface());
+    equal(
+      switched.wiring.edges().map(wireEdgeId).join(','),
+      [wireEdgeId(edgeAB), wireEdgeId(edgeBA)].join(','),
+      'library switch hydrates stored edges in persisted order',
+    );
+    equal(switched.hydration.droppedEdges, 0, 'valid library switch drops no edges');
+
+    const replaced = replaceLibrarySurface(
+      storage,
+      saved.entry.id,
+      wiredModel(),
+      '2026-12-17T01:05:00.000Z',
+      [edgeBA],
+    );
+    equal(
+      JSON.stringify(replaced.entry.bundle.edges),
+      JSON.stringify([edgeBA]),
+      'library replace stores the current active edges',
+    );
+    const copy = duplicateLibrarySurface(
+      storage,
+      saved.entry.id,
+      'Wired Copy',
+      '2026-12-17T01:10:00.000Z',
+    );
+    equal(
+      JSON.stringify(copy.entry.bundle.edges),
+      JSON.stringify([edgeBA]),
+      'duplicate copies the source edges',
+    );
+    const copyLoaded = switchLibrarySurface(storage, copy.entry.id, seedBuilderSurface());
+    equal(
+      copyLoaded.wiring.edges().map(wireEdgeId).join(','),
+      wireEdgeId(edgeBA),
+      'the duplicated surface hydrates its copied edge',
+    );
+
+    const exported = exportLibrarySurface(storage, saved.entry.id);
+    const exportedDocument = JSON.parse(exported) as { bundle: { edges?: WireEdge[] } };
+    equal(
+      JSON.stringify(exportedDocument.bundle.edges),
+      JSON.stringify([edgeBA]),
+      'export carries the stored edges',
+    );
+    const importedStorage = memoryStorage();
+    const imported = importLibrarySurface(
+      importedStorage,
+      exported,
+      'Imported Wired',
+      '2026-12-17T01:15:00.000Z',
+    );
+    equal(
+      JSON.stringify(imported.entry.bundle.edges),
+      JSON.stringify([edgeBA]),
+      'import preserves structurally valid edges',
+    );
+    const importedLoaded = switchLibrarySurface(
+      importedStorage,
+      imported.entry.id,
+      seedBuilderSurface(),
+    );
+    equal(
+      importedLoaded.wiring.edges().map(wireEdgeId).join(','),
+      wireEdgeId(edgeBA),
+      'an imported surface hydrates its edge',
+    );
+
+    // Structural failures refuse with LIBRARY_INVALID; model-level failures drop
+    // only at hydration, keeping the structurally valid bundle stored.
+    const malformedDocument = JSON.parse(exported) as { bundle: { edges?: unknown } };
+    malformedDocument.bundle.edges = [{ fromRoleId: 'incomplete' }];
+    const malformedStorage = memoryStorage();
+    throwsCode(
+      () =>
+        importLibrarySurface(
+          malformedStorage,
+          JSON.stringify(malformedDocument),
+          'Malformed Wired',
+        ),
+      'LIBRARY_INVALID',
+      'import refuses structurally malformed edges',
+    );
+    equal(malformedStorage.raw(), null, 'a structurally malformed import writes nothing');
+
+    const unknownEdge: WireEdge = {
+      fromRoleId: 'role-absent',
+      fromPort: 'selection',
+      toRoleId: roleB,
+      toPort: 'filter',
+    };
+    const droppingDocument = JSON.parse(exported) as { bundle: { edges?: WireEdge[] } };
+    droppingDocument.bundle.edges = [edgeBA, unknownEdge];
+    const droppingStorage = memoryStorage();
+    const importedDropping = importLibrarySurface(
+      droppingStorage,
+      JSON.stringify(droppingDocument),
+      'Dropped Wired',
+      '2026-12-17T01:20:00.000Z',
+    );
+    equal(
+      JSON.stringify(importedDropping.entry.bundle.edges),
+      JSON.stringify([edgeBA, unknownEdge]),
+      'import stores structurally valid edges without model refusal',
+    );
+    const droppingLoaded = switchLibrarySurface(
+      droppingStorage,
+      importedDropping.entry.id,
+      seedBuilderSurface(),
+    );
+    equal(
+      droppingLoaded.wiring.edges().map(wireEdgeId).join(','),
+      wireEdgeId(edgeBA),
+      'invalid-vs-model edges drop at hydration',
+    );
+    equal(droppingLoaded.hydration.droppedEdges, 1, 'hydration reports the dropped edge');
+    equal(
+      droppingLoaded.hydration.droppedEdgeIds.join(','),
+      wireEdgeId(unknownEdge),
+      'hydration reports the dropped invalid edge id',
+    );
+
+    const oldDocument = JSON.parse(exported) as { bundle: Record<string, unknown> };
+    delete oldDocument.bundle.edges;
+    const oldImported = importLibrarySurface(
+      memoryStorage(),
+      JSON.stringify(oldDocument),
+      'Old Wired',
+    );
+    equal(
+      JSON.stringify(oldImported.entry.bundle.edges),
+      JSON.stringify([]),
+      'an old export without edges imports with empty edges',
+    );
+
+    // Re-identification is lossless with edges and preserves them.
+    const repairStorage = memoryStorage();
+    const alpha = saveSurfaceToLibrary(
+      repairStorage,
+      'Alpha',
+      wiredModel(),
+      '2026-12-17T02:00:00.000Z',
+      [edgeBA],
+    );
+    const repairLibrary = readSurfaceLibrary(repairStorage);
+    writeSurfaceLibrary(repairStorage, {
+      ...repairLibrary,
+      entries: [
+        ...repairLibrary.entries,
+        {
+          id: 'alpha-copy',
+          name: 'Alpha Copy',
+          savedAt: '2026-12-17T02:05:00.000Z',
+          bundle: alpha.entry.bundle,
+        },
+      ],
+    });
+    const repaired = reidentifyDuplicateLibrarySurfaces(repairStorage);
+    equal(repaired.changed.length, 1, 're-identification repairs the duplicate');
+    const repairedCopy = findLibrarySurface(repairStorage, 'alpha-copy');
+    equal(repairedCopy.bundle.designIR.id, 'alpha-copy', 're-identification mints the new design id');
+    equal(
+      JSON.stringify(repairedCopy.bundle.edges),
+      JSON.stringify([edgeBA]),
+      're-identification preserves stored edges',
+    );
+
+    const cleanStorage = memoryStorage();
+    saveSurfaceToLibrary(
+      cleanStorage,
+      'Wired Clean',
+      wiredModel(),
+      '2026-12-17T02:10:00.000Z',
+      [edgeBA],
+    );
+    const cleanWrites = cleanStorage.writes();
+    equal(
+      reidentifyDuplicateLibrarySurfaces(cleanStorage).changed.length,
+      0,
+      'a clean wired library needs no repair',
+    );
+    equal(cleanStorage.writes(), cleanWrites, 'a clean wired library is not written');
+
+    logs.push(
+      'library wiring: save/replace/duplicate/export/import/reidentify pass edges; structural refusal vs hydration drop; old bundles remain valid',
     );
   }
 

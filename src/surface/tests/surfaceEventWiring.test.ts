@@ -31,9 +31,14 @@ import {
   builderToDesignIR,
   buildBuilderPalette,
   compileBuilderDesignIR,
+  loadBuilderViewSpec,
+  parseBuilderViewSpecBundle,
   placeRelic,
+  restoreBuilderViewSpec,
+  saveBuilderViewSpec,
   seedBuilderSurface,
   SurfaceBuilderError,
+  SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY,
 } from '../core/surfaceBuilderModel';
 import { registerRelicStubs } from './relicStubs';
 import {
@@ -80,6 +85,16 @@ function twoRoleModel(): SurfaceLayoutModel {
   model = placeRelic(model, 'relic-hierarchy-navigator', 'main', palette);
   model = placeRelic(model, 'relic-gestalt-pressure-tables', 'sidebar', palette);
   return model;
+}
+
+function memoryStorage() {
+  const cells = new Map<string, string>();
+  return {
+    getItem: (key: string): string | null => cells.get(key) ?? null,
+    setItem: (key: string, value: string): void => {
+      cells.set(key, value);
+    },
+  };
 }
 
 export async function runSurfaceEventWiringConformance(): Promise<{
@@ -309,6 +324,142 @@ export async function runSurfaceEventWiringConformance(): Promise<{
     const rebuilt = applyDesignIREdit(builderToDesignIR(model), model);
     equal(compileBuilderDesignIR(rebuilt).caption, first.caption, 'provenance survives a round-trip edit unchanged');
     logs.push('provenance: compile caption is deterministic and survives edits');
+  }
+
+  // ── P5-C persistence: SavedBuilderViewSpec.edges + hydration ──
+  {
+    const model = twoRoleModel();
+    const roleA = 'role-relic-hierarchy-navigator';
+    const roleB = 'role-relic-gestalt-pressure-tables';
+    const edgeAB: WireEdge = {
+      fromRoleId: roleA,
+      fromPort: 'selection',
+      toRoleId: roleB,
+      toPort: 'filter',
+    };
+    const edgeBA: WireEdge = {
+      fromRoleId: roleB,
+      fromPort: 'selection',
+      toRoleId: roleA,
+      toPort: 'filter',
+    };
+    const storage = memoryStorage();
+    const saved = saveBuilderViewSpec(model, storage, '2026-12-17T00:00:00.000Z', [edgeBA, edgeAB]);
+    equal(saved.version, 1, 'wiring persistence keeps bundle version 1');
+    equal(
+      JSON.stringify(saved.edges),
+      JSON.stringify([edgeBA, edgeAB]),
+      'save includes the supplied edges in persisted order',
+    );
+    const parsed = parseBuilderViewSpecBundle(
+      storage.getItem(SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY) as string,
+    );
+    equal(
+      JSON.stringify(parsed.edges),
+      JSON.stringify([edgeBA, edgeAB]),
+      'parse returns the saved edges in persisted order',
+    );
+
+    const loaded = loadBuilderViewSpec(storage, seedBuilderSurface());
+    equal(
+      loaded.wiring.edges().map(wireEdgeId).join(','),
+      [wireEdgeId(edgeBA), wireEdgeId(edgeAB)].join(','),
+      'load hydrates valid edges into EventWiring in persisted order',
+    );
+    equal(loaded.hydration.droppedEdges, 0, 'valid hydration drops no edges');
+    equal(loaded.hydration.droppedEdgeIds.length, 0, 'valid hydration reports no dropped ids');
+    equal(
+      loaded.wiring.publish(roleB, 'selection'),
+      1,
+      'a hydrated edge is live and publishes to its attributable target',
+    );
+    equal(
+      loaded.wiring.deliveries()[0]?.edgeId,
+      wireEdgeId(edgeBA),
+      'the hydrated delivery is attributed to its canonical edge id',
+    );
+
+    // Old bundles with no edges field remain valid and default to [].
+    const oldDocument = JSON.parse(
+      storage.getItem(SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY) as string,
+    ) as Record<string, unknown>;
+    delete oldDocument.edges;
+    const oldRaw = JSON.stringify(oldDocument);
+    const oldParsed = parseBuilderViewSpecBundle(oldRaw);
+    equal(JSON.stringify(oldParsed.edges), JSON.stringify([]), 'an old bundle without edges defaults to []');
+    const oldStorage = memoryStorage();
+    oldStorage.setItem(SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY, oldRaw);
+    const oldLoaded = loadBuilderViewSpec(oldStorage, seedBuilderSurface());
+    equal(oldLoaded.wiring.edges().length, 0, 'an old bundle hydrates no wiring');
+    equal(oldLoaded.hydration.droppedEdges, 0, 'an old bundle reports no dropped edges');
+
+    // Malformed edges are a structural parse/restore failure.
+    const base = saveBuilderViewSpec(model, storage, '2026-12-17T00:01:00.000Z', []);
+    const malformedEdges: unknown[] = [
+      {},
+      [{ ...edgeAB, fromPort: '' }],
+      [{ ...edgeAB, toPort: 3 }],
+      ['not-an-edge'],
+    ];
+    malformedEdges.forEach((edges, index) => {
+      throwsBuilderCode(
+        () =>
+          parseBuilderViewSpecBundle(
+            JSON.stringify({ ...base, edges }),
+          ),
+        'INVALID_VIEWSPEC',
+        `parse refuses malformed edges case ${index + 1}`,
+      );
+    });
+    throwsBuilderCode(
+      () =>
+        restoreBuilderViewSpec(
+          { ...base, edges: [{ ...edgeAB, fromRoleId: '' }] } as unknown as typeof base,
+          seedBuilderSurface(),
+        ),
+      'INVALID_VIEWSPEC',
+      'restore refuses structurally malformed edges',
+    );
+
+    // Invalid-vs-model edges are dropped during hydration, with a report.
+    const unknownRole: WireEdge = {
+      fromRoleId: 'role-absent',
+      fromPort: 'selection',
+      toRoleId: roleB,
+      toPort: 'filter',
+    };
+    const unresolvedPort: WireEdge = { ...edgeAB, fromPort: 'filter' };
+    const selfEdge: WireEdge = {
+      fromRoleId: roleA,
+      fromPort: 'selection',
+      toRoleId: roleA,
+      toPort: 'filter',
+    };
+    const restored = restoreBuilderViewSpec(
+      {
+        ...base,
+        edges: [edgeAB, unknownRole, unresolvedPort, selfEdge, edgeAB],
+      },
+      seedBuilderSurface(),
+    );
+    equal(
+      restored.wiring.edges().map(wireEdgeId).join(','),
+      wireEdgeId(edgeAB),
+      'hydration connects only the valid edge subset',
+    );
+    equal(restored.wiring.publish(roleA, 'selection'), 1, 'the valid hydrated edge publishes once');
+    equal(restored.hydration.droppedEdges, 4, 'hydration reports the dropped edge count');
+    equal(
+      restored.hydration.droppedEdgeIds.join(','),
+      [
+        wireEdgeId(unknownRole),
+        wireEdgeId(unresolvedPort),
+        wireEdgeId(selfEdge),
+        wireEdgeId(edgeAB),
+      ].join(','),
+      'hydration reports the dropped edge ids in persisted order',
+    );
+    logs.push('wiring persistence: edges round-trip, old bundles default empty, malformed refuses, hydration preserves order and reports drops');
   }
 
   return { allPassed: true, logs };

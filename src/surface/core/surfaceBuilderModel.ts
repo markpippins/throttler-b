@@ -53,6 +53,13 @@ import {
   hostRegisteredWidgetTypes,
   isHostRegisteredWidgetType,
 } from './hostWidgetSeam';
+import {
+  hydrateEventWiring,
+  isWireEdge,
+  type EventWiring,
+  type WireEdge,
+  type WireHydrationReport,
+} from './surfaceEventWiring';
 
 /**
  * The five ruled palette entries (D4), in authored order. These are the
@@ -608,12 +615,46 @@ export interface SavedBuilderViewSpec {
   designIR: LayoutDesignIR;
   viewSpec: ViewSpec;
   widgetTypes: string[];
+  edges?: readonly WireEdge[];
 }
 
 export interface LoadedBuilderViewSpec {
   model: SurfaceLayoutModel;
   bundle: SavedBuilderViewSpec;
   provenance: CompiledBuilderProvenance;
+  wiring: EventWiring;
+  hydration: WireHydrationReport;
+}
+
+function invalidViewSpec(message: string): never {
+  throw new SurfaceBuilderError('INVALID_VIEWSPEC', `[SurfaceBuilder] ${message}`);
+}
+
+/**
+ * Structural validation of persisted edges. Absent edges default to `[]`;
+ * malformed arrays or entries throw `INVALID_VIEWSPEC`. Validation is
+ * model-independent, so unknown roles/ports are handled during hydration.
+ */
+function parseSavedEdges(value: unknown): WireEdge[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    invalidViewSpec('saved ViewSpec bundle edges must be an array');
+  }
+  return value.map((entry, index) => {
+    if (!isWireEdge(entry)) {
+      invalidViewSpec(`saved ViewSpec bundle edge at index ${index} is malformed`);
+    }
+    return {
+      fromRoleId: entry.fromRoleId,
+      fromPort: entry.fromPort,
+      toRoleId: entry.toRoleId,
+      toPort: entry.toPort,
+    };
+  });
+}
+
+function normalizeSavedBundle(bundle: SavedBuilderViewSpec): SavedBuilderViewSpec {
+  return { ...bundle, edges: parseSavedEdges(bundle.edges) };
 }
 
 function parseSavedBuilderViewSpec(raw: string): SavedBuilderViewSpec {
@@ -657,17 +698,18 @@ function parseSavedBuilderViewSpec(raw: string): SavedBuilderViewSpec {
       '[SurfaceBuilder] saved ViewSpec bundle has no savedAt timestamp',
     );
   }
-  return bundle as SavedBuilderViewSpec;
+  return normalizeSavedBundle(bundle as SavedBuilderViewSpec);
 }
 
 /**
- * Saves the compiled ViewSpec (and its authored DesignIR) to browser-local
- * storage. Refuses to save an incomplete mount.
+ * Saves the compiled ViewSpec (and its authored DesignIR and wiring edges) to
+ * browser-local storage. Refuses to save an incomplete mount.
  */
 export function saveBuilderViewSpec(
   model: SurfaceLayoutModel,
   storage: BuilderViewSpecStorage,
   savedAt: string = new Date().toISOString(),
+  edges: readonly WireEdge[] = [],
 ): SavedBuilderViewSpec {
   const compiled = compileBuilderSurface(model);
   const bundle: SavedBuilderViewSpec = {
@@ -677,6 +719,7 @@ export function saveBuilderViewSpec(
     designIR: compiled.designIR,
     viewSpec: compiled.viewSpec,
     widgetTypes: compiled.provenance.widgetTypes,
+    edges: parseSavedEdges(edges),
   };
   storage.setItem(SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY, JSON.stringify(bundle));
   return bundle;
@@ -714,23 +757,31 @@ export function restoreBuilderViewSpec(
   bundle: SavedBuilderViewSpec,
   currentModel: SurfaceLayoutModel,
 ): LoadedBuilderViewSpec {
-  assertMountableViewSpec(bundle.viewSpec);
-  const validation = validateDesignIR(bundle.designIR);
+  const normalized = normalizeSavedBundle(bundle);
+  assertMountableViewSpec(normalized.viewSpec);
+  const validation = validateDesignIR(normalized.designIR);
   if (!validation.ok) {
     throw new SurfaceBuilderError(
       'INVALID_VIEWSPEC',
       `[SurfaceBuilder] saved DesignIR failed canonical validation: ${(validation.errors ?? []).join('; ')}`,
     );
   }
-  const model = applyDesignIREdit(bundle.designIR, currentModel);
+  const model = applyDesignIREdit(normalized.designIR, currentModel);
   const recompiled = compileBuilderSurface(model);
-  if (JSON.stringify(recompiled.viewSpec) !== JSON.stringify(bundle.viewSpec)) {
+  if (JSON.stringify(recompiled.viewSpec) !== JSON.stringify(normalized.viewSpec)) {
     throw new SurfaceBuilderError(
       'VIEWSPEC_DRIFT',
       '[SurfaceBuilder] saved ViewSpec no longer matches its saved DesignIR; refusing to load',
     );
   }
-  return { model, bundle, provenance: recompiled.provenance };
+  const hydrated = hydrateEventWiring(model, normalized.edges ?? []);
+  return {
+    model,
+    bundle: normalized,
+    provenance: recompiled.provenance,
+    wiring: hydrated.wiring,
+    hydration: hydrated.hydration,
+  };
 }
 
 /** Parses an untrusted saved bundle (shared by the library reader). */

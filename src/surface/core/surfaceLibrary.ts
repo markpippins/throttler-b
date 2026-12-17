@@ -43,6 +43,12 @@ import {
   createSurfaceLayoutModel,
   type SurfaceLayoutModel,
 } from './surfaceLayoutModel';
+import {
+  wireEdgeId,
+  type EventWiring,
+  type WireEdge,
+  type WireHydrationReport,
+} from './surfaceEventWiring';
 
 export const SURFACE_LIBRARY_STORAGE_KEY = 'nexus.surface-builder.library.v1';
 
@@ -258,9 +264,32 @@ function slugFor(name: string, entries: SurfaceLibraryEntry[]): string {
  * verifies the mount the same way. Shared by `saveSurfaceToLibrary` and
  * `replaceLibrarySurface`.
  */
+function cloneEdges(edges: readonly WireEdge[] = []): WireEdge[] {
+  return edges.map((edge) => ({
+    fromRoleId: edge.fromRoleId,
+    fromPort: edge.fromPort,
+    toRoleId: edge.toRoleId,
+    toPort: edge.toPort,
+  }));
+}
+
+function edgeSetsEqual(
+  left: readonly WireEdge[] | undefined,
+  right: readonly WireEdge[] | undefined,
+): boolean {
+  const leftIds = new Set((left ?? []).map((edge) => wireEdgeId(edge)));
+  const rightIds = new Set((right ?? []).map((edge) => wireEdgeId(edge)));
+  if (leftIds.size !== rightIds.size) return false;
+  for (const id of leftIds) {
+    if (!rightIds.has(id)) return false;
+  }
+  return true;
+}
+
 function compileSurfaceBundle(
   model: SurfaceLayoutModel,
   savedAt: string,
+  edges: readonly WireEdge[] = [],
 ): SavedBuilderViewSpec {
   let compiled: ReturnType<typeof compileBuilderSurface>;
   try {
@@ -281,6 +310,7 @@ function compileSurfaceBundle(
     designIR: compiled.designIR,
     viewSpec: compiled.viewSpec,
     widgetTypes: compiled.provenance.widgetTypes,
+    edges: cloneEdges(edges),
   };
 }
 
@@ -296,6 +326,7 @@ export function saveSurfaceToLibrary(
   name: string,
   model: SurfaceLayoutModel,
   savedAt: string = new Date().toISOString(),
+  edges: readonly WireEdge[] = [],
 ): { library: SurfaceLibrary; entry: SurfaceLibraryEntry } {
   const library = readSurfaceLibrary(storage);
   const normalized = normalizeName(name);
@@ -312,7 +343,7 @@ export function saveSurfaceToLibrary(
       `[SurfaceLibrary] cannot save "${normalized}": its model is invalid: ${String(caught)}`,
     );
   }
-  const bundle = compileSurfaceBundle(identified, savedAt);
+  const bundle = compileSurfaceBundle(identified, savedAt, edges);
   const entry: SurfaceLibraryEntry = {
     id: entryId,
     name: normalized,
@@ -339,6 +370,7 @@ export function replaceLibrarySurface(
   id: string,
   model: SurfaceLayoutModel,
   savedAt: string = new Date().toISOString(),
+  edges: readonly WireEdge[] = [],
 ): { library: SurfaceLibrary; entry: SurfaceLibraryEntry } {
   const library = readSurfaceLibrary(storage);
   const existing = library.entries.find((candidate) => candidate.id === id);
@@ -351,7 +383,7 @@ export function replaceLibrarySurface(
   const entry: SurfaceLibraryEntry = {
     ...existing,
     savedAt,
-    bundle: compileSurfaceBundle(model, savedAt),
+    bundle: compileSurfaceBundle(model, savedAt, edges),
   };
   const next: SurfaceLibrary = {
     ...library,
@@ -365,6 +397,8 @@ export interface LoadedLibrarySurface {
   entry: SurfaceLibraryEntry;
   model: SurfaceLayoutModel;
   provenance: CompiledBuilderProvenance;
+  wiring: EventWiring;
+  hydration: WireHydrationReport;
 }
 
 /**
@@ -386,7 +420,14 @@ export function switchLibrarySurface(
   }
   const restored = restoreBuilderViewSpec(entry.bundle, currentModel);
   const next = writeSurfaceLibrary(storage, { ...library, activeId: entry.id });
-  return { library: next, entry, model: restored.model, provenance: restored.provenance };
+  return {
+    library: next,
+    entry,
+    model: restored.model,
+    provenance: restored.provenance,
+    wiring: restored.wiring,
+    hydration: restored.hydration,
+  };
 }
 
 /** Renames a surface, keeping ids stable and names unique. */
@@ -459,7 +500,7 @@ export function duplicateLibrarySurface(
     id: entryId,
     name: normalized,
     savedAt,
-    bundle: compileSurfaceBundle(model, savedAt),
+    bundle: compileSurfaceBundle(model, savedAt, source.bundle.edges ?? []),
   };
   const next: SurfaceLibrary = { ...library, entries: [...library.entries, entry] };
   return { library: writeSurfaceLibrary(storage, next), entry };
@@ -512,11 +553,13 @@ export function reidentifyDuplicateLibrarySurfaces(
       // a clean compile (extra fields, a manual viewSpec edit) would lose data
       // if recompiled, so the pass refuses instead of silently dropping it.
       const sourceModel = createSurfaceLayoutModel({ ...entry.bundle.designIR.layoutTree });
-      const baseline = compileSurfaceBundle(sourceModel, entry.savedAt);
+      const storedEdges = entry.bundle.edges ?? [];
+      const baseline = compileSurfaceBundle(sourceModel, entry.savedAt, storedEdges);
       const lossless =
         JSON.stringify(baseline.designIR) === JSON.stringify(entry.bundle.designIR) &&
         JSON.stringify(baseline.viewSpec) === JSON.stringify(entry.bundle.viewSpec) &&
-        JSON.stringify(baseline.widgetTypes) === JSON.stringify(entry.bundle.widgetTypes);
+        JSON.stringify(baseline.widgetTypes) === JSON.stringify(entry.bundle.widgetTypes) &&
+        edgeSetsEqual(baseline.edges, entry.bundle.edges);
       if (!lossless) {
         throw new SurfaceBuilderError(
           'LIBRARY_INVALID',
@@ -535,7 +578,10 @@ export function reidentifyDuplicateLibrarySurfaces(
       );
     }
     changed.push({ id: entry.id, name: entry.name, from: currentId, to: nextId });
-    return { ...entry, bundle: compileSurfaceBundle(model, entry.savedAt) };
+    return {
+      ...entry,
+      bundle: compileSurfaceBundle(model, entry.savedAt, entry.bundle.edges ?? []),
+    };
   });
   if (changed.length === 0) return { library, changed };
   const next: SurfaceLibrary = { ...library, entries };
@@ -631,16 +677,18 @@ export function importLibrarySurface(
   } catch (caught) {
     return invalid(`the imported bundle's model is invalid: ${String(caught)}`);
   }
+  const storedEdges = bundle.edges ?? [];
   let baseline: SavedBuilderViewSpec;
   try {
-    baseline = compileSurfaceBundle(sourceModel, bundle.savedAt);
+    baseline = compileSurfaceBundle(sourceModel, bundle.savedAt, storedEdges);
   } catch (caught) {
     return invalid(`the imported bundle is not a clean compile of its stored layout: ${String(caught)}`);
   }
   const lossless =
     JSON.stringify(baseline.designIR) === JSON.stringify(bundle.designIR) &&
     JSON.stringify(baseline.viewSpec) === JSON.stringify(bundle.viewSpec) &&
-    JSON.stringify(baseline.widgetTypes) === JSON.stringify(bundle.widgetTypes);
+    JSON.stringify(baseline.widgetTypes) === JSON.stringify(bundle.widgetTypes) &&
+    edgeSetsEqual(baseline.edges, bundle.edges);
   if (!lossless) {
     return invalid('the imported bundle is not a clean compile of its stored layout');
   }
@@ -653,7 +701,7 @@ export function importLibrarySurface(
       ...bundle.designIR.layoutTree,
       surfaceId: designSurfaceId,
     });
-    importedBundle = compileSurfaceBundle(identified, savedAt);
+    importedBundle = compileSurfaceBundle(identified, savedAt, storedEdges);
   } catch (caught) {
     return invalid(`the imported bundle cannot be re-identified: ${String(caught)}`);
   }
