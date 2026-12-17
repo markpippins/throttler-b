@@ -109,12 +109,25 @@ export async function runSurfaceEventWiringConformance(): Promise<{
 
   // ── Port declarations per capability ──
   {
-    equal(outputPortsForCapability('EntityCollection' as never).join(','), 'selection', 'EntityCollection outputs selection');
-    equal(inputPortsForCapability('EntityCollection' as never).join(','), 'filter', 'EntityCollection inputs filter');
-    equal(outputPortsForCapability('InspectorPanel' as never).join(','), 'navigate', 'InspectorPanel outputs navigate');
-    equal(inputPortsForCapability('InspectorPanel' as never).join(','), 'document', 'InspectorPanel inputs document');
-    equal(outputPortsForCapability('StatusBoard' as never).join(','), 'selection', 'StatusBoard outputs selection');
+    const portTable: ReadonlyArray<readonly [string, string, string]> = [
+      ['EntityCollection', 'selection', 'filter'],
+      ['InspectorPanel', 'navigate', 'document'],
+      ['StatusBoard', 'selection', 'filter'],
+      ['WorkQueue', 'acknowledge', 'enqueue'],
+      ['MetricSeries', 'hover', 'range'],
+      ['KeyMetricMatrix', 'select', 'threshold'],
+      ['AuditStream', 'filter', 'query'],
+      ['Timeline', 'selection', 'range'],
+      ['ConsensusMatrix', 'compare', 'inspect'],
+      ['SurfaceContext', 'surfaceChange', 'surfaceConfig'],
+    ];
+    for (const [capability, outputs, inputs] of portTable) {
+      equal(outputPortsForCapability(capability as never).join(','), outputs, `${capability} outputs ${outputs}`);
+      equal(inputPortsForCapability(capability as never).join(','), inputs, `${capability} inputs ${inputs}`);
+    }
     equal(outputPortsForCapability('NoSuchCapability' as never).join(','), '', 'undeclared capability declares no ports (never guessed)');
+    equal(inputPortsForCapability('NoSuchCapability' as never).join(','), '', 'undeclared capability declares no input ports (never guessed)');
+    equal(outputPortsForCapability('TimelineExtra' as never).join(','), '', 'a capability outside the closed table declares no ports');
     const model = twoRoleModel();
     equal(
       outputPortsForRole(model, 'role-relic-hierarchy-navigator').join(','),
