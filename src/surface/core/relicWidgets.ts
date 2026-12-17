@@ -50,19 +50,49 @@ function rootFor(container: HTMLElement): Root {
 }
 
 /**
+ * Dispatches the mounted widget's outgoing `widget-event` on the host
+ * container. The mount host listens on this element, resolves the source role
+ * from the widget id, and publishes onto the wiring bus; `detail.source` is
+ * left absent so the mount host attributes it by role. Prefer the container's
+ * own window constructor so browser and happy-dom DOM tests use one realm.
+ */
+function dispatchWidgetEvent(
+  container: HTMLElement,
+  type: string,
+  payload: Record<string, unknown>,
+): void {
+  const view = container.ownerDocument?.defaultView;
+  const CustomEventCtor = view?.CustomEvent ?? globalThis.CustomEvent;
+  if (typeof CustomEventCtor !== 'function') return;
+  container.dispatchEvent(
+    new CustomEventCtor('widget-event', { detail: { type, payload }, bubbles: true }),
+  );
+}
+
+/**
  * Keeps the selection/document relics controllable when they receive
- * prop-driven updates or the operator clicks a row/tab. The absorbed relic
- * components expose optional controlled props; the host binds their change
- * callbacks so an incoming wired update and a user click stay consistent.
+ * prop-driven updates or the operator clicks a row/tab, and emits the relic's
+ * declared output port (`selection` or `navigate`) as a DOM `widget-event`.
+ * A caller-supplied change callback is preserved and invoked alongside the
+ * emission; it never suppresses production event emission.
  */
 function bindRelicInteractions(
   relicId: string,
   props: Record<string, unknown>,
   rerender: (patch: Record<string, unknown>) => void,
+  container: HTMLElement,
 ): Record<string, unknown> {
   if (relicId === 'relic-scd4-document-inspector') {
-    if (props.onTabChange !== undefined) return props;
-    return { ...props, onTabChange: (activeTabId: unknown) => rerender({ activeTabId }) };
+    return {
+      ...props,
+      onTabChange: (activeTabId: unknown) => {
+        dispatchWidgetEvent(container, 'navigate', { activeTabId });
+        if (typeof props.onTabChange === 'function') {
+          (props.onTabChange as (id: unknown) => void)(activeTabId);
+        }
+        rerender({ activeTabId });
+      },
+    };
   }
   if (
     relicId === 'relic-hierarchy-navigator' ||
@@ -70,8 +100,16 @@ function bindRelicInteractions(
     relicId === 'relic-gestalt-pressure-tables' ||
     relicId === 'relic-aggregate-platform-visualizer'
   ) {
-    if (props.onSelectionChange !== undefined) return props;
-    return { ...props, onSelectionChange: (selection: unknown) => rerender({ selection }) };
+    return {
+      ...props,
+      onSelectionChange: (selection: unknown) => {
+        dispatchWidgetEvent(container, 'selection', { selection });
+        if (typeof props.onSelectionChange === 'function') {
+          (props.onSelectionChange as (value: unknown) => void)(selection);
+        }
+        rerender({ selection });
+      },
+    };
   }
   return props;
 }
@@ -125,7 +163,7 @@ export function registerRelicWidgets(): string[] {
             'fixture preview',
           ),
         ),
-        widget.render(bindRelicInteractions(relicId, merged, rerender)),
+        widget.render(bindRelicInteractions(relicId, merged, rerender, container)),
       );
       // SurfaceBuilder mounts inside a React passive effect; React defers a
       // flushSync from there, so schedule a normal render on this root.

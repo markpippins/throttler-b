@@ -37,6 +37,7 @@ import {
   clearHostWidgets,
   createHostWidgetRegistry,
   hostWidgetIds,
+  hostWidgetImplementation,
   isHostRegisteredWidgetType,
 } from '../core/hostWidgetSeam';
 import { mountBuilderSurfaceView } from '../core/surfaceMountHost';
@@ -558,6 +559,240 @@ export async function runRelicWidgetConformance(): Promise<{
           remountHost.remove();
           logs.push(
             'relics wiring: all five relics react to incoming wired payloads, reject invalid payloads, clear, and clean up on disconnect/remount',
+          );
+        }
+
+        // ── Outgoing wiring: real user clicks emit widget-event -> delivery -> target reaction. ──
+        {
+          const findMounted = (
+            host: HTMLElement,
+            spec: ReturnType<typeof compileBuilderSurface>['viewSpec'],
+            roleId: string,
+          ): HTMLElement => {
+            const widget = spec.widgets.find((candidate) => candidate.role === roleId);
+            ok(widget !== undefined, `compiled widget exists for ${roleId}`);
+            const element = Array.from(host.querySelectorAll('.runtime-widget-container')).find(
+              (node) => node.getAttribute('data-widget-id') === widget!.id,
+            ) as HTMLElement | undefined;
+            ok(element !== undefined, `mounted widget element exists for ${roleId}`);
+            return element!;
+          };
+          const mountPair = (relicId: string, fromPort: string, toPort: string) => {
+            const spec = specForRelics([relicId, relicId]);
+            const sourceRole = `role-${relicId}`;
+            const targetRole = `role-${relicId}-2`;
+            const edge: WireEdge = { fromRoleId: sourceRole, fromPort, toRoleId: targetRole, toPort };
+            const host = document.createElement('div');
+            document.body.appendChild(host);
+            const mounted = mountBuilderSurfaceView(spec, host, { edges: [edge] });
+            return { spec, host, mounted, sourceRole, targetRole };
+          };
+
+          // WR reducer board: selection string -> target filter.
+          {
+            const { spec, host, mounted, sourceRole, targetRole } = mountPair(
+              'relic-wr-reducer-board',
+              'selection',
+              'filter',
+            );
+            await settleHost();
+            const source = findMounted(host, spec, sourceRole);
+            const target = findMounted(host, spec, targetRole);
+            const details: unknown[] = [];
+            const onEmit = (event: Event): void => {
+              details.push((event as CustomEvent).detail);
+            };
+            source.addEventListener('widget-event', onEmit);
+            const row = source.querySelector('[data-request-id="wr-3"]') as HTMLButtonElement | null;
+            ok(row !== null, 'wr source row exists');
+            row!.click();
+            await settleHost();
+            const deliveries = mounted.wiring.deliveries();
+            equal(deliveries.length, 1, 'wr click emits one selection delivery');
+            equal(deliveries[0]?.source, sourceRole, 'wr delivery source is mapped role');
+            equal(deliveries[0]?.eventType, 'selection', 'wr delivery type is selection');
+            equal(deliveries[0]?.payload?.selection, 'wr-3', 'wr delivery payload carries selection');
+            equal(details.length, 1, 'wr click emits one widget-event');
+            const detail = details[0] as { type?: unknown; payload?: Record<string, unknown>; source?: unknown };
+            equal(detail.type, 'selection', 'wr emitted event type');
+            equal(detail.payload?.selection, 'wr-3', 'wr emitted payload selection');
+            ok(!('source' in detail), 'wr emitted detail omits source');
+            equal(
+              target.querySelector('[data-relic="WorkRequestReducerBoard"]')?.getAttribute('data-selection'),
+              'wr-3',
+              'wr wired target selects clicked request',
+            );
+            equal(
+              target.querySelector('[data-request-id="wr-3"]')?.getAttribute('data-selected'),
+              'true',
+              'wr target marks clicked row',
+            );
+            (source.querySelector('[data-request-id="wr-3"]') as HTMLButtonElement).click();
+            await settleHost();
+            equal(mounted.wiring.deliveries().length, 2, 'wr second click emits one more delivery');
+            equal(mounted.wiring.deliveries()[1]?.payload?.selection, null, 'wr toggle emits null selection');
+            equal(
+              target.querySelector('[data-relic="WorkRequestReducerBoard"]')?.getAttribute('data-selection'),
+              'none',
+              'wr toggle clears target selection',
+            );
+            source.removeEventListener('widget-event', onEmit);
+            mounted.destroy();
+            host.remove();
+          }
+
+          // Hierarchy navigator: selection string -> target filter.
+          {
+            const { spec, host, mounted, sourceRole, targetRole } = mountPair(
+              'relic-hierarchy-navigator',
+              'selection',
+              'filter',
+            );
+            await settleHost();
+            const source = findMounted(host, spec, sourceRole);
+            const target = findMounted(host, spec, targetRole);
+            const node = source.querySelector('[data-node-id="sys-1"]') as HTMLElement | null;
+            ok(node !== null, 'hierarchy source node exists');
+            node!.click();
+            await settleHost();
+            const deliveries = mounted.wiring.deliveries();
+            equal(deliveries.length, 1, 'hierarchy click emits one selection delivery');
+            equal(deliveries[0]?.eventType, 'selection', 'hierarchy delivery type is selection');
+            equal(deliveries[0]?.payload?.selection, 'sys-1', 'hierarchy delivery payload carries selection');
+            equal(
+              target.querySelector('[data-relic="hierarchy-navigator"] [data-node-id="sys-1"]')?.getAttribute('data-selected'),
+              'true',
+              'hierarchy wired target selects clicked node',
+            );
+            mounted.destroy();
+            host.remove();
+          }
+
+          // Gestalt pressure tables: {source,id} selection -> target filter.
+          {
+            const { spec, host, mounted, sourceRole, targetRole } = mountPair(
+              'relic-gestalt-pressure-tables',
+              'selection',
+              'filter',
+            );
+            await settleHost();
+            const source = findMounted(host, spec, sourceRole);
+            const target = findMounted(host, spec, targetRole);
+            const button = source.querySelector('[data-service-id="bsvc-1"]') as HTMLButtonElement | null;
+            ok(button !== null, 'gestalt source service row exists');
+            button!.click();
+            await settleHost();
+            const deliveries = mounted.wiring.deliveries();
+            equal(deliveries.length, 1, 'gestalt click emits one selection delivery');
+            equal(deliveries[0]?.eventType, 'selection', 'gestalt delivery type is selection');
+            const emitted = deliveries[0]?.payload?.selection as { source?: unknown; id?: unknown } | undefined;
+            equal(emitted?.source, 'ballerina', 'gestalt emitted selection source');
+            equal(emitted?.id, 'bsvc-1', 'gestalt emitted selection id');
+            equal(
+              target.querySelector('[data-relic="GestaltPressureTables"]')?.getAttribute('data-selection'),
+              'ballerina:bsvc-1',
+              'gestalt wired target selection updates',
+            );
+            equal(
+              target.querySelector('[data-service-id="bsvc-1"]')?.getAttribute('data-selected'),
+              'true',
+              'gestalt target marks selected service',
+            );
+            mounted.destroy();
+            host.remove();
+          }
+
+          // Aggregate platform visualizer: {kind,id} selection -> target filter.
+          {
+            const { spec, host, mounted, sourceRole, targetRole } = mountPair(
+              'relic-aggregate-platform-visualizer',
+              'selection',
+              'filter',
+            );
+            await settleHost();
+            const source = findMounted(host, spec, sourceRole);
+            const target = findMounted(host, spec, targetRole);
+            const row = source.querySelector(
+              '[data-domain="system"] tr[data-row-id="sys-1"]',
+            ) as HTMLTableRowElement | null;
+            ok(row !== null, 'aggregate source row exists');
+            row!.click();
+            await settleHost();
+            const deliveries = mounted.wiring.deliveries();
+            equal(deliveries.length, 1, 'aggregate click emits one selection delivery');
+            equal(deliveries[0]?.eventType, 'selection', 'aggregate delivery type is selection');
+            const emitted = deliveries[0]?.payload?.selection as { kind?: unknown; id?: unknown } | undefined;
+            equal(emitted?.kind, 'system', 'aggregate emitted selection kind');
+            equal(emitted?.id, 'sys-1', 'aggregate emitted selection id');
+            equal(
+              target
+                .querySelector('[data-domain="system"] tr[data-row-id="sys-1"]')
+                ?.getAttribute('data-selected'),
+              'true',
+              'aggregate wired target selects clicked row',
+            );
+            mounted.destroy();
+            host.remove();
+          }
+
+          // System document inspector: navigate {activeTabId} -> target document input.
+          {
+            const { spec, host, mounted, sourceRole, targetRole } = mountPair(
+              'relic-scd4-document-inspector',
+              'navigate',
+              'document',
+            );
+            await settleHost();
+            const source = findMounted(host, spec, sourceRole);
+            const target = findMounted(host, spec, targetRole);
+            const tab = source.querySelector('[data-tab-id="readme"]') as HTMLButtonElement | null;
+            ok(tab !== null, 'scd4 source tab exists');
+            tab!.click();
+            await settleHost();
+            const deliveries = mounted.wiring.deliveries();
+            equal(deliveries.length, 1, 'scd4 uncontrolled tab click emits one navigate delivery');
+            equal(deliveries[0]?.eventType, 'navigate', 'scd4 delivery type is navigate');
+            equal(deliveries[0]?.payload?.activeTabId, 'readme', 'scd4 delivery payload carries activeTabId');
+            equal(
+              target.querySelector('[data-tab-id="readme"]')?.getAttribute('data-active'),
+              'true',
+              'scd4 wired target switches to clicked tab',
+            );
+            mounted.destroy();
+            host.remove();
+          }
+
+          // Caller-supplied callback is preserved; emission still occurs.
+          {
+            const impl = hostWidgetImplementation('relic-wr-reducer-board');
+            ok(impl !== undefined, 'registered wr board implementation exists');
+            const raw = document.createElement('div');
+            document.body.appendChild(raw);
+            const calls: unknown[] = [];
+            const events: unknown[] = [];
+            const onEvent = (event: Event): void => {
+              events.push((event as CustomEvent).detail);
+            };
+            raw.addEventListener('widget-event', onEvent);
+            impl!.render({ onSelectionChange: (value: unknown) => calls.push(value) }, raw);
+            await settleHost();
+            const row = raw.querySelector('[data-request-id="wr-3"]') as HTMLButtonElement | null;
+            ok(row !== null, 'raw source row exists');
+            row!.click();
+            await settleHost();
+            equal(calls.length, 1, 'caller-supplied callback is preserved');
+            equal(calls[0], 'wr-3', 'caller-supplied callback receives clicked id');
+            equal(events.length, 1, 'emission is not suppressed when caller callback exists');
+            const detail = events[0] as { type?: unknown; payload?: Record<string, unknown> };
+            equal(detail.type, 'selection', 'caller-callback emission type');
+            equal(detail.payload?.selection, 'wr-3', 'caller-callback emission payload');
+            raw.removeEventListener('widget-event', onEvent);
+            impl!.destroy?.(raw);
+            raw.remove();
+          }
+          equal(relicRootCount(), 0, 'emission tests tear down every relic root');
+          logs.push(
+            'relics source emission: real clicks on all five relics emit widget-event through wiring to compatible targets, clear on toggle, and preserve caller callbacks',
           );
         }
 

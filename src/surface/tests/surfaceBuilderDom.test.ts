@@ -1499,5 +1499,109 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
     );
   });
 
+  // ── Neon-03: real source click through SurfaceBuilder's mounted full view. ──
+  // The suite above stubs the relics for React-free conformance; swap in the
+  // real relic registrations for this final block, then restore the stubs.
+  await withDom(async (window) => {
+    const document = window.document as unknown as Document;
+    const { clearHostWidgets } = await import('../core/hostWidgetSeam');
+    const { registerRelicWidgets } = await import('../core/relicWidgets');
+    clearHostWidgets();
+    registerRelicWidgets();
+    const { createRoot } = await import('react-dom/client');
+    const { flushSync } = await import('react-dom');
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    flushSync(() => root.render(createElement(SurfaceBuilder, {})));
+    const wait = async () => {
+      for (let tick = 0; tick < 12; tick += 1) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      }
+    };
+    await wait();
+    const click = (selector: string) => {
+      const node = container.querySelector(selector) as HTMLElement | null;
+      ok(node !== null, `expected ${selector} to exist`);
+      node!.click();
+    };
+    const setSelect = (selector: string, value: string) => {
+      const node = container.querySelector(selector) as HTMLSelectElement | null;
+      ok(node !== null, `expected ${selector} to exist`);
+      const descriptor = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value');
+      descriptor?.set?.call(node, value);
+      node!.dispatchEvent(new window.Event('change', { bubbles: true }) as unknown as Event);
+    };
+
+    // Place two compatible reducers (same output/input contract) in main.
+    flushSync(() => click('[data-builder-region="main"]'));
+    flushSync(() => click('[data-palette-entry="relic-wr-reducer-board"]'));
+    flushSync(() => click('[data-palette-entry="relic-wr-reducer-board"]'));
+    await wait();
+    const placedRoles = Array.from(container.querySelectorAll('[data-placed-role]')).map((node) =>
+      node.getAttribute('data-placed-role'),
+    );
+    equal(
+      placedRoles.join(','),
+      'role-relic-wr-reducer-board,role-relic-wr-reducer-board-2',
+      'two reducer roles are placed for the wired UI check',
+    );
+    flushSync(() => setSelect('[data-wire-from]', 'role-relic-wr-reducer-board'));
+    flushSync(() => setSelect('[data-wire-to]', 'role-relic-wr-reducer-board-2'));
+    flushSync(() => click('[data-wire-connect]'));
+    await wait();
+    equal(container.querySelectorAll('[data-wire-edge]').length, 1, 'builder connects one selection edge');
+
+    flushSync(() => click('[data-mount-view-open]'));
+    await new Promise<void>((resolve) => setTimeout(resolve, 80));
+    await wait();
+    const mountStatus = container.querySelector('[data-mount-view-status]')?.textContent ?? '';
+    ok(mountStatus.includes('Wiring: 1 edge(s) active.'), 'mounted full view receives the active edge');
+    const widgets = Array.from(
+      container.querySelectorAll('[data-mount-view-container] .runtime-widget-container'),
+    ) as HTMLElement[];
+    const source = widgets.find(
+      (widget) => widget.getAttribute('data-widget-id') === 'widget-role-relic-wr-reducer-board',
+    );
+    const target = widgets.find(
+      (widget) => widget.getAttribute('data-widget-id') === 'widget-role-relic-wr-reducer-board-2',
+    );
+    ok(source !== undefined, 'mounted source reducer exists');
+    ok(target !== undefined, 'mounted target reducer exists');
+    const clickSourceRequest = () => {
+      const row = source!.querySelector('[data-request-id="wr-3"]') as HTMLButtonElement | null;
+      ok(row !== null, 'mounted source request row exists');
+      flushSync(() => row!.click());
+    };
+
+    clickSourceRequest();
+    await wait();
+    equal(
+      target!.querySelector('[data-relic="WorkRequestReducerBoard"]')?.getAttribute('data-selection'),
+      'wr-3',
+      'mounted UI source click emits widget-event and target selection reacts',
+    );
+    equal(
+      target!.querySelector('[data-request-id="wr-3"]')?.getAttribute('data-selected'),
+      'true',
+      'mounted UI target marks the wired request row selected',
+    );
+    clickSourceRequest();
+    await wait();
+    equal(
+      target!.querySelector('[data-relic="WorkRequestReducerBoard"]')?.getAttribute('data-selection'),
+      'none',
+      'mounted UI second click emits null and clears the target selection',
+    );
+    flushSync(() => click('[data-mount-view-exit]'));
+    flushSync(() => root.unmount());
+    container.remove();
+    clearHostWidgets();
+    registerRelicStubs();
+    logs.push(
+      'neon-03 mounted ui: real source click in SurfaceBuilder full view emits widget-event, wired target reacts, toggle clears; target DOM verified',
+    );
+  });
+
   return { allPassed: true, logs };
 }
