@@ -56,8 +56,13 @@ const SlotRendererMount: React.FC<{
 
   const bridge = React.useMemo(() => {
     if (!registry || !occupant.renderer) return undefined;
-    return new RendererSlotBridge(registry, occupant.renderer);
+    return new RendererSlotBridge(registry, occupant.renderer, occupant.widget.props);
   }, [registry, occupant.id, occupant.renderer?.adapterId, occupant.renderer?.kind]);
+
+  React.useEffect(() => {
+    if (!bridge) return;
+    bridge.update(occupant.widget.props ?? {});
+  }, [bridge, occupant.widget.props]);
 
   React.useEffect(() => {
     if (!bridge || !slot.effectiveEnvelope) return;

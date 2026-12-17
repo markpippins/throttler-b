@@ -62,8 +62,11 @@ export class RendererSlotHost {
     if (!adapter) return false;
 
     this.adapter = adapter;
-    this.props = props;
-    this.renderer = adapter.mount(container, props);
+    // A token set before mount travels in the mount props as well as through
+    // applyStateToken, so an adapter that keeps state per mount receives it.
+    const mountProps = this.token !== undefined ? { ...props, stateToken: this.token } : props;
+    this.props = mountProps;
+    this.renderer = adapter.mount(container, mountProps);
 
     // Re-apply a token set before mount so a late-attached surface is never uncoloured.
     if (this.token !== undefined) adapter.applyStateToken?.(this.token);
@@ -116,13 +119,34 @@ export class RendererSlotBridge {
    * token; a container swap must not silently drop the treatment it was told to carry.
    */
   private token?: EpistemicClaim;
+  /** Latest props, stored so an update before attach or a container swap is not lost. */
+  private props: Record<string, unknown>;
 
   constructor(
     registry: RendererAdapterRegistry,
     private readonly ref: RendererRef,
-    private readonly props: Record<string, unknown> = {},
+    initialProps: Record<string, unknown> = {},
   ) {
     this.host = new RendererSlotHost(registry);
+    this.props = { ...initialProps };
+  }
+
+  /**
+   * Shallow-merges changed occupant props and forwards them to the mounted renderer.
+   * Updates before attach (or while detached) are stored for the next mount. When the
+   * update does not carry a `stateToken`, the bridge's current token is preserved.
+   * Repeating an identical update is a no-op.
+   */
+  update(props: Record<string, unknown> = {}): void {
+    const merged: Record<string, unknown> = { ...this.props, ...props };
+    const carriesToken =
+      Object.prototype.hasOwnProperty.call(props, "stateToken") && props.stateToken !== undefined;
+    if (this.token !== undefined && !carriesToken) {
+      merged.stateToken = this.token;
+    }
+    if (sameProps(this.props, merged)) return;
+    this.props = merged;
+    if (this.host.isMounted) this.host.update(merged);
   }
 
   /**
@@ -164,6 +188,14 @@ export class RendererSlotBridge {
     this.host.dispose();
     this.container = undefined;
   }
+}
+
+function sameProps(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  const aKeys = Object.keys(a);
+  if (aKeys.length !== Object.keys(b).length) return false;
+  return aKeys.every(
+    (key) => Object.prototype.hasOwnProperty.call(b, key) && Object.is(a[key], b[key]),
+  );
 }
 
 /** `"react"` slots are occupied by components; this guards the imperative branch only. */

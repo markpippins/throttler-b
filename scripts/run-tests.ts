@@ -57,6 +57,7 @@ import { runRendererHostConformance as uiRendererHost } from '../widgets/surface
 import { runWidgetRegistryConformance as uiWidgetRegistry } from '../widgets/surface-ui/src/core/runtime/widgetRegistry.test.js';
 import { runSlotCompositionConformance as uiSlotComposition } from '../src/surface/tests/slotComposition.test.js';
 import { runCanvas2dAdapterConformance } from '../src/surface/tests/canvas2dAdapter.test.js';
+import { runSlotHostPropsDomConformance } from '../src/surface/tests/slotHostPropsDom.test.js';
 import { runAggregatePlatformVisualizerConformance } from '../src/surface/tests/aggregatePlatformVisualizer.test.js';
 import { runHierarchyNavigatorConformance } from '../src/surface/tests/hierarchyNavigator.test.js';
 import { runScd4DocumentInspectorConformance } from '../src/surface/tests/scd4DocumentInspector.test.js';
@@ -130,6 +131,7 @@ const SUITES: ReadonlyArray<{ name: string; run: Runnable }> = [
   { name: 'projection-core/widget-registry', run: pcWidgetRegistry },
   { name: 'surface/slot-composition', run: uiSlotComposition },
   { name: 'surface/canvas2d-adapter', run: runCanvas2dAdapterConformance },
+  { name: 'surface/slot-host-props-dom', run: runSlotHostPropsDomConformance },
   { name: 'surface/aggregate-platform-visualizer', run: runAggregatePlatformVisualizerConformance },
   { name: 'surface/hierarchy-navigator', run: runHierarchyNavigatorConformance },
   { name: 'surface/scd4-document-inspector', run: runScd4DocumentInspectorConformance },

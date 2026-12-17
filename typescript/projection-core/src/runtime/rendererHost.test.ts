@@ -31,6 +31,7 @@ interface StubSpy {
   disposes: number;
   tokens: EpistemicClaim[];
   lastContainer: unknown;
+  mountProps: Array<Record<string, unknown>>;
 }
 
 function stubAdapter(id: string, kind: "canvas2d" | "webgl", spy: StubSpy): RendererAdapter {
@@ -40,6 +41,7 @@ function stubAdapter(id: string, kind: "canvas2d" | "webgl", spy: StubSpy): Rend
     mount(container, props): ImperativeRenderer {
       spy.mounts += 1;
       spy.lastContainer = container;
+      spy.mountProps.push({ ...props });
       let props_ = props;
       return {
         update(next) {
@@ -61,7 +63,7 @@ function stubAdapter(id: string, kind: "canvas2d" | "webgl", spy: StubSpy): Rend
 export function runRendererHostConformance(): { allPassed: boolean; logs: string[] } {
   const logs: string[] = [];
   const registry = new RendererAdapterRegistry();
-  const spy: StubSpy = { mounts: 0, updates: [], disposes: 0, tokens: [], lastContainer: undefined };
+  const spy: StubSpy = { mounts: 0, updates: [], disposes: 0, tokens: [], lastContainer: undefined, mountProps: [] };
   registry.register(stubAdapter("r-webgl", "webgl", spy));
 
   // Kind mismatch is refused rather than mounting the wrong surface.
@@ -102,7 +104,7 @@ export function runRendererHostConformance(): { allPassed: boolean; logs: string
   equal(spy.disposes, 1, "dispose is idempotent");
 
   // A token set before mount is re-applied on mount, so a late surface is never uncoloured.
-  const lateSpy: StubSpy = { mounts: 0, updates: [], disposes: 0, tokens: [], lastContainer: undefined };
+  const lateSpy: StubSpy = { mounts: 0, updates: [], disposes: 0, tokens: [], lastContainer: undefined, mountProps: [] };
   const lateRegistry = new RendererAdapterRegistry();
   lateRegistry.register(stubAdapter("r-late", "canvas2d", lateSpy));
   const lateHost = new RendererSlotHost(lateRegistry);
@@ -111,7 +113,7 @@ export function runRendererHostConformance(): { allPassed: boolean; logs: string
   equal(lateSpy.tokens.join(","), "demo", "pre-mount token applied on mount");
 
   // ── Bridge: the React ref-callback path drives the same lifecycle ──
-  const bridgeSpy: StubSpy = { mounts: 0, updates: [], disposes: 0, tokens: [], lastContainer: undefined };
+  const bridgeSpy: StubSpy = { mounts: 0, updates: [], disposes: 0, tokens: [], lastContainer: undefined, mountProps: [] };
   const bridgeRegistry = new RendererAdapterRegistry();
   bridgeRegistry.register(stubAdapter("r-bridge", "webgl", bridgeSpy));
   const bridge = new RendererSlotBridge(
@@ -145,6 +147,42 @@ export function runRendererHostConformance(): { allPassed: boolean; logs: string
   equal(bridgeSpy.disposes, 2, "a new container disposes the previous occupancy");
   equal(bridgeSpy.mounts, 3, "a new container mounts the adapter for that node");
   equal(bridgeSpy.lastContainer, secondContainer, "the adapter receives the replacement node");
+
+  // ── Bridge update: merges props, preserves token, idempotent, updates future mounts ──
+  const updateSpy: StubSpy = { mounts: 0, updates: [], disposes: 0, tokens: [], lastContainer: undefined, mountProps: [] };
+  const updateRegistry = new RendererAdapterRegistry();
+  updateRegistry.register(stubAdapter("r-update", "canvas2d", updateSpy));
+  const updating = new RendererSlotBridge(
+    updateRegistry,
+    { adapterId: "r-update", kind: "canvas2d" },
+    { nodeCount: 2, label: "initial" },
+  );
+  updating.setStateToken("degraded");
+  updating.update({ nodeCount: 4 });
+  equal(updateSpy.mounts, 0, "pre-attach update does not mount");
+  equal(updating.attach(bridgeContainer), true, "bridge attaches after pre-attach update");
+  equal(updateSpy.mountProps[0]?.nodeCount, 4, "pre-attach update is used by the mount");
+  equal(updateSpy.mountProps[0]?.label, "initial", "mount keeps initial props not replaced by update");
+  equal(updateSpy.mountProps[0]?.stateToken, "degraded", "mount carries the preserved token");
+  updating.update({ label: "next" });
+  equal(updateSpy.updates.length, 1, "mounted update forwards once");
+  equal(updateSpy.updates[0]?.nodeCount, 4, "mounted update merges existing props");
+  equal(updateSpy.updates[0]?.label, "next", "mounted update carries the changed prop");
+  equal(updateSpy.updates[0]?.stateToken, "degraded", "mounted update preserves the token");
+  updating.update({ label: "next" });
+  equal(updateSpy.updates.length, 1, "identical update is a no-op");
+  updating.attach(null);
+  updating.update({ nodeCount: 8 });
+  equal(updateSpy.updates.length, 1, "update while detached does not forward");
+  equal(updateSpy.disposes, 1, "detach disposes the updated bridge");
+  updating.attach(secondContainer);
+  equal(updateSpy.mountProps[1]?.nodeCount, 8, "re-attach mounts with stored update");
+  equal(updateSpy.mountProps[1]?.stateToken, "degraded", "re-attach keeps the token");
+  updating.update({ stateToken: "live", nodeCount: 8 });
+  equal(updateSpy.updates.length, 2, "explicit token change forwards");
+  equal(updateSpy.updates[1]?.stateToken, "live", "explicit stateToken overrides the preserved token");
+  updating.dispose();
+  logs.push("bridge: update merges props, preserves token, is idempotent, and survives attach/detach");
 
   const unresolvedBridge = new RendererSlotBridge(bridgeRegistry, { adapterId: "r-bridge", kind: "canvas2d" });
   equal(unresolvedBridge.attach(bridgeContainer), false, "an unresolved ref does not mount");
