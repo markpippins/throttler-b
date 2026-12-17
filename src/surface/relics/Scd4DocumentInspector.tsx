@@ -478,8 +478,8 @@ export const Scd4DocumentInspector: React.FC<Scd4DocumentInspectorProps> = ({
   const tabRefs = React.useRef(new Map<Scd4TabId, HTMLButtonElement>());
 
   const changeTab = (id: Scd4TabId) => {
-    if (controlled) onTabChange?.(id);
-    else setInternalActive(id);
+    onTabChange?.(id);
+    if (!controlled) setInternalActive(id);
   };
 
   const focusTab = (id: Scd4TabId) => {
