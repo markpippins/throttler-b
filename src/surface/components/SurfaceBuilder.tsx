@@ -172,8 +172,8 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     setModel(next);
     store.save(next);
     setSurfaceDirty(dirty);
-    if (activeSurfaceKey !== null) {
-      const key = activeSurfaceKey;
+    const key = activeSurfaceKeyRef.current;
+    if (key !== null) {
       setSurfaceEntries((entries) =>
         entries.map((entry) =>
           entry.key === key ? { ...entry, model: next, dirty } : entry,
