@@ -25,7 +25,12 @@
  *   deterministic.
  */
 
-import { ViewSpecRuntime, type RuntimeView, type ViewSpec } from '@nexus/projection-core';
+import {
+  ViewSpecRuntime,
+  type RuntimeView,
+  type RuntimeWidget,
+  type ViewSpec,
+} from '@nexus/projection-core';
 import { SurfaceBuilderError } from './surfaceBuilderModel';
 import { createHostWidgetRegistry, disposeHostWidgets } from './hostWidgetSeam';
 import {
@@ -39,6 +44,131 @@ import type { SurfaceLayoutModel } from './surfaceLayoutModel';
 export interface MountBuilderSurfaceOptions {
   /** Persisted edges to validate and hydrate for this mounted view. */
   edges?: readonly WireEdge[];
+}
+
+const PRESSURE_SOURCES = ['ballerina', 'jenkins', 'sonarqube'] as const;
+const ENTITY_KINDS = ['system', 'service', 'server', 'deployment'] as const;
+const SCD4_TAB_IDS = [
+  'artifacts',
+  'architecture',
+  'readme',
+  'specification',
+  'reference-guide',
+  'notes',
+  'harvest_context',
+] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isScd4SystemDocument(value: unknown): boolean {
+  if (!isRecord(value) || !isRecord(value.system)) return false;
+  if (typeof value.system.id !== 'string' || typeof value.system.name !== 'string') return false;
+  if (value.tabs !== undefined && !Array.isArray(value.tabs)) return false;
+  if (value.artifacts !== undefined && !Array.isArray(value.artifacts)) return false;
+  return true;
+}
+
+/**
+ * Validates an incoming wiring payload for a mounted relic's declared input
+ * port and maps it to the relic's controlled prop. Invalid, missing, or
+ * unknown payloads return `undefined` (no-op). `{ clear: true }` resets the
+ * relic's wired prop; a valid `null` selection also clears selection.
+ */
+function incomingPropPatch(
+  widgetType: string,
+  port: string,
+  payload: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  if (!payload) return undefined;
+  if (payload.clear === true) {
+    switch (widgetType) {
+      case 'relic-hierarchy-navigator':
+      case 'relic-wr-reducer-board':
+      case 'relic-gestalt-pressure-tables':
+      case 'relic-aggregate-platform-visualizer':
+        return port === 'filter' ? { selection: null } : undefined;
+      case 'relic-scd4-document-inspector':
+        return port === 'document' ? { document: undefined, activeTabId: undefined } : undefined;
+      default:
+        return undefined;
+    }
+  }
+  switch (widgetType) {
+    case 'relic-hierarchy-navigator':
+    case 'relic-wr-reducer-board': {
+      if (port !== 'filter' || !Object.prototype.hasOwnProperty.call(payload, 'selection')) return undefined;
+      const selection = payload.selection;
+      if (selection === null || (typeof selection === 'string' && selection.length > 0)) {
+        return { selection };
+      }
+      return undefined;
+    }
+    case 'relic-gestalt-pressure-tables': {
+      if (port !== 'filter' || !Object.prototype.hasOwnProperty.call(payload, 'selection')) return undefined;
+      const selection = payload.selection;
+      if (selection === null) return { selection: null };
+      if (!isRecord(selection)) return undefined;
+      const { source, id } = selection;
+      if (
+        typeof source === 'string' &&
+        (PRESSURE_SOURCES as readonly string[]).includes(source) &&
+        typeof id === 'string' &&
+        id.length > 0
+      ) {
+        return { selection: { source, id } };
+      }
+      return undefined;
+    }
+    case 'relic-aggregate-platform-visualizer': {
+      if (port !== 'filter' || !Object.prototype.hasOwnProperty.call(payload, 'selection')) return undefined;
+      const selection = payload.selection;
+      if (selection === null) return { selection: null };
+      if (!isRecord(selection)) return undefined;
+      const { kind, id } = selection;
+      if (
+        typeof kind === 'string' &&
+        (ENTITY_KINDS as readonly string[]).includes(kind) &&
+        typeof id === 'string' &&
+        id.length > 0
+      ) {
+        return { selection: { kind, id } };
+      }
+      return undefined;
+    }
+    case 'relic-scd4-document-inspector': {
+      if (port !== 'document') return undefined;
+      const patch: Record<string, unknown> = {};
+      let hasPatch = false;
+      if (Object.prototype.hasOwnProperty.call(payload, 'document')) {
+        const document = payload.document;
+        if (document === null) {
+          patch.document = undefined;
+          hasPatch = true;
+        } else if (isScd4SystemDocument(document)) {
+          patch.document = document;
+          hasPatch = true;
+        }
+      }
+      if (Object.prototype.hasOwnProperty.call(payload, 'activeTabId')) {
+        const activeTabId = payload.activeTabId;
+        if (activeTabId === null || activeTabId === undefined) {
+          patch.activeTabId = undefined;
+          hasPatch = true;
+        } else if (
+          typeof activeTabId === 'string' &&
+          (SCD4_TAB_IDS as readonly string[]).includes(activeTabId)
+        ) {
+          patch.activeTabId = activeTabId;
+          hasPatch = true;
+        }
+      }
+      return hasPatch ? patch : undefined;
+    }
+    default:
+      return undefined;
+  }
 }
 
 export interface MountedBuilderSurface {
@@ -121,6 +251,27 @@ export function mountBuilderSurfaceView(
       roleByWidgetId.set(widget.id, widget.role);
     }
   }
+  const targetsByRole = new Map<
+    string,
+    { widget: RuntimeWidget; element: HTMLElement; widgetType: string }
+  >();
+  for (const widget of spec.widgets) {
+    if (typeof widget.role !== 'string' || widget.role.trim().length === 0) continue;
+    const runtimeWidget = view.widgets.get(widget.id);
+    if (!runtimeWidget) continue;
+    const node = [...view.layout.nodes.values()].find((candidate) => candidate.widgetId === widget.id);
+    if (!node?.element) continue;
+    targetsByRole.set(widget.role, {
+      widget: runtimeWidget,
+      element: node.element,
+      widgetType: widget.widget.type,
+    });
+  }
+  const propsByWidgetId = new Map<string, Record<string, unknown>>();
+  for (const { widget } of targetsByRole.values()) {
+    propsByWidgetId.set(widget.id, { ...widget.props });
+  }
+
   const bridgeCleanups: Array<() => void> = [];
   for (const node of view.layout.nodes.values()) {
     const roleId = roleByWidgetId.get(node.widgetId);
@@ -142,6 +293,25 @@ export function mountBuilderSurfaceView(
     bridgeCleanups.push(() => element.removeEventListener('widget-event', onWidgetEvent));
   }
 
+  const inputCleanups: Array<() => void> = [];
+  const registeredInputs = new Set<string>();
+  for (const edge of wiring.edges()) {
+    const target = targetsByRole.get(edge.toRoleId);
+    if (!target || typeof target.widget.impl.update !== 'function') continue;
+    const inputKey = `${edge.toRoleId}\u0000${edge.toPort}`;
+    if (registeredInputs.has(inputKey)) continue;
+    registeredInputs.add(inputKey);
+    const cleanup = wiring.registerInput(edge.toRoleId, edge.toPort, (payload) => {
+      const patch = incomingPropPatch(target.widgetType, edge.toPort, payload);
+      if (!patch) return;
+      const current = propsByWidgetId.get(target.widget.id) ?? { ...target.widget.props };
+      const next = { ...current, ...patch };
+      propsByWidgetId.set(target.widget.id, next);
+      target.widget.impl.update?.(next, target.element);
+    });
+    inputCleanups.push(cleanup);
+  }
+
   let destroyed = false;
   return {
     specId: spec.id,
@@ -154,6 +324,10 @@ export function mountBuilderSurfaceView(
       destroyed = true;
       for (const cleanup of bridgeCleanups) cleanup();
       bridgeCleanups.length = 0;
+      for (const cleanup of inputCleanups) cleanup();
+      inputCleanups.length = 0;
+      registeredInputs.clear();
+      propsByWidgetId.clear();
       wiring.dispose();
       disposeHostWidgets(container);
       runtime.destroy(spec.id);
