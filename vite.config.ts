@@ -18,6 +18,15 @@ export default defineConfig({
   // The feed plugin applies to the dev server only; it is absent from the
   // production build. Production feeds come from VITE_SURFACE_SRV_URL.
   plugins: [react(), surfaceFeedDevPlugin()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('SurfaceBuilder')) return 'surface-builder';
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
       '@nexus/solscript': path.resolve(__dirname, './typescript/solscript/src/index.ts'),

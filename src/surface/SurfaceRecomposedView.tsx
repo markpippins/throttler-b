@@ -34,7 +34,9 @@ import { RelicCard } from './components/RelicCard';
 import { GovernanceWorkbenchView } from './components/GovernanceWorkbenchView';
 import { OperatorPersonaPanel } from './components/OperatorPersonaPanel';
 import { ViewSpecStudioView } from './components/ViewSpecStudioView';
-import { SurfaceBuilder } from './components/SurfaceBuilder';
+const SurfaceBuilder = React.lazy(() =>
+  import('./components/SurfaceBuilder').then((mod) => ({ default: mod.SurfaceBuilder })),
+);
 import { previewLibrarySurface } from './core/surfaceLibrary';
 import { WidgetRegistryView } from './WidgetRegistryView';
 import type { GovernedDirector } from '../governance/director';
@@ -935,10 +937,22 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                   }}
                 />
                 {/* Phase 5 slice P5-B: palette + placement builder (deprecated studio stays for AST diffing). */}
-                <SurfaceBuilder
-                  /* P5-P: preview reads the stored bundle; it never opens or writes. */
-                  previewSurface={(id) => previewLibrarySurface(window.localStorage, id)}
-                />
+                <React.Suspense
+                  fallback={
+                    <div
+                      data-surface-builder-loading
+                      role="status"
+                      className="mt-5 rounded-xl border border-border/70 bg-surface/80 p-4 text-xs font-mono text-muted-foreground"
+                    >
+                      Loading Surface Builder…
+                    </div>
+                  }
+                >
+                  <SurfaceBuilder
+                    /* P5-P: preview reads the stored bundle; it never opens or writes. */
+                    previewSurface={(id) => previewLibrarySurface(window.localStorage, id)}
+                  />
+                </React.Suspense>
               </>
             )}
 

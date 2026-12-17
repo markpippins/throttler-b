@@ -33,6 +33,8 @@ import {
   type SurfaceLibraryPreview,
 } from '../core/surfaceLibrary';
 import type { SurfaceLayoutModel } from '../core/surfaceLayoutModel';
+import { SurfaceSessionPanel } from './SurfaceSessionPanel';
+import { SurfaceLibraryPanel } from './SurfaceLibraryPanel';
 import {
   draftSurfaceTarget,
   librarySurfaceTarget,
@@ -1271,241 +1273,35 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
         )}
       </section>
 
-      <section data-surface-session aria-label="Open surfaces" className="space-y-2">
-        <h3 className="text-sm font-bold text-foreground">Open surfaces — session editing (item 5)</h3>
-        <p className="text-[11px] text-muted-foreground">
-          Surfaces opened, saved or copied in this session stay editable side by side. Switching
-          keeps each surface model and its unsaved edits in memory; only Save changes and Save as
-          new write browser storage. Helpers receive the active surface target, never a tab.
-        </p>
-        {surfaceEntries.length > 0 || activeSurfaceKey !== null ? (
-          <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Open surfaces">
-            {surfaceEntries.map((entry) => (
-              <button
-                key={entry.key}
-                type="button"
-                role="tab"
-                aria-selected={entry.key === activeSurfaceKey}
-                data-surface-session-open={entry.key}
-                data-surface-session-kind={entry.kind}
-                data-surface-session-active={entry.key === activeSurfaceKey ? 'true' : 'false'}
-                data-surface-session-dirty={entry.dirty ? 'true' : 'false'}
-                onClick={() => switchSurfaceSessionEntry(entry.key)}
-                className={
-                  entry.key === activeSurfaceKey
-                    ? 'rounded-md border border-primary/40 bg-primary/10 px-2 py-1 text-xs font-semibold text-primary'
-                    : 'rounded-md border border-border/60 bg-muted/20 px-2 py-1 text-xs font-semibold text-foreground hover:border-primary/40'
-                }
-              >
-                {entry.name}
-                {entry.dirty ? ' • unsaved' : ''}
-              </button>
-            ))}
-            <button
-              type="button"
-              data-surface-session-duplicate
-              disabled={activeSurfaceKey === null}
-              onClick={duplicateOpenSurfaceInSession}
-              className="rounded-md border border-border/60 bg-muted/20 px-2 py-1 text-xs font-semibold text-foreground hover:border-primary/40 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              Duplicate open surface
-            </button>
-          </div>
-        ) : (
-          <p data-surface-session-empty className="text-[11px] text-muted-foreground">
-            No library surface is open yet — the seeded canvas is the active draft.
-          </p>
-        )}
-      </section>
+      <SurfaceSessionPanel
+        surfaceEntries={surfaceEntries}
+        activeSurfaceKey={activeSurfaceKey}
+        onSwitchEntry={switchSurfaceSessionEntry}
+        onDuplicateActive={duplicateOpenSurfaceInSession}
+      />
 
-      <section data-surface-library aria-label="Named surface library" className="space-y-2">
-        <h3 className="text-sm font-bold text-foreground">Surface library — named surfaces in browser storage (P5-J)</h3>
-        <p className="text-[11px] text-muted-foreground">
-          Each name stores its own compiled ViewSpec and DesignIR as a P5-E bundle. Saving compiles
-          the current canvas and refuses an incomplete mount; opening a name re-runs the same
-          verified restore (complete mount, DesignIR validation, host pin, drift check). The
-          single-slot save/load below still works unchanged.
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            data-library-name
-            aria-label="Surface name"
-            value={libraryName}
-            onChange={(event) => setLibraryName(event.target.value)}
-            placeholder="Surface name"
-            className="rounded-md border border-border/60 bg-muted/20 px-2 py-1 text-xs text-foreground"
-          />
-          <button
-            type="button"
-            data-library-save
-            onClick={saveLibrarySurface}
-            className="px-2.5 py-1.5 rounded-md bg-primary/10 border border-primary/20 text-primary text-xs font-semibold hover:bg-primary/20"
-          >
-            Save as new surface
-          </button>
-          <button
-            type="button"
-            data-library-save-edits
-            disabled={activeLibraryId === null}
-            onClick={saveActiveLibraryEdits}
-            className="px-2.5 py-1.5 rounded-md bg-primary/10 border border-primary/20 text-primary text-xs font-semibold hover:bg-primary/20 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            Save changes
-          </button>
-          <button
-            type="button"
-            data-library-rename
-            disabled={activeLibraryId === null}
-            onClick={renameActiveLibrarySurface}
-            className="px-2.5 py-1.5 rounded-md bg-primary/10 border border-primary/20 text-primary text-xs font-semibold hover:bg-primary/20 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            Rename active
-          </button>
-          <span data-library-active className="text-[10px] font-mono text-muted-foreground">
-            active: {activeLibraryId ?? 'none'}
-          </span>
-        </div>
-        {libraryEntries.length === 0 ? (
-          <p data-library-empty className="text-[11px] text-muted-foreground">
-            No named surfaces yet — the canvas above is the seeded default.
-          </p>
-        ) : (
-          <ul data-library-list className="space-y-1">
-            {libraryEntries.map((entry) => (
-              <li
-                key={entry.id}
-                data-library-entry={entry.id}
-                data-library-entry-name={entry.name}
-                data-library-entry-active={entry.id === activeLibraryId ? 'true' : 'false'}
-                className="flex flex-wrap items-center gap-2 rounded-md border border-border/60 bg-muted/20 px-2 py-1"
-              >
-                <button
-                  type="button"
-                  data-library-open={entry.id}
-                  onClick={() => openLibrarySurface(entry.id)}
-                  className="text-xs font-semibold text-foreground hover:text-primary"
-                >
-                  {entry.name}
-                </button>
-                <span className="text-[10px] font-mono text-muted-foreground">
-                  {entry.bundle.viewSpec.widgets.length} widget(s) · saved {entry.savedAt}
-                </span>
-                <button
-                  type="button"
-                  data-library-move-up={entry.id}
-                  onClick={() => moveLibraryEntry(entry.id, 'up')}
-                  aria-label={`Move ${entry.name} up`}
-                  className="text-[11px] font-mono text-muted-foreground hover:text-primary"
-                >
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  data-library-move-down={entry.id}
-                  onClick={() => moveLibraryEntry(entry.id, 'down')}
-                  aria-label={`Move ${entry.name} down`}
-                  className="text-[11px] font-mono text-muted-foreground hover:text-primary"
-                >
-                  ↓
-                </button>
-                <button
-                  type="button"
-                  data-library-duplicate={entry.id}
-                  onClick={() => copyLibrarySurface(entry.id)}
-                  className="text-[10px] font-semibold text-foreground hover:text-primary"
-                >
-                  Duplicate
-                </button>
-                <button
-                  type="button"
-                  data-library-export={entry.id}
-                  onClick={() => exportLibraryEntry(entry.id)}
-                  className="text-[10px] font-semibold text-foreground hover:text-primary"
-                >
-                  Export
-                </button>
-                {previewSurface ? (
-                  <button
-                    type="button"
-                    data-library-preview={entry.id}
-                    onClick={() => previewLibraryEntry(entry.id)}
-                    className="text-[10px] font-semibold text-foreground hover:text-primary"
-                  >
-                    Preview
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  data-library-delete={entry.id}
-                  onClick={() => removeLibrarySurface(entry.id)}
-                  className="ml-auto text-[10px] font-semibold text-red-600 dark:text-red-400 hover:underline"
-                >
-                  Delete
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="space-y-1">
-          <textarea
-            data-library-import
-            aria-label="Surface export or import JSON"
-            value={importText}
-            onChange={(event) => setImportText(event.target.value)}
-            placeholder="Export a surface, or paste exported JSON here to import it"
-            rows={3}
-            className="w-full rounded-md border border-border/60 bg-muted/20 px-2 py-1 text-[11px] font-mono text-foreground"
-          />
-          <button
-            type="button"
-            data-library-import-run
-            onClick={importLibraryEntry}
-            className="px-2.5 py-1.5 rounded-md bg-primary/10 border border-primary/20 text-primary text-xs font-semibold hover:bg-primary/20"
-          >
-            Import surface
-          </button>
-        </div>
-        {previewStatus !== null && (
-          <p role="status" data-library-preview-status className="text-xs font-semibold text-muted-foreground">
-            {previewStatus}
-          </p>
-        )}
-        {preview !== null && (
-          <div
-            data-library-preview-panel={preview.id}
-            aria-label={`Preview of ${preview.name}`}
-            className="space-y-1 rounded-lg border border-border/60 bg-muted/20 p-2.5"
-          >
-            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
-              <span className="font-semibold text-foreground">{preview.name}</span>
-              <span className="text-muted-foreground">
-                {preview.widgetCount} widget(s) · {preview.nodeCount} node(s) · {preview.roleCount}{' '}
-                role(s)
-              </span>
-              <span className="text-muted-foreground">saved {preview.savedAt}</span>
-            </div>
-            <ul className="space-y-0.5">
-              {preview.widgets.map((widget) => (
-                <li
-                  key={widget.id}
-                  data-preview-widget={widget.id}
-                  className="text-[11px] font-mono text-foreground"
-                >
-                  {widget.id} → {widget.type}
-                </li>
-              ))}
-            </ul>
-            <p className="text-[10px] text-muted-foreground">
-              Read-only preview of the saved bundle — nothing was opened or changed.
-            </p>
-          </div>
-        )}
-        {libraryStatus !== null && (
-          <p role="status" data-library-status className="text-xs font-semibold text-muted-foreground">
-            {libraryStatus}
-          </p>
-        )}
-      </section>
+      <SurfaceLibraryPanel
+        libraryEntries={libraryEntries}
+        libraryName={libraryName}
+        onLibraryNameChange={setLibraryName}
+        activeLibraryId={activeLibraryId}
+        onSaveNew={saveLibrarySurface}
+        onSaveEdits={saveActiveLibraryEdits}
+        onRenameActive={renameActiveLibrarySurface}
+        onOpen={openLibrarySurface}
+        onMove={moveLibraryEntry}
+        onDuplicate={copyLibrarySurface}
+        onExport={exportLibraryEntry}
+        onDelete={removeLibrarySurface}
+        canPreview={previewSurface !== undefined}
+        onPreview={previewLibraryEntry}
+        importText={importText}
+        onImportTextChange={setImportText}
+        onImport={importLibraryEntry}
+        preview={preview}
+        previewStatus={previewStatus}
+        libraryStatus={libraryStatus}
+      />
 
       <section data-viewspec-persistence aria-label="ViewSpec JSON persistence" className="space-y-2">
         <h3 className="text-sm font-bold text-foreground">ViewSpec JSON — browser-local save/load (P5-E)</h3>

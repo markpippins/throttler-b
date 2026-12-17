@@ -1603,5 +1603,35 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
     );
   });
 
+  // ── Neon-04: lazy viewspec tab renders the extracted builder panels. ──
+  await withDom(async (window) => {
+    const document = window.document as unknown as Document;
+    const storage = window.localStorage;
+    storage.clear();
+    const palette = buildBuilderPalette(widgetAbsorptionService.getHarvestedWidgets());
+    const lazyModel = placeRelic(seedBuilderSurface(), 'relic-wr-reducer-board', 'main', palette);
+    saveSurfaceToLibrary(storage as unknown as Parameters<typeof saveSurfaceToLibrary>[0], 'Lazy Board', lazyModel);
+    const { createRoot } = await import('react-dom/client');
+    const { flushSync } = await import('react-dom');
+    const { SurfaceRecomposedView } = await import('../SurfaceRecomposedView');
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    flushSync(() => root.render(createElement(SurfaceRecomposedView, { activeTab: 'viewspec' })));
+    for (let tick = 0; tick < 50; tick += 1) {
+      if (container.querySelector('[data-surface-builder]') !== null) break;
+      await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    }
+    ok(container.querySelector('[data-surface-builder]') !== null, 'lazy viewspec tab renders SurfaceBuilder after Suspense');
+    ok(container.querySelector('[data-surface-session]') !== null, 'extracted session panel keeps its marker');
+    ok(container.querySelector('[data-surface-library]') !== null, 'extracted library panel keeps its marker');
+    ok(container.querySelector('[data-library-list]') !== null, 'extracted library list keeps its marker');
+    ok(container.querySelector('[data-library-entry="lazy-board"]') !== null, 'extracted library entry keeps its marker');
+    flushSync(() => root.unmount());
+    container.remove();
+    storage.clear();
+    logs.push('neon-04 lazy viewspec: SurfaceRecomposedView lazy-loads SurfaceBuilder; session and library panel markers intact');
+  });
+
   return { allPassed: true, logs };
 }
