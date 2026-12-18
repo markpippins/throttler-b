@@ -502,7 +502,7 @@ export const App: React.FC = () => {
       if (path.length === 2 && path[1] === 'surface-ui') {
         return [
           { name: 'relics', type: 'folder' },
-          { name: 'viewspec', type: 'folder' },
+          { name: 'surface-builder', type: 'folder' },
           { name: 'governance', type: 'folder' },
           { name: 'vfs-projection', type: 'folder' },
         ];

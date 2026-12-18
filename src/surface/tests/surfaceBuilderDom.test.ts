@@ -51,7 +51,6 @@ import {
   saveBuilderViewSpec,
   seedBuilderSurface,
   SurfaceBuilderError,
-  SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY,
 } from '../core/surfaceBuilderModel';
 import { wireEdgeId, type WireEdge } from '../core/surfaceEventWiring';
 import {
@@ -463,8 +462,7 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
     equal(container.querySelectorAll('[data-placed-role]').length, placedBefore, 'a refused edit changes nothing');
     logs.push('p5-d dom: JSON edit applies to canvas + provenance recompiles; invalid JSON refused without mutation');
 
-    // ── P5-E: ViewSpec JSON save/load in browser-local storage ──
-    window.localStorage.clear();
+    // ── P5-E persistence UI is retired; compiled mount plan and JSON remain ──
     ok(container.querySelector('[data-mount-plan]') !== null, 'the compiled mount plan renders');
     ok(
       container.querySelector('[data-mount-status="complete"]') !== null,
@@ -475,58 +473,19 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
       'the mount plan lists every authored role pinned to a widget type',
     );
     ok(container.querySelector('[data-viewspec-json]') !== null, 'the compiled ViewSpec JSON renders');
-
-    const placedBeforeSave = container.querySelectorAll('[data-placed-role]').length;
-    flushSync(() => click('[data-viewspec-save]'));
-    ok(
-      (container.querySelector('[data-viewspec-status]')?.textContent ?? '').includes('Saved'),
-      'save reports success in-page',
-    );
-    const storedRaw = window.localStorage.getItem(SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY);
-    ok(storedRaw !== null, 'save writes to browser-local storage');
-    const stored = JSON.parse(storedRaw!) as {
-      designIR?: unknown;
-      viewSpec?: { widgets?: unknown[]; layout?: { nodes?: unknown[] } };
-    };
-    ok(Array.isArray(stored.viewSpec?.widgets), 'the saved bundle carries the compiled ViewSpec JSON');
-    ok(stored.designIR !== undefined, 'the saved bundle carries the authored DesignIR');
-
-    // Mutate the canvas after the save; load must restore the saved surface.
-    flushSync(() => click('[data-builder-region="main"]'));
-    flushSync(() => click('[data-palette-entry="relic-scd4-document-inspector"]'));
-    equal(
-      container.querySelectorAll('[data-placed-role]').length,
-      placedBeforeSave + 1,
-      'a placement after the save changes the canvas',
-    );
-    flushSync(() => click('[data-viewspec-load]'));
-    equal(
-      container.querySelectorAll('[data-placed-role]').length,
-      placedBeforeSave,
-      'load restores the saved canvas from the saved DesignIR',
-    );
-    ok(
-      (container.querySelector('[data-viewspec-status]')?.textContent ?? '').includes('Loaded'),
-      'load reports success in-page',
-    );
-
-    // A saved ViewSpec that names an unregistered widget is refused, not mounted.
-    const tampered = JSON.parse(storedRaw!) as { viewSpec: { widgets: Array<{ widget: { type: string } }> } };
-    tampered.viewSpec.widgets[0]!.widget.type = 'NoSuchWidgetType';
-    window.localStorage.setItem(SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY, JSON.stringify(tampered));
-    const placedBeforeTamperedLoad = container.querySelectorAll('[data-placed-role]').length;
-    flushSync(() => click('[data-viewspec-load]'));
-    ok(
-      (container.querySelector('[data-viewspec-status]')?.textContent ?? '').includes('refused'),
-      'an incomplete saved ViewSpec is refused in-page',
-    );
-    equal(
-      container.querySelectorAll('[data-placed-role]').length,
-      placedBeforeTamperedLoad,
-      'a refused load changes nothing',
-    );
+    for (const selector of [
+      '[data-viewspec-persistence]',
+      '[data-viewspec-save]',
+      '[data-viewspec-load]',
+      '[data-viewspec-status]',
+    ]) {
+      ok(
+        container.querySelector(selector) === null,
+        `the retired P5-E persistence control is absent: ${selector}`,
+      );
+    }
     logs.push(
-      'p5-e dom: ViewSpec JSON saves and loads from browser-local storage; an incomplete saved mount is refused without mutation',
+      'p5-e retired dom: legacy single-slot persistence controls are absent; mount plan and compiled ViewSpec JSON remain',
     );
 
     // ── P5-F: Mount as Full View through the public ViewSpecRuntime ──
@@ -599,6 +558,12 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
     flushSync(() => click('[data-mount-view-exit]'));
     equal(container.querySelector('[data-mount-view]'), null, 'the second exit closes cleanly');
 
+    const tampered = {
+      viewSpec: JSON.parse(
+        container.querySelector('[data-viewspec-json]')?.textContent ?? '{}',
+      ) as { widgets: Array<{ widget: { type: string } }> },
+    };
+    tampered.viewSpec.widgets[0]!.widget.type = 'NoSuchWidgetType';
     const detached = document.createElement('div');
     throwsCode(
       () =>
@@ -1397,9 +1362,6 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
     // A same-cycle switch + commit lands the new model on the newly active entry.
     {
       seedLibrary();
-      let loaded = seedBuilderSurface();
-      loaded = placeRelic(loaded, 'relic-scd4-document-inspector', 'main', palette);
-      saveBuilderViewSpec(loaded, storage, '2026-12-16T03:02:00.000Z');
       const { root, container } = await mount();
       equal(activeSession(), 'library:alpha-board', 'commit-key: starts on Alpha');
       equal(
@@ -1407,11 +1369,11 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
         2,
         'commit-key: Alpha starts with two placements',
       );
-      // Switch to Beta and load the saved ViewSpec in one batch. commitActiveModel
+      // Switch to Beta and commit a split in one batch. commitActiveModel
       // must write to the newly active Beta entry, not the stale Alpha state.
       flushSync(() => {
         click('[data-library-open="beta-board"]');
-        click('[data-viewspec-load]');
+        click('[data-split-columns]');
       });
       await tick();
       equal(activeSession(), 'library:beta-board', 'commit-key: Beta becomes active');
@@ -1419,12 +1381,16 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
         document
           .querySelector(`[data-surface-session-open="${key}"]`)
           ?.getAttribute('data-surface-session-dirty') ?? '';
-      equal(sessionDirty('library:beta-board'), 'true', 'commit-key: Beta is dirty after load commit');
+      equal(sessionDirty('library:beta-board'), 'true', 'commit-key: Beta is dirty after split commit');
       equal(sessionDirty('library:alpha-board'), 'false', 'commit-key: Alpha stays clean');
+      ok(
+        document.querySelector('[data-region-grid]') !== null,
+        'commit-key: split commit is active on Beta',
+      );
       equal(
         document.querySelectorAll('[data-placed-role]').length,
-        1,
-        'commit-key: loaded model is active',
+        2,
+        'commit-key: Beta keeps its own two placements',
       );
       flushSync(() => click('[data-surface-session-open="library:alpha-board"]'));
       await tick();
@@ -1433,12 +1399,20 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
         2,
         'commit-key: Alpha keeps its own model',
       );
+      ok(
+        document.querySelector('[data-region-grid]') === null,
+        'commit-key: Alpha does not inherit Beta split',
+      );
       flushSync(() => click('[data-surface-session-open="library:beta-board"]'));
       await tick();
       equal(
         document.querySelectorAll('[data-placed-role]').length,
-        1,
-        'commit-key: Beta keeps the committed loaded model',
+        2,
+        'commit-key: Beta keeps its committed model',
+      );
+      ok(
+        document.querySelector('[data-region-grid]') !== null,
+        'commit-key: Beta split survives the round trip',
       );
       flushSync(() => root.unmount());
       container.remove();
@@ -1502,33 +1476,34 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
       storage.clear();
     }
 
-    // Save ViewSpec JSON stores edges; Load saved ViewSpec hydrates them.
+    // Save changes stores Alpha's edge; reopening the named library entry hydrates it.
     {
       seedLibrary();
       const { root, container } = await mount();
       connectEdge('role-relic-wr-reducer-board', 'role-relic-gestalt-pressure-tables');
-      equal(edgeIds().join(','), edgeA, 'viewspec persist: Alpha has its edge');
-      flushSync(() => click('[data-viewspec-save]'));
+      equal(edgeIds().join(','), edgeA, 'library edge: Alpha has its edge');
+      flushSync(() => click('[data-library-save-edits]'));
+      await tick();
       flushSync(() => click('[data-library-open="beta-board"]'));
       await tick();
-      equal(edgeIds().length, 0, 'viewspec persist: Beta starts with no edges');
-      flushSync(() => click('[data-viewspec-load]'));
+      equal(edgeIds().length, 0, 'library edge: Beta starts with no edges');
+      flushSync(() => click('[data-library-open="alpha-board"]'));
       await tick();
-      equal(edgeIds().join(','), edgeA, 'viewspec persist: Load saved ViewSpec hydrates its edge');
+      equal(edgeIds().join(','), edgeA, 'library edge: reopening Alpha hydrates its saved edge');
       equal(
         document.querySelectorAll('[data-placed-role]').length,
         2,
-        'viewspec persist: loaded model carries both roles',
+        'library edge: reopened Alpha carries both roles',
       );
       flushSync(() => click('[data-wire-publish]'));
-      equal(deliveries().length, 1, 'viewspec persist: the hydrated edge publishes');
+      equal(deliveries().length, 1, 'library edge: the hydrated edge publishes');
       flushSync(() => root.unmount());
       container.remove();
       storage.clear();
     }
 
     logs.push(
-      'per-surface wiring dom: switch isolation, edit pruning, duplicate/save-as-new edge carry and dirty state, edge removal, delete cleanup, LIBRARY_NOT_FOUND switch cleanup, openLibrarySurface LIBRARY_NOT_FOUND stale cleanup, same-cycle switch+commit active key, persisted edges across save/remount and ViewSpec save/load',
+      'per-surface wiring dom: switch isolation, edit pruning, duplicate/save-as-new edge carry and dirty state, edge removal, delete cleanup, LIBRARY_NOT_FOUND switch cleanup, openLibrarySurface LIBRARY_NOT_FOUND stale cleanup, same-cycle switch+commit active key, persisted edges across save/remount and named-library reopen hydration',
     );
   });
 
@@ -1636,7 +1611,7 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
     );
   });
 
-  // ── Neon-04: lazy viewspec tab renders the extracted builder panels. ──
+  // ── Surface Builder tab: lazy builder replaces the retired ViewSpec Switchboard. ──
   await withDom(async (window) => {
     const document = window.document as unknown as Document;
     const storage = window.localStorage;
@@ -1650,20 +1625,33 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
-    flushSync(() => root.render(createElement(SurfaceRecomposedView, { activeTab: 'viewspec' })));
+    flushSync(() => root.render(createElement(SurfaceRecomposedView, { activeTab: 'surface-builder' })));
     for (let tick = 0; tick < 50; tick += 1) {
       if (container.querySelector('[data-surface-builder]') !== null) break;
       await new Promise<void>((resolve) => setTimeout(resolve, 10));
     }
-    ok(container.querySelector('[data-surface-builder]') !== null, 'lazy viewspec tab renders SurfaceBuilder after Suspense');
+    ok(container.querySelector('[data-surface-builder]') !== null, 'Surface Builder tab renders SurfaceBuilder after Suspense');
     ok(container.querySelector('[data-surface-session]') !== null, 'extracted session panel keeps its marker');
     ok(container.querySelector('[data-surface-library]') !== null, 'extracted library panel keeps its marker');
     ok(container.querySelector('[data-library-list]') !== null, 'extracted library list keeps its marker');
     ok(container.querySelector('[data-library-entry="lazy-board"]') !== null, 'extracted library entry keeps its marker');
+    ok(container.querySelector('[data-viewspec-persistence]') === null, 'retired P5-E persistence section is absent');
+    ok(
+      container.querySelector('[data-testid="viewspec-studio-deprecation-banner"]') === null,
+      'retired ViewSpec studio banner is absent',
+    );
+    ok(
+      !(container.textContent ?? '').includes('ViewSpec Switchboard'),
+      'retired ViewSpec Switchboard tab label is absent',
+    );
+    ok(
+      container.textContent?.includes('Surface Builder') ?? false,
+      'supported Surface Builder tab label is present',
+    );
     flushSync(() => root.unmount());
     container.remove();
     storage.clear();
-    logs.push('neon-04 lazy viewspec: SurfaceRecomposedView lazy-loads SurfaceBuilder; session and library panel markers intact');
+    logs.push('surface-builder tab: SurfaceRecomposedView lazy-loads SurfaceBuilder; legacy studio/P5-E UI absent; session and library panel markers intact');
   });
 
   // ── Neon-05: per-region grid-split builder control ──

@@ -57,7 +57,7 @@ export interface OntologicalSpaceNode {
 export type SurfaceRecomposedTab =
   | 'unified-toolspace'
   | 'relics'
-  | 'viewspec'
+  | 'surface-builder'
   | 'governance'
   | 'vfs-projection'
   | 'registry';
