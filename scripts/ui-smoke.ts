@@ -10,7 +10,7 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -111,6 +111,24 @@ async function startPreview(): Promise<{ child: ChildProcess; url: string }> {
     cssLinkMatch !== null && /\/assets\/index-[A-Za-z0-9_-]+\.css$/.test(cssLinkMatch[1]),
     `dist/index.html does not link the hashed built CSS asset: ${String(cssLinkMatch?.[1])}`,
   );
+  const distAssets = path.join(ROOT, 'dist', 'assets');
+  assert(
+    existsSync(distAssets),
+    'dist/assets is missing; run `bun run build` before `bun run smoke`.',
+  );
+  const jsAssets = readdirSync(distAssets).filter((file) => file.endsWith('.js'));
+  assert(jsAssets.length > 0, 'no built JS asset found in dist/assets');
+  for (const asset of jsAssets) {
+    const content = readFileSync(path.join(distAssets, asset), 'utf8');
+    assert(
+      !content.includes('VITE_SURFACE_SRV_AUTH_TOKEN'),
+      `built asset ${asset} references VITE_SURFACE_SRV_AUTH_TOKEN`,
+    );
+    assert(
+      !/Bearer\s+\$\{/.test(content),
+      `built asset ${asset} embeds a bearer-token template`,
+    );
+  }
   const viteBin = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
   if (!existsSync(viteBin)) {
     throw new Error('vite binary is missing; run `bun install --frozen-lockfile` first.');
@@ -692,6 +710,7 @@ async function main(): Promise<void> {
   console.log('[ui-smoke] starting production preview of dist...');
   const preview = await startPreview();
   console.log(`[ui-smoke] preview ready at ${preview.url}`);
+  console.log('  PASS  built assets contain no client auth token env reference');
 
   let browser: Browser | undefined;
   let failure: unknown = null;

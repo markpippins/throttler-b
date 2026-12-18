@@ -33,9 +33,10 @@
  *   `AUTH_REQUIRED`, 404 `FEED_NOT_FOUND`, another non-2xx
  *   `SERVICE_UNAVAILABLE`, a transport throw `NETWORK_ERROR`, and an abort is
  *   rethrown unchanged.
- * - Base URL and token come from `VITE_SURFACE_SRV_URL` and
- *   `VITE_SURFACE_SRV_AUTH_TOKEN`, exactly as the save path; with no URL the
- *   call is same-origin.
+ * - Base URL comes from `VITE_SURFACE_SRV_URL`, exactly as the save path;
+ *   with no URL the call is same-origin. The client never reads
+ *   `VITE_SURFACE_SRV_AUTH_TOKEN` and sends no bearer header; auth comes from
+ *   same-origin session credentials or an external proxy.
  * - `refresh()` applies a response only if its sequence is newer than the last
  *   applied one, so an older response cannot overwrite a newer one.
  *   `startPolling` replaces the whole payload every 15 s and `stop()` aborts
@@ -143,7 +144,6 @@ export interface SurfaceFeedResult<K extends SurfaceFeedKind> extends SurfaceFee
 export interface SurfaceFeedConfig {
   /** Absolute base URL with no trailing slash, or '' for same-origin. */
   baseUrl: string;
-  token?: string;
 }
 
 export interface SurfaceFeedRequest {
@@ -176,14 +176,16 @@ export function resolveSurfaceFeedConfig(
 ): SurfaceFeedConfig {
   const raw = env.VITE_SURFACE_SRV_URL;
   const baseUrl = typeof raw === 'string' ? raw.trim().replace(/\/+$/, '') : '';
-  const rawToken = env.VITE_SURFACE_SRV_AUTH_TOKEN;
-  const token = typeof rawToken === 'string' ? rawToken.trim() : '';
-  return token.length > 0 ? { baseUrl, token } : { baseUrl };
+  return { baseUrl };
 }
 
 function readEnv(): Record<string, string | undefined> {
   try {
-    return (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
+    // Read only the URL property so Vite never serialises the whole env object
+    // (which could otherwise inline a deployment-supplied auth token).
+    const url = (import.meta as unknown as { env: { VITE_SURFACE_SRV_URL?: string } }).env
+      .VITE_SURFACE_SRV_URL;
+    return typeof url === 'string' ? { VITE_SURFACE_SRV_URL: url } : {};
   } catch {
     return {};
   }
@@ -216,6 +218,7 @@ export function createSurfaceFeedFetchTransport(
       method: request.method,
       headers: request.headers,
       signal: request.signal,
+      credentials: 'same-origin',
     });
     return { status: response.status, statusText: response.statusText, body: await response.text() };
   };
@@ -878,7 +881,7 @@ function httpRefusal(url: string, response: SurfaceFeedResponse): SurfaceFeedErr
   if (status === 401) {
     return new SurfaceFeedError(
       'AUTH_REQUIRED',
-      `[SurfaceFeed] GET ${url} returned 401${suffix}: a bearer token is required`,
+      `[SurfaceFeed] GET ${url} returned 401${suffix}: authentication is required`,
       status,
     );
   }
@@ -916,7 +919,6 @@ export async function fetchSurfaceFeed<K extends SurfaceFeedKind>(
   const transport = options.transport ?? createSurfaceFeedFetchTransport();
   const url = surfaceFeedUrl(config, kind);
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (config.token) headers.Authorization = `Bearer ${config.token}`;
 
   let response: SurfaceFeedResponse;
   try {
