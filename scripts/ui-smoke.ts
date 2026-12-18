@@ -1,0 +1,381 @@
+/**
+ * Headless browser smoke test for the main Unified Canvas and SurfaceBuilder paths.
+ *
+ * Serves the production build (`dist`) with `vite preview` on a free localhost port,
+ * drives a fresh Chromium context through the two primary user paths, and shuts the
+ * preview process tree down on every exit path. Run `bun run build` first.
+ *
+ * Set SMOKE_CHROMIUM_PATH to use a system browser locally (for example
+ * `/usr/bin/chromium`); CI uses the Playwright-bundled Chromium.
+ */
+
+import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { chromium, type Browser, type Page } from 'playwright';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PREVIEW_READY_TIMEOUT_MS = 30_000;
+const ACTION_TIMEOUT_MS = 20_000;
+const LAZY_BUILDER_TIMEOUT_MS = 30_000;
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message);
+}
+
+function getFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        server.close();
+        reject(new Error('could not allocate a free localhost port'));
+        return;
+      }
+      const { port } = address;
+      server.close((error) => {
+        if (error) reject(error);
+        else resolve(port);
+      });
+    });
+  });
+}
+
+function hasExited(child: ChildProcess): boolean {
+  return child.exitCode !== null || child.signalCode !== null;
+}
+
+function waitForExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
+  if (hasExited(child)) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (exited: boolean): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.off('exit', onExit);
+      resolve(exited);
+    };
+    const onExit = (): void => finish(true);
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    child.once('exit', onExit);
+  });
+}
+
+async function stopPreview(child: ChildProcess): Promise<void> {
+  if (hasExited(child)) return;
+  const pid = child.pid;
+  const signalTree = (signal: 'SIGTERM' | 'SIGKILL'): void => {
+    if (pid !== undefined) {
+      try {
+        process.kill(-pid, signal);
+        return;
+      } catch {
+        // Fall through to the direct child handle if the process group is already gone.
+      }
+    }
+    try {
+      child.kill(signal);
+    } catch {
+      // The process may have exited between the check and the signal.
+    }
+  };
+
+  signalTree('SIGTERM');
+  if (await waitForExit(child, 5_000)) return;
+
+  signalTree('SIGKILL');
+  if (!(await waitForExit(child, 5_000))) {
+    throw new Error('vite preview process tree did not shut down');
+  }
+}
+
+async function startPreview(): Promise<{ child: ChildProcess; url: string }> {
+  const distIndex = path.join(ROOT, 'dist', 'index.html');
+  if (!existsSync(distIndex)) {
+    throw new Error('dist/index.html is missing; run `bun run build` before `bun run smoke`.');
+  }
+  const viteBin = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
+  if (!existsSync(viteBin)) {
+    throw new Error('vite binary is missing; run `bun install --frozen-lockfile` first.');
+  }
+
+  const port = await getFreePort();
+  const url = `http://127.0.0.1:${port}/`;
+  let output = '';
+  let spawnError: Error | null = null;
+  let exitNote: string | null = null;
+
+  const child = spawn(
+    process.execPath,
+    [viteBin, 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    {
+      cwd: ROOT,
+      env: { ...process.env, PORT: String(port) },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: true,
+    },
+  );
+  const appendOutput = (chunk: Buffer): void => {
+    output = (output + chunk.toString()).slice(-4_000);
+  };
+  child.stdout?.on('data', appendOutput);
+  child.stderr?.on('data', appendOutput);
+  child.once('error', (error) => {
+    spawnError = error;
+  });
+  child.once('exit', (code, signal) => {
+    exitNote = `code=${String(code)} signal=${String(signal)}`;
+  });
+
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < PREVIEW_READY_TIMEOUT_MS) {
+    if (spawnError) {
+      throw new Error(`failed to start vite preview: ${spawnError.message}`);
+    }
+    if (exitNote) {
+      throw new Error(`vite preview exited before it was ready (${exitNote}):\n${output.trim()}`);
+    }
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(1_000) });
+      if (response.ok) return { child, url };
+    } catch {
+      // Not ready yet.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+
+  try {
+    await stopPreview(child);
+  } catch {
+    // Report the readiness failure below; cleanup is best-effort here.
+  }
+  throw new Error(
+    `vite preview did not become ready within ${PREVIEW_READY_TIMEOUT_MS}ms at ${url}:\n${output.trim()}`,
+  );
+}
+
+function attachErrorCollectors(page: Page, baseUrl: string, errors: string[]): void {
+  page.on('pageerror', (error) => {
+    errors.push(`pageerror: ${error.message}`);
+  });
+  page.on('crash', () => {
+    errors.push('page crashed');
+  });
+  page.on('requestfailed', (request) => {
+    const url = request.url();
+    if (url.startsWith(baseUrl) || url.includes('cdn.tailwindcss.com')) {
+      errors.push(`request failed: ${url} (${request.failure()?.errorText ?? 'unknown'})`);
+    }
+  });
+  page.on('response', (response) => {
+    const url = response.url();
+    if (url.includes('cdn.tailwindcss.com') && response.status() >= 400) {
+      errors.push(`Tailwind CDN returned HTTP ${response.status()}: ${url}`);
+    }
+  });
+}
+
+function assertNoErrors(label: string, errors: string[]): void {
+  if (errors.length > 0) {
+    throw new Error(`${label} saw browser errors:\n- ${errors.join('\n- ')}`);
+  }
+}
+
+async function runFlow(page: Page, baseUrl: string, pageErrors: string[]): Promise<void> {
+  await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+  const root = page.locator('#root');
+  await root.waitFor({ state: 'attached' });
+  const rootChildCount = await root.evaluate((element) => element.childElementCount);
+  assert(rootChildCount > 0, '#root did not hydrate');
+  await page.locator('#btn-surface-projection').waitFor({ state: 'visible' });
+  assertNoErrors('boot', pageErrors);
+  console.log('  PASS  boot and hydrate app');
+
+  await page.locator('#btn-surface-projection').click();
+  await page.locator('#tab-unified-toolspace').waitFor({ state: 'visible' });
+  assertNoErrors('enter Surface UI', pageErrors);
+  console.log('  PASS  enter Surface UI');
+
+  await page.locator('#tab-unified-toolspace').click();
+  await page.getByText('Unified Canvas Engine', { exact: true }).first().waitFor({ state: 'visible' });
+  assertNoErrors('Unified Canvas', pageErrors);
+  console.log('  PASS  open Unified Canvas');
+
+  await page.locator('#tab-canvas2d-guards').click();
+  const guardSurface = page.locator('[data-canvas2d-guard-surface="true"]');
+  await guardSurface.waitFor({ state: 'visible' });
+
+  const refusedNodes = guardSurface.locator(
+    '[data-slot="nodes"][data-status="refused"][data-refusal="true"][data-refusal-guard="canvas2d.nodes-read"][data-refusal-reason="nodes canvas slot withheld in demo scope"]',
+  );
+  await refusedNodes.waitFor({ state: 'visible' });
+  assert(
+    (await refusedNodes.locator('[data-occupant]').count()) === 0,
+    'refused nodes slot rendered an occupant',
+  );
+  assert(
+    (await refusedNodes.locator('canvas').count()) === 0,
+    'refused nodes slot rendered a canvas',
+  );
+
+  const filledEdges = guardSurface.locator('[data-slot="edges"][data-status="filled"]');
+  await filledEdges.waitFor({ state: 'visible' });
+  const wiredEdges = filledEdges.locator(
+    '[data-renderer-wired="true"][data-renderer-mount="diagram-surface-canvas2d"]',
+  );
+  await wiredEdges.waitFor({ state: 'visible' });
+  const canvas = wiredEdges.locator('canvas');
+  await canvas.waitFor({ state: 'attached' });
+  assert((await canvas.count()) === 1, 'edges slot did not mount exactly one canvas');
+  const canvasSize = await canvas.evaluate((element) => {
+    const node = element as HTMLCanvasElement;
+    return { width: node.width, height: node.height };
+  });
+  assert(
+    canvasSize.width > 0 && canvasSize.height > 0,
+    `edges canvas has an empty backing store (${canvasSize.width}x${canvasSize.height})`,
+  );
+  assertNoErrors('Canvas2d + Slot Guards', pageErrors);
+  console.log('  PASS  Canvas2d + Slot Guards refused nodes and mounted edges canvas');
+
+  await page.getByRole('button', { name: /ViewSpec Switchboard/i }).first().click();
+  await page.locator('[data-surface-builder]').waitFor({
+    state: 'visible',
+    timeout: LAZY_BUILDER_TIMEOUT_MS,
+  });
+  assert(
+    (await page.locator('[data-surface-builder-loading]').count()) === 0,
+    'SurfaceBuilder loading marker is still visible after lazy load',
+  );
+  await page.locator('[data-builder-palette]').waitFor({ state: 'visible' });
+  const paletteEntries = page.locator('[data-builder-palette] [data-palette-entry]');
+  assert((await paletteEntries.count()) > 0, 'SurfaceBuilder palette has no entries');
+  const regions = page.locator('[data-builder-regions] [data-builder-region]');
+  await regions.first().waitFor({ state: 'visible' });
+  assert((await regions.count()) > 0, 'SurfaceBuilder has no regions');
+  assertNoErrors('SurfaceBuilder lazy load', pageErrors);
+  console.log('  PASS  lazy-load SurfaceBuilder with palette and regions');
+
+  const mainRegion = page.locator('[data-builder-region="main"]');
+  await mainRegion.waitFor({ state: 'visible' });
+  await mainRegion.locator('strong').click();
+  await page.locator('[data-builder-region="main"][data-active="true"]').waitFor({ state: 'visible' });
+  await paletteEntries.first().click();
+  await mainRegion.locator('[data-placed-role]').first().waitFor({ state: 'visible' });
+  assert(
+    (await mainRegion.locator('[data-placed-role]').count()) >= 1,
+    'placing a palette relic did not add a placed role',
+  );
+  assert(
+    (await page.locator('[data-builder-error]').count()) === 0,
+    'placing a palette relic produced a builder error',
+  );
+  assertNoErrors('SurfaceBuilder placement', pageErrors);
+  console.log('  PASS  select region and place a palette relic');
+
+  const persistenceStatus = page.locator('[data-viewspec-status]');
+  await page.locator('[data-viewspec-save]').click();
+  const savedStatus = persistenceStatus.filter({ hasText: /^Saved / });
+  await savedStatus.waitFor({ state: 'visible', timeout: ACTION_TIMEOUT_MS });
+  const savedText = (await savedStatus.textContent())?.trim() ?? '';
+  const savedMatch = /^Saved (\d+) widget\(s\) and (\d+) node\(s\)/.exec(savedText);
+  assert(savedMatch, `unexpected save status: ${savedText}`);
+  const savedCounts = { widgets: Number(savedMatch[1]), nodes: Number(savedMatch[2]) };
+  await page.locator('[data-mount-status="complete"]').first().waitFor({ state: 'visible' });
+  const storedViewSpec = await page.evaluate(() =>
+    window.localStorage.getItem('nexus.surface-builder.viewspec.v1'),
+  );
+  assert(
+    storedViewSpec !== null && storedViewSpec.length > 0,
+    'saved ViewSpec was not persisted to localStorage',
+  );
+
+  await page.locator('[data-viewspec-load]').click();
+  const loadedStatus = persistenceStatus.filter({ hasText: /^Loaded saved ViewSpec / });
+  await loadedStatus.waitFor({ state: 'visible', timeout: ACTION_TIMEOUT_MS });
+  const loadedText = (await loadedStatus.textContent())?.trim() ?? '';
+  const loadedMatch =
+    /^Loaded saved ViewSpec \((\d+) widget\(s\), (\d+) node\(s\)\)/.exec(loadedText);
+  assert(loadedMatch, `unexpected load status: ${loadedText}`);
+  assert(
+    Number(loadedMatch[1]) === savedCounts.widgets && Number(loadedMatch[2]) === savedCounts.nodes,
+    `loaded counts (${loadedMatch[1]} widgets, ${loadedMatch[2]} nodes) do not match saved counts (${savedCounts.widgets} widgets, ${savedCounts.nodes} nodes)`,
+  );
+  await page.locator('[data-mount-status="complete"]').first().waitFor({ state: 'visible' });
+  assertNoErrors('ViewSpec save and load', pageErrors);
+  console.log('  PASS  save and load browser-local ViewSpec JSON');
+
+  const finalUrl = new URL(page.url());
+  const base = new URL(baseUrl);
+  assert(
+    finalUrl.origin === base.origin && finalUrl.pathname === base.pathname,
+    `unexpected navigation during smoke flow: ${page.url()}`,
+  );
+  assertNoErrors('final', pageErrors);
+  console.log('  PASS  no page errors or navigation crash');
+}
+
+async function main(): Promise<void> {
+  console.log('[ui-smoke] starting production preview of dist...');
+  const preview = await startPreview();
+  console.log(`[ui-smoke] preview ready at ${preview.url}`);
+
+  let browser: Browser | undefined;
+  let failure: unknown = null;
+  const pageErrors: string[] = [];
+  try {
+    const executablePath = process.env.SMOKE_CHROMIUM_PATH || undefined;
+    if (executablePath) console.log(`[ui-smoke] using browser executable: ${executablePath}`);
+    browser = await chromium.launch({
+      headless: true,
+      ...(executablePath ? { executablePath } : {}),
+    });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    await context.addInitScript(() => {
+      try {
+        window.localStorage.clear();
+      } catch {
+        // Storage may be unavailable on an early origin; the fresh context is still clean.
+      }
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(ACTION_TIMEOUT_MS);
+    page.setDefaultNavigationTimeout(30_000);
+    attachErrorCollectors(page, preview.url, pageErrors);
+    await runFlow(page, preview.url, pageErrors);
+    await context.close();
+  } catch (error) {
+    failure = error;
+  } finally {
+    if (browser) {
+      try {
+        await browser.close();
+      } catch (error) {
+        if (failure === null) failure = error;
+        else console.error(`[ui-smoke] browser close error: ${String(error)}`);
+      }
+    }
+    try {
+      await stopPreview(preview.child);
+    } catch (error) {
+      if (failure === null) failure = error;
+      else console.error(`[ui-smoke] preview cleanup error: ${String(error)}`);
+    }
+  }
+
+  if (failure !== null) throw failure;
+  console.log('[ui-smoke] all checks passed');
+}
+
+void main().catch((error: unknown) => {
+  const message = error instanceof Error ? error.stack ?? error.message : String(error);
+  console.error(`[ui-smoke] FAILED: ${message}`);
+  process.exitCode = 1;
+});
