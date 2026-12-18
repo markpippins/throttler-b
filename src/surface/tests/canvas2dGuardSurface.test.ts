@@ -2,28 +2,35 @@
  * Live Canvas2d + Slot Guards conformance (Neon-07 item 7).
  *
  * Mounts the production Canvas2dGuardSurface in a real DOM (happy-dom +
- * react-dom/client) and asserts that one SlotHost path does both:
- *  - evaluates guardTable/readSet/evaluator and renders the refused `nodes`
- *    slot without an occupant or canvas (claim preserved, F-1); and
+ * react-dom/client) with a real GovernedDirector over VirtualFileSystem and
+ * asserts that one SlotHost path does both:
+ *  - evaluates guardTable/readSet/evaluator for `canvas2d.nodes-read`
+ *    (`guard:target_exists`) against a real pinned governance read-set over
+ *    `Local Session/Documents`; passes with default README.md and mounts the
+ *    nodes canvas, refuses with the real guard reason when README.md is
+ *    removed, and fails closed when the director is missing; and
  *  - mounts the unguarded `edges` slot through RendererAdapterRegistry with
  *    createDiagramSurfaceCanvas2dAdapter(), appending a real <canvas> and
  *    drawing the demo diagram through the 2d context.
  *
- * Also checks SSR safety and that the live Unified Canvas shell exposes the
- * `tab-canvas2d-guards` entry point.
+ * Also checks SSR safety (fail-closed without a director, loading with one),
+ * F-1 demo envelope preservation, and that the live Unified Canvas shell
+ * exposes the `tab-canvas2d-guards` entry point.
  */
 
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Window } from 'happy-dom';
 
+import { createGovernedDirector } from '../../governance/adapters/throttlerVfsAdapter';
+import { VirtualFileSystem } from '../../services/fileSystemService';
 import { SurfaceRecomposedView } from '../SurfaceRecomposedView';
 import {
   Canvas2dGuardSurface,
   CANVAS2D_GUARD_HOST_ID,
   CANVAS2D_NODES_GUARD_ID,
-  CANVAS2D_NODES_REFUSAL_REASON,
 } from '../components/Canvas2dGuardSurface';
+import { GOVERNANCE_UNAVAILABLE_REASON } from '../core/governanceSlotGuards';
 
 function ok(condition: unknown, message: string): void {
   if (!condition) throw new Error(message);
@@ -85,6 +92,14 @@ async function settle(): Promise<void> {
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
 }
 
+async function waitFor(check: () => boolean, message: string): Promise<void> {
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    if (check()) return;
+    await settle();
+  }
+  throw new Error(`timed out waiting for ${message}`);
+}
+
 function createFakeContext(): {
   ctx: Record<string, unknown>;
   calls: string[];
@@ -132,6 +147,9 @@ function createFakeContext(): {
   return { ctx, calls, texts };
 }
 
+const DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
+const DEMO_DIGEST = 'sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+
 export async function runCanvas2dGuardSurfaceConformance(): Promise<{
   allPassed: boolean;
   logs: string[];
@@ -143,21 +161,47 @@ export async function runCanvas2dGuardSurfaceConformance(): Promise<{
     const markup = renderToStaticMarkup(createElement(Canvas2dGuardSurface));
     ok(
       markup.includes(`data-slot-host="${CANVAS2D_GUARD_HOST_ID}"`),
-      'SSR renders the guarded SlotHost',
+      'SSR renders the guarded host',
     );
-    ok(markup.includes('data-status="refused"'), 'SSR renders the refused nodes slot');
+    ok(
+      markup.includes('data-governance-state="unavailable"'),
+      'SSR without a director renders the fail-closed unavailable state',
+    );
+    ok(markup.includes('data-status="refused"'), 'SSR marks the slots refused');
     ok(
       markup.includes(`data-refusal-guard="${CANVAS2D_NODES_GUARD_ID}"`),
       'SSR names the refusing guard',
     );
-    ok(markup.includes('data-renderer-wired="true"'), 'SSR wires the unguarded renderer occupant');
+    ok(
+      markup.includes(`data-refusal-reason="${GOVERNANCE_UNAVAILABLE_REASON}"`),
+      'SSR names the missing-director reason',
+    );
+    ok(markup.includes('data-governance-unavailable="true"'), 'SSR renders the fail-closed blocker');
+    ok(!markup.includes('<canvas'), 'SSR fail-closed state renders no canvas');
+    ok(!markup.includes('data-renderer-wired="true"'), 'SSR fail-closed state wires no occupant');
+    ok(!markup.includes('demo read-set'), 'SSR does not claim a demo read-set');
     const surfaceTag =
       markup.match(/<div[^>]*data-canvas2d-guard-surface="true"[^>]*>/)?.[0] ?? '';
     ok(surfaceTag.includes('overflow-y-auto'), 'guard surface scrolls when short');
-    ok(markup.includes('data-slot-density="compact"'), 'guard surface uses compact SlotHost density');
-    ok(markup.includes('h-[130px]'), 'compact renderer mount bounds the canvas height');
-    logs.push('canvas2d-guards: SSR renders the guarded host without throwing');
-    logs.push('canvas2d-guards: scrollable compact surface keeps nodes and edges reachable');
+    ok(markup.includes('data-slot-density="compact"'), 'fail-closed profile keeps compact density');
+    logs.push('canvas2d-guards: SSR renders fail-closed unavailable state without throwing');
+    logs.push('canvas2d-guards: scrollable guard surface keeps nodes and edges reachable');
+
+    const ssrVfs = new VirtualFileSystem(undefined, false);
+    const { director: ssrDirector } = createGovernedDirector(ssrVfs);
+    const loadingMarkup = renderToStaticMarkup(
+      createElement(Canvas2dGuardSurface, { governanceDirector: ssrDirector }),
+    );
+    ok(
+      loadingMarkup.includes('data-governance-state="loading"'),
+      'SSR with a director renders the loading state',
+    );
+    ok(
+      loadingMarkup.includes('data-governance-loading="true"'),
+      'SSR loading state shows the loading marker',
+    );
+    ok(!loadingMarkup.includes('<canvas'), 'SSR loading state renders no canvas');
+    logs.push('canvas2d-guards: SSR with a governance director renders loading state');
 
     const shell = renderToStaticMarkup(createElement(SurfaceRecomposedView));
     ok(shell.includes('id="tab-canvas2d-guards"'), 'Unified Canvas exposes the guard entry point');
@@ -165,7 +209,7 @@ export async function runCanvas2dGuardSurfaceConformance(): Promise<{
     logs.push('canvas2d-guards: live Unified Canvas shell exposes tab-canvas2d-guards');
   }
 
-  // ── Real DOM: guarded slot refuses, unguarded slot mounts canvas2d adapter ──
+  // ── Real DOM: real governance read-set pass, real refusal, fail closed ──
   await withDom(async (window) => {
     const document = window.document as unknown as Document;
     const { createRoot } = await import('react-dom/client');
@@ -200,83 +244,121 @@ export async function runCanvas2dGuardSurfaceConformance(): Promise<{
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
-    try {
-      flushSync(() => {
-        root.render(createElement(Canvas2dGuardSurface));
-      });
-      await settle();
+    const flushAnimations = async (): Promise<void> => {
       for (let tick = 0; tick < 3; tick += 1) {
         flushFrames();
         await settle();
       }
+    };
+    const surface = (): HTMLElement | null =>
+      container.querySelector('[data-canvas2d-guard-surface="true"]') as HTMLElement | null;
+    const slot = (id: 'nodes' | 'edges'): HTMLElement | null =>
+      container.querySelector(`[data-slot="${id}"]`) as HTMLElement | null;
 
-      ok(
-        container.querySelector(`[data-slot-host="${CANVAS2D_GUARD_HOST_ID}"]`) !== null,
-        'host renders data-slot-host',
+    try {
+      // Default VFS: README.md exists → guard passes → both canvases mount.
+      const defaultVfs = new VirtualFileSystem(undefined, false);
+      const { director: defaultDirector } = createGovernedDirector(defaultVfs);
+      const defaultReadSet = await defaultDirector.getDirectoryReadSet([
+        'Local Session',
+        'Documents',
+      ]);
+      ok(DIGEST_RE.test(defaultReadSet.digest), 'default governance read-set carries a real digest');
+      ok(defaultReadSet.digest !== DEMO_DIGEST, 'default digest is not the old demo digest');
+
+      flushSync(() => {
+        root.render(createElement(Canvas2dGuardSurface, { governanceDirector: defaultDirector }));
+      });
+      await waitFor(
+        () =>
+          surface()?.getAttribute('data-governance-state') === 'ready' &&
+          container.querySelectorAll('canvas').length === 2,
+        'default governance ready surface and two canvases',
       );
+      await flushAnimations();
 
-      const nodesSlot = container.querySelector('[data-slot="nodes"]') as HTMLElement | null;
-      ok(nodesSlot, 'nodes slot renders');
-      equal(nodesSlot!.getAttribute('data-status'), 'refused', 'nodes slot is refused');
-      equal(nodesSlot!.getAttribute('data-refusal'), 'true', 'nodes refusal overlay is set');
+      const readySurface = surface();
+      ok(readySurface, 'guard surface renders');
+      equal(readySurface!.getAttribute('data-status'), 'ready', 'surface is ready on passing guard');
       equal(
-        nodesSlot!.getAttribute('data-refusal-guard'),
+        readySurface!.getAttribute('data-digest'),
+        defaultReadSet.digest,
+        'surface exposes the real governance read-set digest',
+      );
+      equal(
+        readySurface!.getAttribute('data-path'),
+        'Local Session/Documents',
+        'surface exposes the real governance read-set path',
+      );
+      equal(
+        readySurface!.getAttribute('data-guard-outcome'),
+        'pass',
+        'surface reports the real guard pass',
+      );
+      equal(
+        readySurface!.getAttribute('data-guard-id'),
         CANVAS2D_NODES_GUARD_ID,
-        'nodes refusal names the guard',
+        'surface names the slot guard id',
       );
-      equal(
-        nodesSlot!.getAttribute('data-refusal-reason'),
-        CANVAS2D_NODES_REFUSAL_REASON,
-        'nodes refusal names the reason',
+      ok(
+        (readySurface!.textContent ?? '').includes('guard:target_exists passed'),
+        'surface summary shows the real guard condition and pass',
       );
-      equal(
-        nodesSlot!.getAttribute('data-stroke-pattern'),
-        'double',
-        'refusal carries the double stroke channel (EAC-4)',
-      );
-      equal(nodesSlot!.getAttribute('data-envelope'), 'demo', 'refusal preserves the demo claim (F-1)');
-      ok(nodesSlot!.querySelector('[data-caption="refused"]') !== null, 'refusal caption renders');
-      equal(
-        nodesSlot!.querySelector('[data-occupant]'),
-        null,
-        'refused nodes slot renders no occupant',
-      );
-      equal(nodesSlot!.querySelector('canvas'), null, 'refused nodes slot mounts no canvas');
-      logs.push(
-        'canvas2d-guards: guarded nodes slot is refused with guard, reason, double stroke, demo claim',
+      ok(
+        !(readySurface!.textContent ?? '').includes('demo read-set'),
+        'surface does not claim a demo read-set',
       );
 
-      const edgesSlot = container.querySelector('[data-slot="edges"]') as HTMLElement | null;
-      ok(edgesSlot, 'edges slot renders');
-      equal(edgesSlot!.getAttribute('data-status'), 'filled', 'edges slot stays filled');
-      const mountNode = edgesSlot!.querySelector(
+      const nodesSlot = slot('nodes');
+      ok(nodesSlot, 'nodes slot renders');
+      equal(nodesSlot!.getAttribute('data-status'), 'filled', 'guarded nodes slot passes and is filled');
+      equal(nodesSlot!.getAttribute('data-envelope'), 'demo', 'nodes payload keeps the demo claim (F-1)');
+      equal(nodesSlot!.getAttribute('data-refusal'), 'false', 'nodes slot has no refusal overlay');
+      const nodesMount = nodesSlot!.querySelector(
         '[data-renderer-wired="true"]',
       ) as HTMLElement | null;
-      ok(mountNode, 'unguarded edges slot wires a renderer mount');
+      ok(nodesMount, 'passing nodes slot wires a renderer mount');
       equal(
-        mountNode!.getAttribute('data-renderer-mount'),
+        nodesMount!.getAttribute('data-renderer-mount'),
         'diagram-surface-canvas2d',
-        'renderer mount names the canvas2d adapter',
+        'nodes mount names the canvas2d adapter',
       );
       equal(
-        mountNode!.getAttribute('data-renderer-kind'),
+        nodesMount!.getAttribute('data-renderer-kind'),
         'canvas2d',
-        'renderer mount carries canvas2d kind',
+        'nodes mount carries canvas2d kind',
       );
-      const canvas = mountNode!.querySelector('canvas');
-      ok(canvas, 'canvas2d adapter appends a real canvas');
-      ok(
-        fake.calls.filter((call) => call === 'clearRect').length >= 1,
-        'adapter clears the canvas context',
-      );
-      ok(fake.calls.includes('setTransform'), 'adapter applies the DPR transform');
+      const nodesCanvas = nodesMount!.querySelector('canvas');
+      ok(nodesCanvas, 'passing nodes slot mounts a real canvas');
       ok(
         fake.calls.filter((call) => call === 'strokeRect').length >= 1,
-        'adapter draws node rectangles',
+        'nodes canvas draws node rectangles',
       );
       ok(fake.calls.includes('stroke'), 'adapter draws the edge line');
-      ok(fake.texts.includes('Governance API'), 'adapter draws the first node label');
-      ok(fake.texts.includes('VFS Projection'), 'adapter draws the second node label');
+      ok(fake.texts.includes('Governance API'), 'canvas draws the first node label');
+      ok(fake.texts.includes('VFS Projection'), 'canvas draws the second node label');
+      logs.push('canvas2d-guards: real governance guard passes and nodes slot mounts canvas');
+
+      const edgesSlot = slot('edges');
+      ok(edgesSlot, 'edges slot renders');
+      equal(edgesSlot!.getAttribute('data-status'), 'filled', 'edges slot stays filled');
+      equal(edgesSlot!.getAttribute('data-envelope'), 'demo', 'edges payload keeps the demo claim (F-1)');
+      const edgesMount = edgesSlot!.querySelector(
+        '[data-renderer-wired="true"]',
+      ) as HTMLElement | null;
+      ok(edgesMount, 'unguarded edges slot wires a renderer mount');
+      equal(
+        edgesMount!.getAttribute('data-renderer-mount'),
+        'diagram-surface-canvas2d',
+        'edges mount names the canvas2d adapter',
+      );
+      equal(
+        edgesMount!.getAttribute('data-renderer-kind'),
+        'canvas2d',
+        'edges mount carries canvas2d kind',
+      );
+      const edgesCanvas = edgesMount!.querySelector('canvas');
+      ok(edgesCanvas, 'unguarded edges slot mounts a real canvas');
       logs.push('canvas2d-guards: unguarded edges slot mounts canvas and draws nodes/edges');
 
       const overlay = container.querySelector('[data-slot="overlay"]') as HTMLElement | null;
@@ -285,9 +367,140 @@ export async function runCanvas2dGuardSurfaceConformance(): Promise<{
       ok(overlay!.querySelector('[data-slot-empty="true"]') !== null, 'overlay shows empty caption');
       logs.push('canvas2d-guards: unguarded optional overlay sibling still renders');
 
+      // Real VFS mutation: README.md removed → guard refuses with real reason; edges still mounts.
+      const missingVfs = new VirtualFileSystem(undefined, false);
+      equal(
+        missingVfs.deleteItem(['Local Session', 'Documents'], 'README.md', true),
+        true,
+        'test fixture removes README.md from the real VFS directory',
+      );
+      const { director: missingDirector } = createGovernedDirector(missingVfs);
+      const missingReadSet = await missingDirector.getDirectoryReadSet([
+        'Local Session',
+        'Documents',
+      ]);
+      ok(
+        DIGEST_RE.test(missingReadSet.digest) && missingReadSet.digest !== defaultReadSet.digest,
+        'mutated VFS produces a changed real digest',
+      );
+
+      fake.calls.length = 0;
+      fake.texts.length = 0;
+      flushSync(() => {
+        root.render(createElement(Canvas2dGuardSurface, { governanceDirector: missingDirector }));
+      });
+      await waitFor(
+        () =>
+          surface()?.getAttribute('data-governance-state') === 'ready' &&
+          surface()?.getAttribute('data-guard-outcome') === 'refuse',
+        'refusal governance ready state',
+      );
+      await flushAnimations();
+
+      const refusedSurface = surface();
+      ok(refusedSurface, 'guard surface renders on refusal');
+      equal(refusedSurface!.getAttribute('data-status'), 'refused', 'surface reports refusal');
+      equal(
+        refusedSurface!.getAttribute('data-digest'),
+        missingReadSet.digest,
+        'refusal exposes the mutated real digest',
+      );
+      equal(
+        refusedSurface!.getAttribute('data-guard-outcome'),
+        'refuse',
+        'surface reports real guard refusal',
+      );
+      ok(
+        (refusedSurface!.getAttribute('data-refusal-reason') ?? '').includes('README.md'),
+        'surface refusal reason names the missing target',
+      );
+
+      const refusedNodes = slot('nodes');
+      ok(refusedNodes, 'refused nodes slot renders');
+      equal(refusedNodes!.getAttribute('data-status'), 'refused', 'nodes slot is refused when target missing');
+      equal(refusedNodes!.getAttribute('data-refusal'), 'true', 'nodes refusal overlay is set');
+      equal(
+        refusedNodes!.getAttribute('data-refusal-guard'),
+        CANVAS2D_NODES_GUARD_ID,
+        'nodes refusal names the guard',
+      );
+      const realReason = refusedNodes!.getAttribute('data-refusal-reason') ?? '';
+      ok(
+        realReason.includes("Target item 'README.md' does not exist"),
+        'nodes refusal carries the real Aegis target_exists reason',
+      );
+      equal(
+        refusedNodes!.getAttribute('data-stroke-pattern'),
+        'double',
+        'refusal carries the double stroke channel (EAC-4)',
+      );
+      equal(
+        refusedNodes!.getAttribute('data-envelope'),
+        'demo',
+        'refusal preserves the demo claim (F-1)',
+      );
+      ok(refusedNodes!.querySelector('[data-caption="refused"]') !== null, 'refusal caption renders');
+      equal(
+        refusedNodes!.querySelector('[data-occupant]'),
+        null,
+        'refused nodes slot renders no occupant',
+      );
+      equal(refusedNodes!.querySelector('canvas'), null, 'refused nodes slot mounts no canvas');
+      logs.push(
+        'canvas2d-guards: real VFS mutation refuses nodes with Aegis reason, double stroke, demo claim',
+      );
+
+      const refusedEdges = slot('edges');
+      ok(refusedEdges, 'edges slot still renders after nodes refusal');
+      equal(refusedEdges!.getAttribute('data-status'), 'filled', 'edges slot stays filled on nodes refusal');
+      equal(refusedEdges!.getAttribute('data-envelope'), 'demo', 'edges keeps the demo claim on nodes refusal');
+      ok(
+        refusedEdges!.querySelector('[data-renderer-wired="true"] canvas') !== null,
+        'edges canvas still mounts when nodes is refused',
+      );
+      logs.push('canvas2d-guards: edges slot still mounts canvas when nodes is refused');
+
+      // Missing director → fail closed, no demo fallback, both slots refused.
+      flushSync(() => {
+        root.render(createElement(Canvas2dGuardSurface, { governanceDirector: null }));
+      });
+      await waitFor(
+        () => surface()?.getAttribute('data-governance-state') === 'unavailable',
+        'fail-closed unavailable state',
+      );
+      await flushAnimations();
+
+      const unavailableSurface = surface();
+      ok(unavailableSurface, 'fail-closed surface renders');
+      equal(unavailableSurface!.getAttribute('data-status'), 'refused', 'unavailable surface is refused');
+      equal(
+        unavailableSurface!.getAttribute('data-refusal-reason'),
+        GOVERNANCE_UNAVAILABLE_REASON,
+        'unavailable surface names the missing-director reason',
+      );
+      for (const slotId of ['nodes', 'edges'] as const) {
+        const failedSlot = slot(slotId);
+        ok(failedSlot, `${slotId} fail-closed slot renders`);
+        equal(failedSlot!.getAttribute('data-status'), 'refused', `${slotId} fails closed`);
+        equal(
+          failedSlot!.getAttribute('data-refusal-guard'),
+          CANVAS2D_NODES_GUARD_ID,
+          `${slotId} names the refusing guard`,
+        );
+        equal(
+          failedSlot!.getAttribute('data-refusal-reason'),
+          GOVERNANCE_UNAVAILABLE_REASON,
+          `${slotId} names the missing-director reason`,
+        );
+        equal(failedSlot!.getAttribute('data-envelope'), 'demo', `${slotId} preserves the demo claim (F-1)`);
+        equal(failedSlot!.querySelector('canvas'), null, `${slotId} mounts no canvas when unavailable`);
+      }
+      equal(container.querySelectorAll('canvas').length, 0, 'unavailable state mounts no canvas');
+      logs.push('canvas2d-guards: missing director fails closed on both slots with no canvas');
+
       flushSync(() => root.unmount());
       await settle();
-      equal(canvas!.isConnected, false, 'unmount removes the mounted canvas');
+      equal(edgesCanvas!.isConnected, false, 'unmount removes the mounted edges canvas');
       logs.push('canvas2d-guards: unmount disposes the canvas mount');
     } finally {
       flushSync(() => root.unmount());
