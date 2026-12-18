@@ -5,7 +5,7 @@
 * **Author:** Nexus Core Architecture & Agent Systems Team
 * **Target Audience:** Core Engineering, UI/UX, Runtime VM, and Governance Engineering Teams
 * **Date:** September 2026
-* **Canonical revision:** `1feb71f` (2026-12-17) — reconciled against working tree 2026-12-17
+* **Canonical revision:** `129ab4c` (2026-12-18) — reconciled against working tree 2026-12-18
 
 ---
 
@@ -46,6 +46,7 @@ CI/CD pipeline. Package/directory rename is **pending** — see §0.4 item **B-1
 | **Event wiring persistence & runtime handling** | `src/surface/core/surfaceEventWiring.ts` + `surfaceMountHost.ts` — all 10 capabilities have ports; edges persist through save/duplicate/import/export; `disconnect()` and dirty tracking; mounted DOM `widget-event` forwards to `wiring.publish(...)` and incoming edges update mounted props via `wiring.registerInput(...)` | **VERIFIED** |
 | **Grid-split builder controls (Phase 5, item 7)** | `src/surface/core/surfaceLayoutModel.ts` `withGridSplit` / `withoutGridSplit` + `SurfaceBuilder.tsx` per-region controls (`data-region-split`, `data-split-columns`, `data-split-rows`, `data-split-clear`); fixed two-track `[0.5, 0.5]` columns/rows + clear, persisted in emitted `layoutTree`; no CSS grid preview and no arbitrary N-track/drag-resize | **VERIFIED (bounded slice)** |
 | **SurfaceBuilder decomposition & lazy chunk** | `SurfaceLibraryPanel.tsx` + `SurfaceSessionPanel.tsx` extracted; `SurfaceBuilder` is `React.lazy`-loaded from `SurfaceRecomposedView.tsx` and emitted as its own `surface-builder` chunk by `vite.config.ts` (approx. 252 kB minified / 70 kB gzip; main index approx. 1.15 MB / 274 kB gzip) | **VERIFIED** |
+| **Slot guards + Canvas2d live path + compact scroll surface (Phase 5, item 7)** | `src/surface/components/Canvas2dGuardSurface.tsx` + `src/surface/components/SlotHost.tsx` + `src/surface/SurfaceRecomposedView.tsx` — Unified Canvas exposes `tab-canvas2d-guards`; one `SlotHost` over pinned `DIAGRAM_SURFACE_CANVAS2D` refuses `nodes` via `guardTable`/`readSet`/`evaluator` (`canvas2d.nodes-read`) while unguarded `edges` mounts a real `<canvas>` via `createDiagramSurfaceCanvas2dAdapter()`; compact `SlotHost` density and `overflow-y-auto` keep both slots reachable at shorter viewport heights | **VERIFIED (PR #92 `e04ab8c`, PR #93 `129ab4c`)** |
 
 The container channel map satisfies **Condition 2** as written:
 
@@ -90,11 +91,11 @@ Deleted `src/services/ui-preferences.service.ts` along with all 25 orphaned Angu
 
 Phases 1–4 are now **COMPLETED & VERIFIED** across the compiler, generative vocabulary, and multi-channel theme registry. With **B-1**, **B-2**, **B-3**, and **B-4** resolved, `GenerativeViewSpecCompiler` compiles real `DesignIR` specs into deterministic `ViewSpec` ASTs via `@nexus/projection-core`, preserves `state.<TOKEN>` variants into `GenerativeResponseViewer` per-section provenance footers (Condition 4 / F-4), rejects ungrounded claims (Condition 1), and binds `ThemeRegistry` across all 6 themes (EAC-4).
 
-**Phase 5 is IN PROGRESS (PARTIAL)** at `1feb71f`:
-- **Landed:** surface layout authoring model (`src/surface/core/surfaceLayoutModel.ts`) that emits deterministic `DesignIR` plus a round-trippable `layoutTree`; visual builder (`src/surface/components/SurfaceBuilder.tsx`) with palette, region placement, live AST/JSON sync, VFS save/preview, and full-view mounting (`surfaceMountHost.ts`); event wiring across all 10 capabilities with persistence, `disconnect()`, dirty-state tracking, and mounted DOM `widget-event` forwarding plus incoming wired input handling; per-region grid-split controls (fixed two-track `[0.5, 0.5]` columns/rows and clear); builder decomposition and lazy-loaded `surface-builder` chunk.
-- **Not yet landed:** Slot guards (`SlotHost` accepts `guardTable`/`readSet`/`evaluator`, but no production call site passes them) and the Canvas2d adapter (`createDiagramSurfaceCanvas2dAdapter` is used only by tests); arbitrary N-track splits, drag-resize, custom fractions, and CSS grid preview; production hardening (`VITE_SURFACE_SRV_AUTH_TOKEN` client bundling and `If-Match`/revision checks on surface save) remains deferred/out of scope.
+**Phase 5 is IN PROGRESS (PARTIAL)** at `129ab4c`:
+- **Landed:** surface layout authoring model (`src/surface/core/surfaceLayoutModel.ts`) that emits deterministic `DesignIR` plus a round-trippable `layoutTree`; visual builder (`src/surface/components/SurfaceBuilder.tsx`) with palette, region placement, live AST/JSON sync, VFS save/preview, and full-view mounting (`surfaceMountHost.ts`); event wiring across all 10 capabilities with persistence, `disconnect()`, dirty-state tracking, and mounted DOM `widget-event` forwarding plus incoming wired input handling; per-region grid-split controls (fixed two-track `[0.5, 0.5]` columns/rows and clear); builder decomposition and lazy-loaded `surface-builder` chunk; Slot guards + Canvas2d live Unified Canvas path with compact scrollable guard surface (PRs #92 `e04ab8c` and #93 `129ab4c`).
+- **Not yet landed:** arbitrary N-track splits, drag-resize, custom fractions, and CSS grid preview; production hardening (`VITE_SURFACE_SRV_AUTH_TOKEN` client bundling and `If-Match`/revision checks on surface save) remains deferred/out of scope.
 
-### 0.5 Verified stabilization state (2026-12-17, main `1feb71f`)
+### 0.5 Verified stabilization state (2026-12-18, main `129ab4c`)
 
 | Area | Current verified reality |
 | :--- | :--- |
@@ -102,7 +103,8 @@ Phases 1–4 are now **COMPLETED & VERIFIED** across the compiler, generative vo
 | **Live-feed** | Dev feed plugin stamps top-level `envelope: 'demo'` (dev only); production feeds come from `VITE_SURFACE_SRV_URL`. `fetchSurfaceFeed` propagates only an explicit envelope; missing envelope renders as `unknown feed`; all five feed kinds fail closed for empty payloads (no hardcoded `live`). |
 | **Wiring** | All 10 capabilities expose ports. Edges persist across save, duplicate, import, and export, support `disconnect()`, track dirty/race state, and hydrate into mounted full views. Mounted relics emit DOM `widget-event` into the bus and react to incoming wired edges through `wiring.registerInput(...)`. |
 | **Grid-split** | Per-region builder controls (`data-region-split`, `data-split-columns`, `data-split-rows`, `data-split-clear`) apply a fixed two-track `[0.5, 0.5]` split or clear it; buttons call `stopPropagation()` so region drop-target selection is unchanged. Splits appear in emitted `layoutTree` and persist through VFS save. No CSS grid preview, drag-resize, or arbitrary fractions yet. |
-| **Tests & build** | Typecheck passes with 0 errors; test suite passes 55/55; production build succeeds with `SurfaceBuilder` split into its own lazy chunk; mirror parity is 0 differences. |
+| **Slot guards + Canvas2d** | Unified Canvas exposes `tab-canvas2d-guards`; `Canvas2dGuardSurface` renders one `SlotHost` over pinned `DIAGRAM_SURFACE_CANVAS2D` with guarded `nodes` refusal and unguarded `edges` Canvas2d mount; compact `SlotHost` density and `overflow-y-auto` keep both slots reachable at shorter viewport heights (PRs #92 `e04ab8c`, #93 `129ab4c`). |
+| **Tests & build** | Typecheck passes with 0 errors; test suite passes 56/56 (including `canvas2dGuardSurface.test.ts`); production build succeeds with `SurfaceBuilder` split into its own lazy chunk; mirror parity is 0 differences. |
 
 ---
 
