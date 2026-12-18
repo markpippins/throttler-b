@@ -2,8 +2,8 @@
  * Surface feeds (P5-T): the five clients for `GET /api/feed?kind=<relic-id>`.
  *
  * Proven here:
- *  - the base URL/token rules match the save path: same-origin when
- *    `VITE_SURFACE_SRV_URL` is unset, trailing slash stripped, optional bearer;
+ *  - the base URL rules match the save path: same-origin when
+ *    `VITE_SURFACE_SRV_URL` is unset, trailing slash stripped, no bearer header;
  *  - each of the five kinds maps to its client, decodes one whole item into
  *    that relic's props (hierarchy turns `expandedIds` into a Set), and an
  *    empty `items: []` is success with empty props, never a 404;
@@ -164,17 +164,14 @@ function itemFor(
 async function fetchWith<K extends SurfaceFeedKind>(
   kind: K,
   body: unknown,
-  options: { status?: number; token?: string } = {},
+  options: { status?: number } = {},
 ): Promise<{ result: SurfaceFeedResult<K>; calls: SurfaceFeedRequest[] }> {
   const calls: SurfaceFeedRequest[] = [];
   const transport: SurfaceFeedTransport = async (request) => {
     calls.push(request);
     return { status: options.status ?? 200, body: JSON.stringify(body) };
   };
-  const result = await fetchSurfaceFeed(kind, {
-    config: options.token ? { ...config, token: options.token } : config,
-    transport,
-  });
+  const result = await fetchSurfaceFeed(kind, { config, transport });
   return { result, calls };
 }
 
@@ -223,11 +220,10 @@ export async function runSurfaceFeedConformance(): Promise<{
       VITE_SURFACE_SRV_AUTH_TOKEN: ' t0k ',
     });
     equal(trimmed.baseUrl, 'http://feed.test', 'the trailing slash is stripped');
-    equal(trimmed.token, 't0k', 'the token is trimmed');
     equal(
-      resolveSurfaceFeedConfig({ VITE_SURFACE_SRV_URL: 'http://feed.test' }).token,
-      undefined,
-      'a missing token stays optional',
+      Object.prototype.hasOwnProperty.call(trimmed, 'token'),
+      false,
+      'the feed config has no build-time token field',
     );
     equal(
       surfaceFeedUrl({ baseUrl: '' }, 'relic-wr-reducer-board'),
@@ -262,15 +258,24 @@ export async function runSurfaceFeedConformance(): Promise<{
     );
     equal(calls.length, 0, 'a kind outside the five makes no request');
 
-    const withToken = await fetchWith('relic-wr-reducer-board', envelopeFor('relic-wr-reducer-board', [itemFor('relic-wr-reducer-board')]), { token: 't0k' });
+    const envCalls: SurfaceFeedRequest[] = [];
+    const envTransport: SurfaceFeedTransport = async (request) => {
+      envCalls.push(request);
+      return { status: 200, body: JSON.stringify(envelopeFor('relic-wr-reducer-board', [])) };
+    };
+    const envConfig = resolveSurfaceFeedConfig({
+      VITE_SURFACE_SRV_URL: 'http://feed.test',
+      VITE_SURFACE_SRV_AUTH_TOKEN: 't0k',
+    });
+    await fetchSurfaceFeed('relic-wr-reducer-board', { config: envConfig, transport: envTransport });
     equal(
-      withToken.calls[0]?.headers.Authorization,
-      'Bearer t0k',
-      'the bearer header appears only with a token',
+      envCalls[0]?.headers.Authorization,
+      undefined,
+      'no Authorization header is sent even when a build-time token env is present',
     );
-    const noToken = await fetchWith('relic-wr-reducer-board', envelopeFor('relic-wr-reducer-board', []));
-    equal(noToken.calls[0]?.headers.Authorization, undefined, 'no token means no Authorization header');
-    equal(noToken.calls[0]?.method, 'GET', 'the feed is a GET');
+    const plain = await fetchWith('relic-wr-reducer-board', envelopeFor('relic-wr-reducer-board', []));
+    equal(plain.calls[0]?.headers.Authorization, undefined, 'no Authorization header is sent');
+    equal(plain.calls[0]?.method, 'GET', 'the feed is a GET');
   }
 
   // ── Each client decodes one item and an empty result ─────────────────────

@@ -15,10 +15,16 @@
  *  - a draft target creates a new entry, and a missing or duplicate name
  *    refuses with the library's existing codes;
  *  - publish is `skipped` when no service URL is configured, `sent` on 2xx,
- *    and maps 400/401/404/409/5xx and a network throw to coded failures
+ *    and maps 400/401/404/409/412/5xx and a network throw to coded failures
  *    without ever throwing from the save;
  *  - a library save publishes `PUT /api/surfaces/:id`, a draft save publishes
- *    `POST /api/surfaces`, and the bearer header appears only with a token.
+ *    `POST /api/surfaces`, and no Authorization header is sent (no client
+ *    bearer token);
+ *  - a server-returned ETag becomes a session revision used as `If-Match` +
+ *    `revision` on the next library PUT, while legacy entries omit both and
+ *    draft POSTs never send them; PUT 409 maps to SAVE_CONFLICT and PUT 412
+ *    to PRECONDITION_FAILED;
+ *  - a conflict publish still keeps the local save and renders conflict text.
  */
 
 import { Window } from 'happy-dom';
@@ -45,6 +51,8 @@ import {
   resolveSurfaceTarget,
 } from '../core/surfaceTarget';
 import {
+  createFetchTransport,
+  publishSurface,
   resolveSurfaceServiceConfig,
   saveSurfaceAtTarget,
   type SurfacePublishRequest,
@@ -160,7 +168,7 @@ export async function runSurfaceSaveConformance(): Promise<{
     'main',
     palette,
   );
-  const service = { baseUrl: 'http://surface.test', token: 't0k' };
+  const service = { baseUrl: 'http://surface.test' };
   const noService = null;
 
   // ── Library replace keeps the identity ───────────────────────────────────
@@ -505,15 +513,21 @@ export async function runSurfaceSaveConformance(): Promise<{
     );
   }
 
-  // ── Publish: sent, skipped, and coded failures ───────────────────────────
+  // ── Publish: sent, skipped, revisions, and coded failures ───────────────
   {
     const storage = countingStorage();
     const alpha = saveSurfaceToLibrary(storage, 'Alpha', draft, '2026-12-10T01:00:00.000Z');
+    equal(
+      readSurfaceLibrary(storage).entries[0]?.revision,
+      undefined,
+      'a legacy entry has no revision',
+    );
     const resolved = resolveSurfaceTarget(storage, draft, librarySurfaceTarget(alpha.entry.id));
     const requests: SurfacePublishRequest[] = [];
+    let nextResponse: { status: number; etag?: string } = { status: 200, etag: 'rev-1' };
     const transport: SurfacePublishTransport = async (request) => {
       requests.push(request);
-      return { status: 200 };
+      return nextResponse;
     };
     const saved = await saveSurfaceAtTarget(storage, resolved, resolved.model, {
       service,
@@ -521,6 +535,13 @@ export async function runSurfaceSaveConformance(): Promise<{
       savedAt: '2026-12-10T05:00:00.000Z',
     });
     equal(saved.publish.status, 'sent', 'a 2xx publish is sent');
+    equal(saved.publish.revision, 'rev-1', 'an echoed ETag becomes the publish revision');
+    equal(saved.entry.revision, 'rev-1', 'the returned entry carries the server revision');
+    equal(
+      findLibrarySurface(storage, alpha.entry.id).revision,
+      undefined,
+      'the session revision is not written to localStorage in this slice',
+    );
     equal(requests.length, 1, 'one publish request');
     equal(requests[0].method, 'PUT', 'a library save publishes as a replace');
     equal(
@@ -530,36 +551,55 @@ export async function runSurfaceSaveConformance(): Promise<{
     );
     equal(
       requests[0].headers.Authorization,
-      'Bearer t0k',
-      'the bearer header is sent only with a token',
+      undefined,
+      'no Authorization header is sent by the client',
     );
-    const body = JSON.parse(requests[0].body) as { name?: string; bundle?: { designIR?: unknown } };
+    equal(
+      requests[0].headers['If-Match'],
+      undefined,
+      'a legacy entry without a revision sends no If-Match',
+    );
+    const body = JSON.parse(requests[0].body) as {
+      name?: string;
+      bundle?: { designIR?: unknown };
+      revision?: string;
+    };
     equal(body.name, 'Alpha', 'the publish body carries the name');
     ok(body.bundle?.designIR !== undefined, 'the publish body carries the bundle');
+    equal(body.revision, undefined, 'a legacy entry body has no revision');
 
-    const noToken = await saveSurfaceAtTarget(storage, resolved, resolved.model, {
-      service: { baseUrl: service.baseUrl },
+    nextResponse = { status: 200, etag: 'rev-2' };
+    const second = await saveSurfaceAtTarget(storage, resolved, resolved.model, {
+      service,
       transport,
+      savedAt: '2026-12-10T05:05:00.000Z',
     });
-    equal(noToken.publish.status, 'sent', 'publishing without a token still runs');
+    equal(second.publish.status, 'sent', 'the second publish is sent');
+    equal(second.publish.revision, 'rev-2', 'the second publish reports the new revision');
+    equal(requests[1].headers.Authorization, undefined, 'still no Authorization header');
     equal(
-      requests[1].headers.Authorization,
-      undefined,
-      'no token means no Authorization header',
+      requests[1].headers['If-Match'],
+      'rev-1',
+      'the next library PUT sends If-Match from the session revision',
     );
+    const secondBody = JSON.parse(requests[1].body) as { revision?: string };
+    equal(secondBody.revision, 'rev-1', 'the body carries the expected revision');
+    equal(second.entry.revision, 'rev-2', 'the returned entry advances to the new revision');
 
     const cases: Array<[number, string]> = [
       [400, 'INVALID_PAYLOAD'],
       [401, 'AUTH_REQUIRED'],
       [404, 'LIBRARY_NOT_FOUND'],
-      [409, 'SURFACE_EXISTS'],
+      [409, 'SAVE_CONFLICT'],
+      [412, 'PRECONDITION_FAILED'],
       [503, 'SERVICE_UNAVAILABLE'],
       [418, 'SERVICE_UNAVAILABLE'],
     ];
     for (const [status, code] of cases) {
+      nextResponse = { status };
       const failed = await saveSurfaceAtTarget(storage, resolved, resolved.model, {
         service,
-        transport: async () => ({ status }),
+        transport,
       });
       equal(failed.publish.status, 'failed', `HTTP ${status} is a failed publish`);
       equal(failed.publish.code, code, `HTTP ${status} maps to ${code}`);
@@ -579,14 +619,54 @@ export async function runSurfaceSaveConformance(): Promise<{
     );
 
     const draftResolved = resolveSurfaceTarget(storage, draft, draftSurfaceTarget(draft.surfaceId));
+    nextResponse = { status: 201 };
     const created = await saveSurfaceAtTarget(storage, draftResolved, draft, {
       name: 'Delta',
       service,
       transport,
     });
     equal(created.publish.status, 'sent', 'a draft save publishes');
-    equal(requests[requests.length - 1].method, 'POST', 'a draft save publishes as a create');
-    equal(requests[requests.length - 1].url, 'http://surface.test/api/surfaces', 'the create path');
+    const createRequest = requests[requests.length - 1];
+    equal(createRequest.method, 'POST', 'a draft save publishes as a create');
+    equal(createRequest.url, 'http://surface.test/api/surfaces', 'the create path');
+    equal(createRequest.headers['If-Match'], undefined, 'a draft create sends no If-Match');
+    const createBody = JSON.parse(createRequest.body) as { revision?: string };
+    equal(createBody.revision, undefined, 'a draft create body has no revision');
+    nextResponse = { status: 409 };
+    const duplicateDraft = await saveSurfaceAtTarget(storage, draftResolved, draft, {
+      name: 'Epsilon',
+      service,
+      transport,
+    });
+    equal(duplicateDraft.publish.status, 'failed', 'a POST 409 is a failed publish');
+    equal(duplicateDraft.publish.code, 'SURFACE_EXISTS', 'POST 409 stays SURFACE_EXISTS');
+
+    const fetchCalls: Array<{ url: string; init?: RequestInit }> = [];
+    const fetchTransport = createFetchTransport((async (url: string | URL | Request, init?: RequestInit) => {
+      fetchCalls.push({ url: String(url), init });
+      return {
+        status: 200,
+        headers: { get: (name: string) => (name.toLowerCase() === 'etag' ? 'W/"fetch-1"' : null) },
+      } as unknown as Response;
+    }) as typeof fetch);
+    const fetchPublished = await publishSurface(
+      { ...alpha.entry, revision: 'rev-1' },
+      'library',
+      service,
+      fetchTransport,
+    );
+    equal(fetchPublished.status, 'sent', 'the fetch transport publishes');
+    equal(fetchPublished.revision, 'W/"fetch-1"', 'the fetch transport reads the ETag header');
+    equal(
+      fetchCalls[0]?.init?.credentials,
+      'same-origin',
+      'publish fetch uses same-origin credentials',
+    );
+    equal(
+      (fetchCalls[0]?.init?.headers as Record<string, string> | undefined)?.['If-Match'],
+      'rev-1',
+      'publish fetch forwards If-Match',
+    );
   }
 
   // ── Configuration ────────────────────────────────────────────────────────
@@ -603,9 +683,13 @@ export async function runSurfaceSaveConformance(): Promise<{
     });
     ok(config !== null, 'a URL makes a service config');
     equal(config?.baseUrl, 'http://surface.test', 'the trailing slash is stripped');
-    equal(config?.token, 't0k', 'the token is trimmed');
+    equal(
+      Object.prototype.hasOwnProperty.call(config, 'token'),
+      false,
+      'the service config has no build-time token field',
+    );
     const noToken = resolveSurfaceServiceConfig({ VITE_SURFACE_SRV_URL: 'http://surface.test' });
-    equal(noToken?.token, undefined, 'a missing token stays optional');
+    equal(noToken?.baseUrl, 'http://surface.test', 'a URL without a token still configures');
   }
 
   // ── DOM: the Save changes control replaces the active entry ──────────────
@@ -650,6 +734,63 @@ export async function runSurfaceSaveConformance(): Promise<{
     flushSync(() => root.unmount());
   });
 
-  logs.push('surface/save: 10 groups passed');
+  // ── DOM: a publish conflict surfaces text and keeps the local save ───────
+  await withDom(async (window) => {
+    const document = window.document as unknown as Document;
+    const React = await import('react');
+    const { createRoot } = await import('react-dom/client');
+    const { flushSync } = await import('react-dom');
+    const { SurfaceBuilder } = await import('../components/SurfaceBuilder');
+
+    const seeded = saveSurfaceToLibrary(
+      window.localStorage,
+      'Conflict Board',
+      draft,
+      '2026-12-10T01:00:00.000Z',
+    );
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container as unknown as Element);
+    let publishCalls = 0;
+    flushSync(() =>
+      root.render(
+        React.createElement(SurfaceBuilder, {
+          publishService: { baseUrl: 'http://surface.test' },
+          publishTransport: async () => {
+            publishCalls += 1;
+            return { status: 409 };
+          },
+        }),
+      ),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 40));
+
+    const button = container.querySelector('[data-library-save-edits]') as HTMLButtonElement | null;
+    ok(button !== null, 'the conflict scenario renders Save changes');
+    flushSync(() => button!.click());
+    await new Promise<void>((resolve) => setTimeout(resolve, 60));
+
+    const status = container.querySelector('[data-library-status]') as HTMLElement | null;
+    ok(status !== null, 'a conflict reports a status');
+    ok(
+      (status!.textContent ?? '').includes(
+        'Save conflict: another tab or operator updated this surface. Reload and re-apply your edits.',
+      ),
+      'a PUT 409 surfaces conflict guidance',
+    );
+    ok(
+      (status!.textContent ?? '').includes('Local changes saved to "Conflict Board"'),
+      'a conflict reports that the local changes were still saved',
+    );
+    equal(publishCalls, 1, 'the conflict path attempted one publish');
+    const stored = findLibrarySurface(window.localStorage, seeded.entry.id);
+    ok(
+      stored.savedAt !== '2026-12-10T01:00:00.000Z',
+      'the local save remains in place after a conflict',
+    );
+    flushSync(() => root.unmount());
+  });
+
+  logs.push('surface/save: 11 groups passed');
   return { allPassed: true, logs };
 }

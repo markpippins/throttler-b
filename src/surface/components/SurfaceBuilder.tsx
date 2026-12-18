@@ -579,14 +579,19 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
         // Refresh the library list without moving the active pointer: the user
         // may have switched to another surface or draft while publish was in flight.
         setLibraryEntries(listLibrarySurfaces(storage));
+        const publishConflict =
+          saved.publish.status === 'failed' &&
+          (saved.publish.code === 'SAVE_CONFLICT' || saved.publish.code === 'PRECONDITION_FAILED');
         const publish =
           saved.publish.status === 'sent'
             ? 'published'
             : `publish ${saved.publish.status}${saved.publish.code ? ` (${saved.publish.code})` : ''}`;
         setLibraryStatus(
-          edgesChanged
-            ? `Saved snapshot of "${saved.entry.name}" (${saved.entry.bundle.viewSpec.widgets.length} widget(s)); newer wiring changes remain unsaved.`
-            : `Saved changes to "${saved.entry.name}" (${saved.entry.bundle.viewSpec.widgets.length} widget(s)); ${publish}.`,
+          publishConflict
+            ? `Save conflict: another tab or operator updated this surface. Reload and re-apply your edits. Local changes saved to "${saved.entry.name}" (${saved.entry.bundle.viewSpec.widgets.length} widget(s)).`
+            : edgesChanged
+              ? `Saved snapshot of "${saved.entry.name}" (${saved.entry.bundle.viewSpec.widgets.length} widget(s)); newer wiring changes remain unsaved.`
+              : `Saved changes to "${saved.entry.name}" (${saved.entry.bundle.viewSpec.widgets.length} widget(s)); ${publish}.`,
         );
       } catch (caught) {
         if (saveTokensRef.current.get(entryKey) !== token) return;

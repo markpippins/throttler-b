@@ -57,6 +57,8 @@ export interface SurfaceLibraryEntry {
   id: string;
   name: string;
   savedAt: string;
+  /** Optional server-returned ETag/revision; absent on legacy entries. */
+  revision?: string;
   /** The exact P5-E bundle, so restore goes through the same verified path. */
   bundle: SavedBuilderViewSpec;
 }
@@ -87,6 +89,7 @@ function isEntry(value: unknown): value is SurfaceLibraryEntry {
     typeof entry.name === 'string' &&
     entry.name.length > 0 &&
     typeof entry.savedAt === 'string' &&
+    (entry.revision === undefined || typeof entry.revision === 'string') &&
     typeof entry.bundle === 'object' &&
     entry.bundle !== null
   );

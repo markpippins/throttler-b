@@ -9,6 +9,10 @@ WorkingDirectory=/path/to/angular/throttler-ui
 
 Environment=NODE_ENV=development
 Environment=PORT=4211
+# Optional: deployment-supplied surface service base URL. Auth must come from
+# same-origin session credentials or a reverse proxy in front of this service.
+# VITE_SURFACE_SRV_AUTH_TOKEN is removed and must not be set.
+# Environment=VITE_SURFACE_SRV_URL=https://surface.example
 
 ExecStart=/usr/bin/env npm run dev
 ExecReload=/bin/kill -HUP $MAINPID
