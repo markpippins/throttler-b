@@ -6,12 +6,9 @@ import {
   builderToDesignIR,
   compileBuilderSurface,
   createFixtureVfs,
-  loadBuilderViewSpec,
   restoreBuilderViewSpec,
-  saveBuilderViewSpec,
   seedBuilderSurface,
   SurfaceBuilderError,
-  SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY,
   type BuilderViewSpecStorage,
   type FixtureVfs,
 } from '../core/surfaceBuilderModel';
@@ -104,8 +101,8 @@ export interface SurfaceBuilderProps {
 /**
  * Phase 5 slices P5-B + P5-C + P5-D — palette + placement + event wiring +
  * live AST sync (decision record 56d52847, Q1–Q5 approval).
- * P5-J adds the named surface library (create/switch/rename/delete) on top of
- * the unchanged P5-E single-slot bundle.
+ * P5-J adds the named surface library (create/switch/rename/delete). The legacy
+ * single-slot browser-local P5-E save/load UI has been retired.
  *
  * The palette is fed from `widgetAbsorption` and curated to the five ruled
  * read-only relics (D4). Placement has two paths:
@@ -123,11 +120,12 @@ export interface SurfaceBuilderProps {
  * preview re-emits, and the model recompiles through `compileDesignIR`
  * with its provenance caption. Roles removed by an edit prune their edges.
  *
- * P5-E pins every authored role to a registered widget type, verifies the
- * compiled mount for completeness, and persists the compiled ViewSpec JSON
- * in browser-local storage. P5-F mounts that verified spec full-view via
- * the public `ViewSpecRuntime` (generic runtime widgets under option C).
- * No hosts are introduced (D3); real relic rendering is a separate core
+ * P5-E pins every authored role to a registered widget type and verifies the
+ * compiled mount for completeness. Named surfaces save through the Surface
+ * Library; the old single-slot browser-local persistence UI is retired. P5-F
+ * mounts the verified spec full-view via the public `ViewSpecRuntime` (generic
+ * runtime widgets under option C), always as a fixture preview with no live
+ * feeds. No hosts are introduced (D3); real relic rendering is a separate core
  * seam decision (option A).
  */
 export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
@@ -236,57 +234,9 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     ? compiled.surface.provenance.caption
     : `Provenance: compile failed — ${compiled.error}`;
 
-  // ── P5-E: browser-local ViewSpec save/load ───────────────────────────────
-  const [persistenceStatus, setPersistenceStatus] = useState<string | null>(null);
+  // ── Browser-local storage for named surface library and session flows ─────
   const browserStorage = (): BuilderViewSpecStorage | null =>
     typeof window !== 'undefined' && window.localStorage ? window.localStorage : null;
-
-  const saveViewSpec = () => {
-    const storage = browserStorage();
-    if (!storage) {
-      setPersistenceStatus('Save refused: browser-local storage is unavailable.');
-      return;
-    }
-    try {
-      const bundle = saveBuilderViewSpec(model, storage, undefined, activeWiring().edges());
-      setPersistenceStatus(
-        `Saved ${bundle.viewSpec.widgets.length} widget(s) and ${bundle.viewSpec.layout.nodes.length} node(s) to browser-local storage at ${bundle.savedAt}.`,
-      );
-    } catch (caught) {
-      setPersistenceStatus(
-        caught instanceof SurfaceBuilderError
-          ? `Save refused: ${caught.message}`
-          : `Save failed: ${String(caught)}`,
-      );
-    }
-  };
-
-  const loadViewSpec = () => {
-    const storage = browserStorage();
-    if (!storage) {
-      setPersistenceStatus('Load refused: browser-local storage is unavailable.');
-      return;
-    }
-    try {
-      const loaded = loadBuilderViewSpec(storage, model);
-      commitActiveModel(loaded.model, true);
-      wiringByKeyRef.current.set(activeSurfaceKeyRef.current, loaded.wiring);
-      onEmitDesignIR?.(builderToDesignIR(loaded.model));
-      setWiringTick((tick) => tick + 1);
-      setPersistenceStatus(
-        `Loaded saved ViewSpec (${loaded.bundle.viewSpec.widgets.length} widget(s), ${loaded.bundle.viewSpec.layout.nodes.length} node(s)) from ${loaded.bundle.savedAt}.` +
-          (loaded.hydration.droppedEdges > 0
-            ? ` ${loaded.hydration.droppedEdges} edge(s) dropped during hydration.`
-            : ''),
-      );
-    } catch (caught) {
-      setPersistenceStatus(
-        caught instanceof SurfaceBuilderError
-          ? `Load refused: ${caught.message}`
-          : `Load failed: ${String(caught)}`,
-      );
-    }
-  };
 
   // ── P5-F: full-view mount through the public ViewSpecRuntime ──────────────
   const [mountOpen, setMountOpen] = useState(false);
@@ -1407,14 +1357,13 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
         libraryStatus={libraryStatus}
       />
 
-      <section data-viewspec-persistence aria-label="ViewSpec JSON persistence" className="space-y-2">
-        <h3 className="text-sm font-bold text-foreground">ViewSpec JSON — browser-local save/load (P5-E)</h3>
+      <section data-viewspec-mount aria-label="Compiled ViewSpec and fixture mount" className="space-y-2">
+        <h3 className="text-sm font-bold text-foreground">Compiled ViewSpec — fixture preview mount</h3>
         <p className="text-[11px] text-muted-foreground">
           A placed relic names its widget type; a role without a name keeps the capability pin to
           a registered widget type. Every compiled widget is verified before the mount is
-          declared complete. Saving writes the compiled ViewSpec and
-          its DesignIR to localStorage; loading restores the model, re-verifies every widget, and
-          refuses a load whose ViewSpec no longer matches its DesignIR.
+          declared complete. Named surfaces save through the Surface Library. The mounted view is
+          a fixture preview with no live feeds.
         </p>
         <div data-mount-plan aria-label="Compiled mount plan" className="rounded-lg border border-border/60 bg-muted/20 p-2.5 space-y-1">
           {compiled.surface ? (
@@ -1444,22 +1393,6 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            data-viewspec-save
-            onClick={saveViewSpec}
-            className="px-2.5 py-1.5 rounded-md bg-primary/10 border border-primary/20 text-primary text-xs font-semibold hover:bg-primary/20"
-          >
-            Save ViewSpec JSON
-          </button>
-          <button
-            type="button"
-            data-viewspec-load
-            onClick={loadViewSpec}
-            className="px-2.5 py-1.5 rounded-md bg-primary/10 border border-primary/20 text-primary text-xs font-semibold hover:bg-primary/20"
-          >
-            Load saved ViewSpec
-          </button>
-          <button
-            type="button"
             data-mount-view-open
             disabled={!compiled.surface}
             onClick={() => {
@@ -1470,15 +1403,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
           >
             Mount as full view
           </button>
-          <span className="text-[10px] font-mono text-muted-foreground self-center">
-            key: {SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY}
-          </span>
         </div>
-        {persistenceStatus !== null && (
-          <p role="status" data-viewspec-status className="text-xs font-semibold text-muted-foreground">
-            {persistenceStatus}
-          </p>
-        )}
         <details>
           <summary className="cursor-pointer text-xs font-semibold text-foreground">Compiled ViewSpec JSON</summary>
           <pre data-viewspec-json aria-label="Compiled ViewSpec JSON" className="mt-2 max-h-64 overflow-auto rounded-lg border border-border/60 bg-muted/20 p-3 text-[11px] font-mono text-foreground">

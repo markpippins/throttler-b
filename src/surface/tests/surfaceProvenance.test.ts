@@ -14,8 +14,6 @@
  *    Copy JSON payload, while an absent prop keeps the empty state;
  *  - GovernanceWorkbenchView starts with no result, no digest, and no unbacked
  *    claims, while an optional `result` prop drives all rendered values;
- *  - ViewSpecStudioView's VFS preset shows an honest empty state, not fake
- *    gauges, schema counts, inventory, or sparkline data;
  *  - AegisStateMachineRelic defaults to a demo envelope, symbolic values,
  *    neutral invariants, and an honest empty TLC tab, while optional
  *    `tlcResult` data drives the displayed TLC statistics;
@@ -39,7 +37,6 @@ import {
   GovernanceWorkbenchView,
   type GovernanceResult,
 } from '../components/GovernanceWorkbenchView';
-import { ViewSpecStudioView } from '../components/ViewSpecStudioView';
 import { GenerativeResponseViewer } from '../components/GenerativeResponseViewer';
 import {
   GenerativeViewSpecCompiler,
@@ -234,6 +231,18 @@ export async function runSurfaceProvenanceConformance(): Promise<{
         ok(!vfsText.includes('Active Schema Matrix'), 'the hard-coded schema matrix is gone');
         ok(!vfsText.includes('Real-time I/O Telemetry'), 'the real-time I/O claim is gone');
         ok(!vfsText.includes('Live reflection'), 'the live reflection claim is gone');
+        ok(vfsText.includes('no live telemetry is wired'), 'VFS tab states that no live telemetry is wired');
+        ok(!vfsText.includes('VFS Buffer'), 'the fabricated VFS Buffer gauge is gone');
+        ok(!vfsText.includes('Safety Quota'), 'the fabricated Safety Quota gauge is gone');
+        ok(!vfsText.includes('Checkpoint Fill'), 'the fabricated Checkpoint Fill gauge is gone');
+        ok(!vfsText.includes('82%'), 'the fabricated 82 gauge value is gone');
+        ok(!vfsText.includes('96%'), 'the fabricated 96 gauge value is gone');
+        ok(!vfsText.includes('64%'), 'the fabricated 64 gauge value is gone');
+        ok(!vfsText.includes('VFS Ontological Node Schema Matrix'), 'the hard-coded schema matrix is gone');
+        ok(!vfsText.includes('REL-001'), 'the sample inventory stock is gone');
+        ok(!vfsText.includes('AST Syntax Tokenizer'), 'the sample inventory artifact is gone');
+        ok(!vfsText.includes('Filesystem Mutation Velocity'), 'the hard-coded mutation velocity chart is gone');
+        ok(!vfsText.includes('Rolling 60s window'), 'the rolling window claim is gone');
         ok(!/sha256/i.test(vfsText), 'VFS tab renders no sha256');
 
         // Real count 0 must render 0 (never fall back to 42).
@@ -516,70 +525,6 @@ export async function runSurfaceProvenanceConformance(): Promise<{
         });
         logs.push(
           'dom: GovernanceWorkbenchView is empty by default and renders supplied result fields faithfully',
-        );
-      } finally {
-        container.remove();
-      }
-    }
-
-    // ── Group E: ViewSpecStudioView VFS tab has no fabricated gauges/charts ──
-    {
-      const container = document.createElement('div');
-      document.body.appendChild(container);
-      const root = createRoot(container);
-      try {
-        flushSync(() => {
-          root.render(createElement(ViewSpecStudioView, {}));
-        });
-        const text = () => container.textContent ?? '';
-        const vfsPreset = buttonWithText(container, 'VFS Projection Surface');
-        ok(vfsPreset, 'VFS Projection Surface preset button present');
-        flushSync(() => {
-          vfsPreset!.click();
-        });
-        ok(
-          container.querySelector('[data-testid="viewspec-vfs-empty-state"]') !== null,
-          'VFS preset renders the honest empty-state card',
-        );
-        ok(
-          text().includes('No VFS projection data source connected.'),
-          'VFS preset empty state names the missing data source',
-        );
-        ok(!text().includes('VFS Buffer'), 'the fabricated VFS Buffer gauge is gone');
-        ok(!text().includes('Safety Quota'), 'the fabricated Safety Quota gauge is gone');
-        ok(!text().includes('Checkpoint Fill'), 'the fabricated Checkpoint Fill gauge is gone');
-        ok(!text().includes('82%'), 'the fabricated 82 gauge value is gone');
-        ok(!text().includes('96%'), 'the fabricated 96 gauge value is gone');
-        ok(!text().includes('64%'), 'the fabricated 64 gauge value is gone');
-        ok(
-          !text().includes('VFS Ontological Node Schema Matrix'),
-          'the hard-coded schema matrix is gone',
-        );
-        ok(!text().includes('REL-001'), 'the sample inventory stock is gone');
-        ok(!text().includes('AST Syntax Tokenizer'), 'the sample inventory artifact is gone');
-        ok(
-          !text().includes('Filesystem Mutation Velocity'),
-          'the hard-coded mutation velocity chart is gone',
-        );
-        ok(!text().includes('Rolling 60s window'), 'the rolling window claim is gone');
-
-        const astTab = buttonWithText(container, 'ViewSpec AST');
-        ok(astTab, 'ViewSpec AST tab still present');
-        flushSync(() => {
-          astTab!.click();
-        });
-        ok(!text().includes('No VFS projection data source connected.'), 'ViewSpec AST tab renders');
-        const irTab = buttonWithText(container, 'DesignIR');
-        ok(irTab, 'DesignIR tab still present');
-        flushSync(() => {
-          irTab!.click();
-        });
-        ok(text().includes('Throttler VFS Projection Surface'), 'DesignIR tab still compiles the VFS IR');
-        flushSync(() => {
-          root.unmount();
-        });
-        logs.push(
-          'dom: ViewSpecStudioView VFS preset shows the honest empty state and no fake gauges/charts',
         );
       } finally {
         container.remove();

@@ -33,7 +33,6 @@ import { RelicArchetypesGrid } from './components/RelicArchetypesGrid';
 import { RelicCard } from './components/RelicCard';
 import { GovernanceWorkbenchView } from './components/GovernanceWorkbenchView';
 import { OperatorPersonaPanel } from './components/OperatorPersonaPanel';
-import { ViewSpecStudioView } from './components/ViewSpecStudioView';
 const SurfaceBuilder = React.lazy(() =>
   import('./components/SurfaceBuilder').then((mod) => ({ default: mod.SurfaceBuilder })),
 );
@@ -561,15 +560,15 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
           </button>
 
           <button
-            onClick={() => handleTabSelect('viewspec')}
+            onClick={() => handleTabSelect('surface-builder')}
             className={`flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-              activeTab === 'viewspec'
+              activeTab === 'surface-builder'
                 ? 'bg-blue-600 text-white shadow-xs'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
             <Layout className="w-3.5 h-3.5" />
-            <span>ViewSpec Switchboard</span>
+            <span>Surface Builder</span>
           </button>
 
           <button
@@ -944,33 +943,24 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
               </div>
             )}
 
-            {/* TAB 2: VIEWSPEC SWITCHBOARD */}
-            {activeTab === 'viewspec' && (
-              <>
-                <ViewSpecStudioView
-                  onOpenCanonicalStudio={() => {
-                    handleTabSelect('unified-toolspace');
-                    setCanvasViewMode('generative');
-                  }}
+            {/* TAB 2: SURFACE BUILDER (supported authored-surface surface) */}
+            {activeTab === 'surface-builder' && (
+              <React.Suspense
+                fallback={
+                  <div
+                    data-surface-builder-loading
+                    role="status"
+                    className="mt-5 rounded-xl border border-border/70 bg-surface/80 p-4 text-xs font-mono text-muted-foreground"
+                  >
+                    Loading Surface Builder…
+                  </div>
+                }
+              >
+                <SurfaceBuilder
+                  /* P5-P: preview reads the stored bundle; it never opens or writes. */
+                  previewSurface={(id) => previewLibrarySurface(window.localStorage, id)}
                 />
-                {/* Phase 5 slice P5-B: palette + placement builder (deprecated studio stays for AST diffing). */}
-                <React.Suspense
-                  fallback={
-                    <div
-                      data-surface-builder-loading
-                      role="status"
-                      className="mt-5 rounded-xl border border-border/70 bg-surface/80 p-4 text-xs font-mono text-muted-foreground"
-                    >
-                      Loading Surface Builder…
-                    </div>
-                  }
-                >
-                  <SurfaceBuilder
-                    /* P5-P: preview reads the stored bundle; it never opens or writes. */
-                    previewSurface={(id) => previewLibrarySurface(window.localStorage, id)}
-                  />
-                </React.Suspense>
-              </>
+              </React.Suspense>
             )}
 
             {/* TAB 3: GOVERNANCE & SOLSCRIPT */}

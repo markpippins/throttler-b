@@ -69,7 +69,7 @@ const SURFACE_README = [
   'Recomposed Throttler toolspace built from the harvested relic catalog.',
   '',
   '- **Relic Inventory** — live previews of every absorbed relic.',
-  '- **ViewSpec Switchboard** — DesignIR/ViewSpec compilation surface.',
+  '- **Surface Builder** — palette/placement authoring, fixture preview mount, and named surface library.',
   '- **Governance & SolScript** — admission receipts and doctrine checks.',
   '- **VFS Projection** — filesystem nodes projected onto entity schemas.',
   '- **Subfolder Registry** — scanned widget manifests and projection bindings.',

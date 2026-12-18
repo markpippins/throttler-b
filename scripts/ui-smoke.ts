@@ -128,6 +128,22 @@ async function startPreview(): Promise<{ child: ChildProcess; url: string }> {
       !/Bearer\s+\$\{/.test(content),
       `built asset ${asset} embeds a bearer-token template`,
     );
+    for (const retired of [
+      'data-viewspec-persistence',
+      'data-viewspec-save',
+      'data-viewspec-load',
+      'data-viewspec-status',
+      'viewspec-studio-deprecation-banner',
+      'VIEW_SPEC_STUDIO_DEPRECATION_NOTICE',
+      'ViewSpec Switchboard',
+      'Save ViewSpec JSON',
+      'Load saved ViewSpec',
+    ]) {
+      assert(
+        !content.includes(retired),
+        `built asset ${asset} still embeds retired ViewSpec marker: ${retired}`,
+      );
+    }
   }
   const viteBin = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
   if (!existsSync(viteBin)) {
@@ -355,7 +371,7 @@ async function runFlow(page: Page, baseUrl: string, pageErrors: string[]): Promi
   assertNoErrors('Canvas2d + Slot Guards', pageErrors);
   console.log('  PASS  Canvas2d + Slot Guards uses real governance read-set and mounts both canvases');
 
-  await page.getByRole('button', { name: /ViewSpec Switchboard/i }).first().click();
+  await page.getByRole('button', { name: /Surface Builder/i }).first().click();
   await page.locator('[data-surface-builder]').waitFor({
     state: 'visible',
     timeout: LAZY_BUILDER_TIMEOUT_MS,
@@ -364,6 +380,29 @@ async function runFlow(page: Page, baseUrl: string, pageErrors: string[]): Promi
     (await page.locator('[data-surface-builder-loading]').count()) === 0,
     'SurfaceBuilder loading marker is still visible after lazy load',
   );
+  for (const selector of [
+    '[data-viewspec-persistence]',
+    '[data-viewspec-save]',
+    '[data-viewspec-load]',
+    '[data-viewspec-status]',
+    '[data-testid="viewspec-studio-deprecation-banner"]',
+  ]) {
+    assert(
+      (await page.locator(selector).count()) === 0,
+      `retired legacy ViewSpec UI is still present: ${selector}`,
+    );
+  }
+  assert(
+    (await page.getByRole('button', { name: /ViewSpec Switchboard/i }).count()) === 0,
+    'ViewSpec Switchboard tab is still present',
+  );
+  await page.locator('[data-mount-plan]').waitFor({ state: 'visible' });
+  assert(
+    (await page.locator('[data-viewspec-json]').count()) === 1,
+    'compiled ViewSpec JSON inspection is missing',
+  );
+  assertNoErrors('retired ViewSpec UI', pageErrors);
+  console.log('  PASS  retired ViewSpec studio and P5-E persistence UI are absent');
   await page.locator('[data-builder-palette]').waitFor({ state: 'visible' });
   const paletteEntries = page.locator('[data-builder-palette] [data-palette-entry]');
   assert((await paletteEntries.count()) > 0, 'SurfaceBuilder palette has no entries');
@@ -483,48 +522,23 @@ async function runFlow(page: Page, baseUrl: string, pageErrors: string[]): Promi
   await mainRegion.locator('[data-split-columns]').click();
   await previewGrid.waitFor({ state: 'visible' });
 
-  const persistenceStatus = page.locator('[data-viewspec-status]');
-  await page.locator('[data-viewspec-save]').click();
-  const savedStatus = persistenceStatus.filter({ hasText: /^Saved / });
-  await savedStatus.waitFor({ state: 'visible', timeout: ACTION_TIMEOUT_MS });
-  const savedText = (await savedStatus.textContent())?.trim() ?? '';
-  const savedMatch = /^Saved (\d+) widget\(s\) and (\d+) node\(s\)/.exec(savedText);
-  assert(savedMatch, `unexpected save status: ${savedText}`);
-  const savedCounts = { widgets: Number(savedMatch[1]), nodes: Number(savedMatch[2]) };
-  await page.locator('[data-mount-status="complete"]').first().waitFor({ state: 'visible' });
-  const storedViewSpec = await page.evaluate(() =>
-    window.localStorage.getItem('nexus.surface-builder.viewspec.v1'),
-  );
-  assert(
-    storedViewSpec !== null && storedViewSpec.length > 0,
-    'saved ViewSpec was not persisted to localStorage',
-  );
-
-  await page.locator('[data-viewspec-load]').click();
-  const loadedStatus = persistenceStatus.filter({ hasText: /^Loaded saved ViewSpec / });
-  await loadedStatus.waitFor({ state: 'visible', timeout: ACTION_TIMEOUT_MS });
-  const loadedText = (await loadedStatus.textContent())?.trim() ?? '';
-  const loadedMatch =
-    /^Loaded saved ViewSpec \((\d+) widget\(s\), (\d+) node\(s\)\)/.exec(loadedText);
-  assert(loadedMatch, `unexpected load status: ${loadedText}`);
-  assert(
-    Number(loadedMatch[1]) === savedCounts.widgets && Number(loadedMatch[2]) === savedCounts.nodes,
-    `loaded counts (${loadedMatch[1]} widgets, ${loadedMatch[2]} nodes) do not match saved counts (${savedCounts.widgets} widgets, ${savedCounts.nodes} nodes)`,
-  );
   await page.locator('[data-mount-status="complete"]').first().waitFor({ state: 'visible' });
   await previewGrid.waitFor({ state: 'visible' });
-  const reloadedColumns = await readPreviewGrid(previewGrid);
-  assert(
-    reloadedColumns.inlineColumns === '0.5fr 0.5fr',
-    `saved ViewSpec load lost the preview split grid: ${reloadedColumns.inlineColumns}`,
-  );
-  assertNoErrors('ViewSpec save and load', pageErrors);
-  console.log('  PASS  save and load browser-local ViewSpec JSON');
 
   // Mounted full view renders the split tracks as CSS grid through the host layoutModel option.
   await page.locator('[data-mount-view-open]').click();
   const mountedView = page.locator('[data-mount-view]');
   await mountedView.waitFor({ state: 'visible' });
+  assert(
+    (await mountedView.getAttribute('data-mount-view-binding')) === 'fixture',
+    `mounted full view is not fixture-bound: ${String(await mountedView.getAttribute('data-mount-view-binding'))}`,
+  );
+  const mountedHeader = (await mountedView.locator('header').first().textContent()) ?? '';
+  assert(
+    mountedHeader.includes('FIXTURE PREVIEW · MOUNTED VIEWSPEC') &&
+      mountedHeader.includes('no live feeds'),
+    `mounted full view lost its fixture-preview disclosure: ${mountedHeader}`,
+  );
   await page.locator('[data-mount-view-status]').filter({ hasText: /^Mounted / }).waitFor({
     state: 'visible',
     timeout: ACTION_TIMEOUT_MS,
