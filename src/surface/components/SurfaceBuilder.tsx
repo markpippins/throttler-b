@@ -16,6 +16,7 @@ import {
   type FixtureVfs,
 } from '../core/surfaceBuilderModel';
 import {
+  gridSplitStyle,
   mountBuilderSurfaceView,
   type MountedBuilderSurface,
 } from '../core/surfaceMountHost';
@@ -308,7 +309,10 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     }
     let mounted: MountedBuilderSurface | null = null;
     try {
-      mounted = mountBuilderSurfaceView(spec, container, { edges: mountedWiringEdges });
+      mounted = mountBuilderSurfaceView(spec, container, {
+        edges: mountedWiringEdges,
+        layoutModel: model,
+      });
       setMountStatus(
         `Mounted ${mounted.widgetCount}/${spec.widgets.length} widget(s) across ${mounted.nodeCount} layout node(s). Wiring: ${mounted.wiring.edges().length} edge(s) active.`,
       );
@@ -322,7 +326,7 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
     return () => {
       mounted?.destroy();
     };
-  }, [mountOpen, compiled.surface, mountedWiringEdgeKey]);
+  }, [mountOpen, compiled.surface, mountedWiringEdgeKey, model]);
 
   useEffect(() => {
     if (!mountOpen) return;
@@ -1135,13 +1139,31 @@ export const SurfaceBuilder: React.FC<SurfaceBuilderProps> = ({
               <strong className="text-sm text-foreground">{region.label ?? region.id}</strong>
               <span data-region-kind={region.kind} className="text-[10px] uppercase font-bold text-muted-foreground">{region.kind}</span>
             </div>
-            <ul className="mt-2 space-y-1">
-              {region.placements.map((placement) => (
-                <li key={placement.roleId} data-placed-role={placement.roleId} className="text-xs font-mono text-foreground">
-                  {placement.roleId} <span className="text-muted-foreground">({placement.capability})</span>
-                </li>
-              ))}
-            </ul>
+            {region.split ? (
+              <ul
+                data-region-grid="true"
+                style={gridSplitStyle(region.split)}
+                className="mt-2 min-w-0"
+              >
+                {region.placements.map((placement) => (
+                  <li
+                    key={placement.roleId}
+                    data-placed-role={placement.roleId}
+                    className="min-w-0 text-xs font-mono text-foreground"
+                  >
+                    {placement.roleId} <span className="text-muted-foreground">({placement.capability})</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <ul className="mt-2 space-y-1">
+                {region.placements.map((placement) => (
+                  <li key={placement.roleId} data-placed-role={placement.roleId} className="text-xs font-mono text-foreground">
+                    {placement.roleId} <span className="text-muted-foreground">({placement.capability})</span>
+                  </li>
+                ))}
+              </ul>
+            )}
             {region.placements.length === 0 && <span data-region-empty="true" className="text-xs text-muted-foreground">empty — click to select as drop target</span>}
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <button

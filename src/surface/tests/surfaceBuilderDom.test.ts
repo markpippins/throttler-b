@@ -34,6 +34,7 @@ import {
   findLibrarySurface,
   readSurfaceLibrary,
   saveSurfaceToLibrary,
+  switchLibrarySurface,
   writeSurfaceLibrary,
 } from '../core/surfaceLibrary';
 import {
@@ -44,6 +45,7 @@ import {
   compileBuilderSurface,
   createFixtureVfs,
   isRegisteredWidgetType,
+  loadBuilderViewSpec,
   pinnedWidgetForCapability,
   placeRelic,
   saveBuilderViewSpec,
@@ -1713,6 +1715,22 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
     equal(regionSplit('main')?.axis, 'columns', 'emitted layoutTree carries columns split');
     equal(regionSplit('main')?.fractions.join(','), '0.5,0.5', 'emitted layoutTree carries preset fractions');
     equal(emitted.length, 1, 'split emits DesignIR');
+    const mainColumnsGrid = container.querySelector(
+      '[data-builder-region="main"] [data-region-grid]',
+    ) as HTMLElement | null;
+    ok(mainColumnsGrid !== null, 'columns split establishes a preview grid track container');
+    equal(mainColumnsGrid!.style.display, 'grid', 'preview columns split sets display:grid');
+    equal(
+      mainColumnsGrid!.style.gridTemplateColumns,
+      '0.5fr 0.5fr',
+      'preview columns split maps authored fractions to fr tracks',
+    );
+    equal(mainColumnsGrid!.style.gridTemplateRows, '', 'columns split sets no row tracks');
+    equal(mainColumnsGrid!.style.gap, '8px', 'preview split uses the shared track gap');
+    ok(
+      container.querySelector('[data-builder-region="main"] [data-region-empty="true"]') !== null,
+      'empty split region keeps its visible drop-target marker',
+    );
     equal(
       container.querySelector('[data-builder-region="main"]')?.getAttribute('data-active'),
       'false',
@@ -1728,6 +1746,17 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
     equal(splitReadout('main'), 'split: rows 1/2, 1/2', 'rows split replaces columns');
     equal(regionSplit('main')?.axis, 'rows', 'emitted layoutTree carries rows split');
     equal(emitted.length, 2, 'split change emits DesignIR');
+    const mainRowsGrid = container.querySelector(
+      '[data-builder-region="main"] [data-region-grid]',
+    ) as HTMLElement | null;
+    ok(mainRowsGrid !== null, 'rows split establishes a preview grid track container');
+    equal(mainRowsGrid!.style.display, 'grid', 'preview rows split sets display:grid');
+    equal(
+      mainRowsGrid!.style.gridTemplateRows,
+      '0.5fr 0.5fr',
+      'preview rows split maps authored fractions to fr tracks',
+    );
+    equal(mainRowsGrid!.style.gridTemplateColumns, '', 'rows split sets no column tracks');
 
     flushSync(() => click('[data-builder-region="main"] [data-split-clear]'));
     equal(splitReadout('main'), 'split: none', 'clear split readout resets');
@@ -1737,6 +1766,11 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
       vfs.load('authored-surface').regions.find((region) => region.id === 'main')?.split,
       undefined,
       'VFS clears the split',
+    );
+    equal(
+      container.querySelector('[data-builder-region="main"] [data-region-grid]'),
+      null,
+      'clear split removes the preview grid track container',
     );
 
     flushSync(() => click('[data-builder-region="sidebar"]'));
@@ -1761,12 +1795,122 @@ export async function runSurfaceBuilderDomConformance(): Promise<{
       'placement still works in a split region',
     );
     equal(regionSplit('sidebar')?.axis, 'columns', 'placement preserves the region split');
+    const sidebarGrid = container.querySelector(
+      '[data-builder-region="sidebar"] [data-region-grid]',
+    ) as HTMLElement | null;
+    ok(sidebarGrid !== null, 'split region with placement keeps a preview grid container');
+    equal(sidebarGrid!.style.display, 'grid', 'sidebar preview grid uses display:grid');
+    equal(
+      sidebarGrid!.style.gridTemplateColumns,
+      '0.5fr 0.5fr',
+      'sidebar preview grid keeps authored columns',
+    );
+    equal(
+      sidebarGrid!.querySelectorAll('[data-placed-role]').length,
+      1,
+      'placed role renders as a grid cell in the preview grid',
+    );
+
+    flushSync(() => click('[data-palette-entry="relic-gestalt-pressure-tables"]'));
+    const sidebarCells = Array.from(
+      container.querySelectorAll(
+        '[data-builder-region="sidebar"] [data-region-grid] > [data-placed-role]',
+      ),
+    ).map((cell) => cell.getAttribute('data-placed-role'));
+    equal(
+      sidebarCells.join(','),
+      'role-relic-wr-reducer-board,role-relic-gestalt-pressure-tables',
+      'preview grid cells keep authored placement order',
+    );
+
+    const splitModel = vfs.load('authored-surface');
+    const savedSplitBundle = saveBuilderViewSpec(splitModel, storage);
+    const reloadedSplit = loadBuilderViewSpec(storage, splitModel);
+    equal(
+      reloadedSplit.model.regions.find((region) => region.id === 'sidebar')?.split?.axis,
+      'columns',
+      'saved ViewSpec layoutTree round-trips the split',
+    );
+    equal(
+      JSON.stringify(reloadedSplit.bundle.viewSpec),
+      JSON.stringify(savedSplitBundle.viewSpec),
+      'saved ViewSpec drift comparison stays identical',
+    );
+    const librarySaved = saveSurfaceToLibrary(storage, 'Split Board', splitModel);
+    const libraryRestored = switchLibrarySurface(storage, librarySaved.entry.id, splitModel);
+    equal(
+      libraryRestored.model.regions.find((region) => region.id === 'sidebar')?.split?.axis,
+      'columns',
+      'library save/load preserves the split',
+    );
+
+    const splitCompiled = compileBuilderSurface(splitModel);
+    const gridHost = document.createElement('div');
+    document.body.appendChild(gridHost);
+    const gridMounted = mountBuilderSurfaceView(splitCompiled.viewSpec, gridHost, {
+      layoutModel: splitModel,
+    });
+    for (const kind of ['main', 'sidebar', 'header', 'footer', 'overlay']) {
+      ok(
+        gridHost.querySelector(`.runtime-region-${kind}`) !== null,
+        `mounted split view keeps runtime-region-${kind}`,
+      );
+    }
+    const mountedSidebar = gridHost.querySelector('.runtime-region-sidebar') as HTMLElement | null;
+    const mountedMain = gridHost.querySelector('.runtime-region-main') as HTMLElement | null;
+    ok(mountedSidebar !== null && mountedMain !== null, 'mounted split regions exist');
+    equal(mountedSidebar!.style.display, 'grid', 'mounted split region renders display:grid');
+    equal(
+      mountedSidebar!.style.gridTemplateColumns,
+      '0.5fr 0.5fr',
+      'mounted split region maps authored fractions to grid columns',
+    );
+    equal(mountedSidebar!.style.gridTemplateRows, '', 'columns split sets no rows on mounted region');
+    ok(mountedMain!.style.display !== 'grid', 'unsplit mounted region is not a grid');
+    equal(mountedMain!.style.gridTemplateColumns, '', 'unsplit mounted region has no grid columns');
+    equal(mountedMain!.style.gridTemplateRows, '', 'unsplit mounted region has no grid rows');
+    gridMounted.destroy();
+    equal(gridHost.childElementCount, 0, 'destroying the split mount empties its host');
+
+    const rowsSplitModel = withGridSplit(splitModel, 'main', {
+      axis: 'rows',
+      fractions: [0.5, 0.5],
+    });
+    const rowsHost = document.createElement('div');
+    document.body.appendChild(rowsHost);
+    const rowsMounted = mountBuilderSurfaceView(compileBuilderSurface(rowsSplitModel).viewSpec, rowsHost, {
+      layoutModel: rowsSplitModel,
+    });
+    const mountedRowsMain = rowsHost.querySelector('.runtime-region-main') as HTMLElement | null;
+    ok(mountedRowsMain !== null, 'mounted rows split region exists');
+    equal(mountedRowsMain!.style.display, 'grid', 'mounted empty rows split region renders display:grid');
+    equal(mountedRowsMain!.style.gridTemplateRows, '0.5fr 0.5fr', 'mounted rows split maps authored fractions');
+    equal(mountedRowsMain!.style.gridTemplateColumns, '', 'rows split sets no columns on mounted region');
+    rowsMounted.destroy();
+    rowsHost.remove();
+    gridHost.remove();
+
+    const unsplitModel = withoutGridSplit(splitModel, 'sidebar');
+    const fallbackHost = document.createElement('div');
+    document.body.appendChild(fallbackHost);
+    const fallbackMounted = mountBuilderSurfaceView(
+      compileBuilderSurface(unsplitModel).viewSpec,
+      fallbackHost,
+      { layoutModel: unsplitModel },
+    );
+    const fallbackSidebar = fallbackHost.querySelector('.runtime-region-sidebar') as HTMLElement | null;
+    ok(fallbackSidebar !== null, 'mounted unsplit region exists');
+    equal(fallbackSidebar!.style.display, 'block', 'mounted unsplit non-empty region keeps block fallback');
+    equal(fallbackSidebar!.style.gridTemplateColumns, '', 'mounted unsplit region has no grid columns');
+    equal(fallbackSidebar!.style.gridTemplateRows, '', 'mounted unsplit region has no grid rows');
+    fallbackMounted.destroy();
+    fallbackHost.remove();
 
     flushSync(() => root.unmount());
     container.remove();
     storage.clear();
     logs.push(
-      'neon-05 dom: per-region columns/rows/clear split controls update readout, DesignIR layoutTree and VFS without changing drop target; placement preserved',
+      'neon-05 dom: per-region columns/rows/clear split controls render CSS grid in preview and mounted view, update readout/DesignIR/VFS without changing drop target; splits round-trip saved ViewSpec and library; clear restores fallback',
     );
   });
 
