@@ -2,6 +2,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react-swc';
+import tailwindcss from '@tailwindcss/vite';
 
 import { surfaceFeedDevPlugin } from './src/surface/dev/surfaceFeedDev';
 
@@ -17,7 +18,7 @@ const allowedHosts = (process.env.NEXUS_UI_ALLOWED_HOSTS ?? '')
 export default defineConfig({
   // The feed plugin applies to the dev server only; it is absent from the
   // production build. Production feeds come from VITE_SURFACE_SRV_URL.
-  plugins: [react(), surfaceFeedDevPlugin()],
+  plugins: [react(), tailwindcss(), surfaceFeedDevPlugin()],
   build: {
     rollupOptions: {
       output: {

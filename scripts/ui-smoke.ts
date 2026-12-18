@@ -10,7 +10,7 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -101,6 +101,16 @@ async function startPreview(): Promise<{ child: ChildProcess; url: string }> {
   if (!existsSync(distIndex)) {
     throw new Error('dist/index.html is missing; run `bun run build` before `bun run smoke`.');
   }
+  const distHtml = readFileSync(distIndex, 'utf8');
+  assert(
+    !distHtml.includes('cdn.tailwindcss.com'),
+    'dist/index.html still references the Tailwind CDN',
+  );
+  const cssLinkMatch = distHtml.match(/<link[^>]*rel="stylesheet"[^>]*href="([^"]+\.css)"/);
+  assert(
+    cssLinkMatch !== null && /\/assets\/index-[A-Za-z0-9_-]+\.css$/.test(cssLinkMatch[1]),
+    `dist/index.html does not link the hashed built CSS asset: ${String(cssLinkMatch?.[1])}`,
+  );
   const viteBin = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
   if (!existsSync(viteBin)) {
     throw new Error('vite binary is missing; run `bun install --frozen-lockfile` first.');
@@ -168,16 +178,22 @@ function attachErrorCollectors(page: Page, baseUrl: string, errors: string[]): v
   page.on('crash', () => {
     errors.push('page crashed');
   });
+  page.on('request', (request) => {
+    const url = request.url();
+    if (url.includes('cdn.tailwindcss.com')) {
+      errors.push(`unexpected Tailwind CDN request: ${url}`);
+    }
+  });
   page.on('requestfailed', (request) => {
     const url = request.url();
-    if (url.startsWith(baseUrl) || url.includes('cdn.tailwindcss.com')) {
+    if (url.startsWith(baseUrl)) {
       errors.push(`request failed: ${url} (${request.failure()?.errorText ?? 'unknown'})`);
     }
   });
   page.on('response', (response) => {
     const url = response.url();
-    if (url.includes('cdn.tailwindcss.com') && response.status() >= 400) {
-      errors.push(`Tailwind CDN returned HTTP ${response.status()}: ${url}`);
+    if (url.startsWith(baseUrl) && url.endsWith('.css') && response.status() >= 400) {
+      errors.push(`built CSS asset returned HTTP ${response.status()}: ${url}`);
     }
   });
 }
@@ -197,6 +213,44 @@ async function runFlow(page: Page, baseUrl: string, pageErrors: string[]): Promi
   await page.locator('#btn-surface-projection').waitFor({ state: 'visible' });
   assertNoErrors('boot', pageErrors);
   console.log('  PASS  boot and hydrate app');
+
+  const cssHref = await page.locator('link[rel="stylesheet"]').first().getAttribute('href');
+  assert(
+    cssHref !== null && /\/assets\/index-[A-Za-z0-9_-]+\.css$/.test(cssHref),
+    `page does not link the hashed built CSS asset: ${String(cssHref)}`,
+  );
+  const cssResponse = await page.request.get(new URL(cssHref, baseUrl).toString());
+  assert(
+    cssResponse.status() === 200,
+    `built CSS asset returned HTTP ${cssResponse.status()}: ${cssHref}`,
+  );
+  assert(
+    (await page.locator('script[src*="cdn.tailwindcss.com"]').count()) === 0,
+    'page still includes the Tailwind CDN script',
+  );
+  const layoutStyles = await page.evaluate(() => {
+    const rootElement = document.getElementById('root');
+    const bodyStyle = getComputedStyle(document.body);
+    return {
+      rootDisplay: rootElement ? getComputedStyle(rootElement).display : null,
+      bodyOverflow: bodyStyle.overflow,
+      bodyUserSelect: bodyStyle.userSelect,
+    };
+  });
+  assert(
+    layoutStyles.rootDisplay === 'flex',
+    `built Tailwind utility .flex did not apply (#root display=${String(layoutStyles.rootDisplay)})`,
+  );
+  assert(
+    layoutStyles.bodyOverflow === 'hidden',
+    `built Tailwind utility .overflow-hidden did not apply (body overflow=${layoutStyles.bodyOverflow})`,
+  );
+  assert(
+    layoutStyles.bodyUserSelect === 'none',
+    `built Tailwind utility .select-none did not apply (body user-select=${layoutStyles.bodyUserSelect})`,
+  );
+  assertNoErrors('build-time Tailwind', pageErrors);
+  console.log('  PASS  build-time Tailwind stylesheet loaded, utilities apply, no CDN');
 
   await page.locator('#btn-surface-projection').click();
   await page.locator('#tab-unified-toolspace').waitFor({ state: 'visible' });
