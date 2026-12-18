@@ -800,7 +800,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                     ]}
                   />
                 ) : canvasViewMode === 'canvas2d-guards' ? (
-                  <Canvas2dGuardSurface />
+                  <Canvas2dGuardSurface governanceDirector={governanceDirector} />
                 ) : canvasViewMode === 'aegis' || canvasViewMode === 'uml' ? (
                   <AegisStateMachineRelic
                     selectedId={inspectedEntity?.id}

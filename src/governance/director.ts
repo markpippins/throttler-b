@@ -6,7 +6,7 @@
 
 import { RenameItemInteraction } from './shrapnel/types';
 import { AEGIS_FILE_MUTATION_REGISTRY, MutationState } from './aegis/registry';
-import { SolStoragePort } from './solscript/port';
+import { SolStoragePort, ReadSetSnapshot } from './solscript/port';
 import { SolScriptEvaluator, RenameGuardsPreview } from './solscript/evaluator';
 import { VisionExecutionSubstrate } from './vision/executor';
 import { ResolutionGovernanceLedger, GovernedTransitionResult } from './resolution/governance';
@@ -116,6 +116,14 @@ export class GovernedDirector {
       evidence,
       keychain_checkpoint: checkpoint,
     };
+  }
+
+  /**
+   * Capture the pinned directory read-set from the underlying storage port.
+   * The surface layer adapts this to SlotReadSetSnapshot at the boundary.
+   */
+  async getDirectoryReadSet(path: string[]): Promise<ReadSetSnapshot> {
+    return this.storagePort.getDirectoryReadSet(path);
   }
 
   /**

@@ -211,39 +211,77 @@ async function runFlow(page: Page, baseUrl: string, pageErrors: string[]): Promi
   await page.locator('#tab-canvas2d-guards').click();
   const guardSurface = page.locator('[data-canvas2d-guard-surface="true"]');
   await guardSurface.waitFor({ state: 'visible' });
+  await guardSurface
+    .and(
+      page.locator(
+        '[data-governance-state="ready"][data-status="ready"][data-guard-outcome="pass"]',
+      ),
+    )
+    .waitFor({ state: 'visible' });
+  const digest = await guardSurface.getAttribute('data-digest');
+  assert(
+    digest !== null && /^sha256:[0-9a-f]{64}$/.test(digest),
+    `guard surface digest is not a real sha256 digest: ${String(digest)}`,
+  );
+  assert(
+    digest !== 'sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+    'guard surface still exposes the old demo digest',
+  );
+  assert(
+    (await guardSurface.getAttribute('data-path')) === 'Local Session/Documents',
+    `unexpected guard read-set path: ${String(await guardSurface.getAttribute('data-path'))}`,
+  );
+  assert(
+    (await guardSurface.getAttribute('data-guard-id')) === 'canvas2d.nodes-read',
+    'guard surface does not name the slots guard',
+  );
+  const provenanceText = await guardSurface
+    .locator('[data-governance-provenance="true"]')
+    .textContent();
+  assert(
+    provenanceText?.includes('governance read-set') ?? false,
+    `guard surface does not show governance provenance: ${String(provenanceText)}`,
+  );
+  assert(
+    (await guardSurface.getByText('demo read-set').count()) === 0,
+    'guard surface still claims a demo read-set',
+  );
+  const summaryText = await guardSurface.locator('[data-governance-summary="true"]').textContent();
+  assert(
+    summaryText?.includes('Local Session/Documents') && summaryText?.includes('guard:target_exists passed'),
+    `guard surface summary does not show real path/guard pass: ${String(summaryText)}`,
+  );
 
-  const refusedNodes = guardSurface.locator(
-    '[data-slot="nodes"][data-status="refused"][data-refusal="true"][data-refusal-guard="canvas2d.nodes-read"][data-refusal-reason="nodes canvas slot withheld in demo scope"]',
-  );
-  await refusedNodes.waitFor({ state: 'visible' });
-  assert(
-    (await refusedNodes.locator('[data-occupant]').count()) === 0,
-    'refused nodes slot rendered an occupant',
-  );
-  assert(
-    (await refusedNodes.locator('canvas').count()) === 0,
-    'refused nodes slot rendered a canvas',
-  );
+  const assertCanvas2dSlot = async (slotId: 'nodes' | 'edges'): Promise<void> => {
+    const filledSlot = guardSurface.locator(
+      `[data-slot="${slotId}"][data-status="filled"][data-envelope="demo"]`,
+    );
+    await filledSlot.waitFor({ state: 'visible' });
+    assert(
+      (await filledSlot.locator('[data-occupant]').count()) >= 1,
+      `${slotId} slot rendered no occupant`,
+    );
+    const wired = filledSlot.locator(
+      '[data-renderer-wired="true"][data-renderer-mount="diagram-surface-canvas2d"][data-renderer-kind="canvas2d"]',
+    );
+    await wired.waitFor({ state: 'visible' });
+    const slotCanvas = wired.locator('canvas');
+    await slotCanvas.waitFor({ state: 'attached' });
+    assert((await slotCanvas.count()) === 1, `${slotId} slot did not mount exactly one canvas`);
+    const canvasSize = await slotCanvas.evaluate((element) => {
+      const node = element as HTMLCanvasElement;
+      return { width: node.width, height: node.height };
+    });
+    assert(
+      canvasSize.width > 0 && canvasSize.height > 0,
+      `${slotId} canvas has an empty backing store (${canvasSize.width}x${canvasSize.height})`,
+    );
+  };
 
-  const filledEdges = guardSurface.locator('[data-slot="edges"][data-status="filled"]');
-  await filledEdges.waitFor({ state: 'visible' });
-  const wiredEdges = filledEdges.locator(
-    '[data-renderer-wired="true"][data-renderer-mount="diagram-surface-canvas2d"]',
-  );
-  await wiredEdges.waitFor({ state: 'visible' });
-  const canvas = wiredEdges.locator('canvas');
-  await canvas.waitFor({ state: 'attached' });
-  assert((await canvas.count()) === 1, 'edges slot did not mount exactly one canvas');
-  const canvasSize = await canvas.evaluate((element) => {
-    const node = element as HTMLCanvasElement;
-    return { width: node.width, height: node.height };
-  });
-  assert(
-    canvasSize.width > 0 && canvasSize.height > 0,
-    `edges canvas has an empty backing store (${canvasSize.width}x${canvasSize.height})`,
-  );
+  await assertCanvas2dSlot('nodes');
+  await assertCanvas2dSlot('edges');
   assertNoErrors('Canvas2d + Slot Guards', pageErrors);
-  console.log('  PASS  Canvas2d + Slot Guards refused nodes and mounted edges canvas');
+  console.log('  PASS  Canvas2d + Slot Guards uses real governance read-set and mounts both canvases');
 
   await page.getByRole('button', { name: /ViewSpec Switchboard/i }).first().click();
   await page.locator('[data-surface-builder]').waitFor({
@@ -312,6 +350,108 @@ async function runFlow(page: Page, baseUrl: string, pageErrors: string[]): Promi
   assertNoErrors('ViewSpec save and load', pageErrors);
   console.log('  PASS  save and load browser-local ViewSpec JSON');
 
+  // Real refusal path: remove README.md from the persisted VFS and reload.
+  await page.evaluate(() => {
+    const root = {
+      name: 'Local Session',
+      type: 'folder',
+      modified: '2024-05-20T10:00:00Z',
+      childrenLoaded: true,
+      children: [
+        {
+          name: 'Documents',
+          type: 'folder',
+          modified: '2024-05-20T09:00:00Z',
+          childrenLoaded: true,
+          children: [
+            {
+              name: 'project-brief.docx',
+              type: 'file',
+              content: 'Project brief and design specifications for Throttler.',
+              modified: '2024-05-19T10:00:00Z',
+              size: 14200,
+            },
+            {
+              name: 'quarterly-results.xlsx',
+              type: 'file',
+              content: 'Q1 and Q2 metrics data.',
+              modified: '2024-05-18T14:30:00Z',
+              size: 5120,
+            },
+          ],
+        },
+      ],
+    };
+    window.localStorage.setItem('file-explorer-session-fs', JSON.stringify(root));
+  });
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 30_000 });
+  const reloadedRoot = page.locator('#root');
+  await reloadedRoot.waitFor({ state: 'attached' });
+  assert(
+    (await reloadedRoot.evaluate((element) => element.childElementCount)) > 0,
+    '#root did not hydrate after VFS refusal reload',
+  );
+  await page.locator('#btn-surface-projection').waitFor({ state: 'visible' });
+  await page.locator('#btn-surface-projection').click();
+  await page.locator('#tab-unified-toolspace').waitFor({ state: 'visible' });
+  await page.locator('#tab-unified-toolspace').click();
+  await page.getByText('Unified Canvas Engine', { exact: true }).first().waitFor({ state: 'visible' });
+  await page.locator('#tab-canvas2d-guards').click();
+  const refusedSurface = page.locator('[data-canvas2d-guard-surface="true"]');
+  await refusedSurface.waitFor({ state: 'visible' });
+  await refusedSurface
+    .and(
+      page.locator(
+        '[data-governance-state="ready"][data-status="refused"][data-guard-outcome="refuse"]',
+      ),
+    )
+    .waitFor({ state: 'visible' });
+  const refusedDigest = await refusedSurface.getAttribute('data-digest');
+  assert(
+    refusedDigest !== null && /^sha256:[0-9a-f]{64}$/.test(refusedDigest),
+    `refused guard surface digest is not a real sha256 digest: ${String(refusedDigest)}`,
+  );
+  assert(
+    refusedDigest !== digest,
+    'refusal digest did not change after README.md was removed from the VFS',
+  );
+  assert(
+    (await refusedSurface.getAttribute('data-path')) === 'Local Session/Documents',
+    'refusal surface lost the real governance path',
+  );
+  const refusedNodes = refusedSurface.locator(
+    '[data-slot="nodes"][data-status="refused"][data-refusal="true"][data-refusal-guard="canvas2d.nodes-read"][data-envelope="demo"]',
+  );
+  await refusedNodes.waitFor({ state: 'visible' });
+  const refusalReason = (await refusedNodes.getAttribute('data-refusal-reason')) ?? '';
+  assert(
+    refusalReason.includes("Target item 'README.md' does not exist"),
+    `refusal did not carry the real Aegis target_exists reason: ${refusalReason}`,
+  );
+  assert(
+    (await refusedNodes.getAttribute('data-stroke-pattern')) === 'double',
+    'refusal did not carry the double stroke pattern',
+  );
+  assert(
+    (await refusedNodes.locator('[data-occupant]').count()) === 0,
+    'refused nodes slot rendered an occupant',
+  );
+  assert(
+    (await refusedNodes.locator('canvas').count()) === 0,
+    'refused nodes slot rendered a canvas',
+  );
+  const refusedEdges = refusedSurface.locator(
+    '[data-slot="edges"][data-status="filled"][data-envelope="demo"]',
+  );
+  await refusedEdges.waitFor({ state: 'visible' });
+  const refusedEdgesCanvas = refusedEdges.locator(
+    '[data-renderer-wired="true"][data-renderer-mount="diagram-surface-canvas2d"] canvas',
+  );
+  await refusedEdgesCanvas.waitFor({ state: 'attached' });
+  assert((await refusedEdgesCanvas.count()) === 1, 'edges did not mount exactly one canvas on refusal');
+  assertNoErrors('Canvas2d + Slot Guards refusal', pageErrors);
+  console.log('  PASS  Canvas2d + Slot Guards refuses nodes with real Aegis reason and mounts edges canvas');
+
   const finalUrl = new URL(page.url());
   const base = new URL(baseUrl);
   assert(
@@ -340,7 +480,10 @@ async function main(): Promise<void> {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     await context.addInitScript(() => {
       try {
-        window.localStorage.clear();
+        if (!window.sessionStorage.getItem('ui-smoke-cleared')) {
+          window.localStorage.clear();
+          window.sessionStorage.setItem('ui-smoke-cleared', '1');
+        }
       } catch {
         // Storage may be unavailable on an early origin; the fresh context is still clean.
       }
