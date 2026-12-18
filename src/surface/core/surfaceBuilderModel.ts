@@ -412,11 +412,11 @@ export function applyDesignIREdit(ir: unknown, currentModel: SurfaceLayoutModel)
   }
   const document = ir as DesignIR & { layoutTree?: unknown };
   const tree = document.layoutTree;
-  if (tree !== undefined && validateSurfaceLayoutModel(tree).ok) {
-    const treeModel = tree as SurfaceLayoutModel;
-    if (serializeSurfaceLayoutModel(treeModel) !== serializeSurfaceLayoutModel(currentModel)) {
-      return createSurfaceLayoutModel(treeModel);
-    }
+  const validTree = tree !== undefined && validateSurfaceLayoutModel(tree).ok
+    ? (tree as SurfaceLayoutModel)
+    : null;
+  if (validTree !== null && serializeSurfaceLayoutModel(validTree) !== serializeSurfaceLayoutModel(currentModel)) {
+    return createSurfaceLayoutModel(validTree);
   }
 
   const roles = (document.roles ?? {}) as Record<
@@ -445,6 +445,12 @@ export function applyDesignIREdit(ir: unknown, currentModel: SurfaceLayoutModel)
     if (!region) {
       const reused = currentModel.regions.find((candidate) => candidate.kind === kind);
       region = { id: reused?.id ?? `region-${kind}`, kind, placements: [] };
+      // An unchanged valid layoutTree means roles drove this rebuild; keep
+      // the reused region's authored split instead of dropping it.
+      const preservedSplit = validTree?.regions.find((candidate) => candidate.kind === kind)?.split;
+      if (preservedSplit) {
+        region.split = { axis: preservedSplit.axis, fractions: [...preservedSplit.fractions] };
+      }
       byKind.set(kind, region);
       regions.push(region);
     }

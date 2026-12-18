@@ -39,11 +39,75 @@ import {
   type WireEdge,
   type WireHydrationReport,
 } from './surfaceEventWiring';
-import type { SurfaceLayoutModel } from './surfaceLayoutModel';
+import type { GridSplit, SurfaceLayoutModel } from './surfaceLayoutModel';
 
 export interface MountBuilderSurfaceOptions {
   /** Persisted edges to validate and hydrate for this mounted view. */
   edges?: readonly WireEdge[];
+  /**
+   * Authored layout model whose region splits are applied as CSS grid tracks
+   * to the mounted runtime region containers after a successful mount. When
+   * omitted, the mounted view keeps the plain block-region fallback.
+   */
+  layoutModel?: SurfaceLayoutModel;
+}
+
+/** Gap used by both the builder preview and the mounted view grid tracks. */
+const GRID_SPLIT_GAP = '8px';
+/** Minimum track extent so an empty split grid is still visibly present. */
+const GRID_SPLIT_MIN_HEIGHT = '4rem';
+
+/**
+ * Deterministic CSS grid style for one authored split: fractions are emitted
+ * as authored (`0.5fr 0.5fr`), columns fill left-to-right in rows, and rows
+ * fill top-to-bottom in columns. Shared by the builder preview and the
+ * mounted full view so both render identical track rules.
+ */
+export function gridSplitStyle(split: GridSplit): {
+  display: 'grid';
+  gridTemplateColumns?: string;
+  gridTemplateRows?: string;
+  gridAutoFlow: 'row' | 'column';
+  gap: string;
+  minHeight: string;
+} {
+  const tracks = split.fractions.map((fraction) => `${fraction}fr`).join(' ');
+  if (split.axis === 'columns') {
+    return {
+      display: 'grid',
+      gridTemplateColumns: tracks,
+      gridAutoFlow: 'row',
+      gap: GRID_SPLIT_GAP,
+      minHeight: GRID_SPLIT_MIN_HEIGHT,
+    };
+  }
+  return {
+    display: 'grid',
+    gridTemplateRows: tracks,
+    gridAutoFlow: 'column',
+    gap: GRID_SPLIT_GAP,
+    minHeight: GRID_SPLIT_MIN_HEIGHT,
+  };
+}
+
+/** Applies authored split tracks to the mounted runtime region containers. */
+function applyLayoutModelSplits(
+  view: RuntimeView,
+  layoutModel: SurfaceLayoutModel | undefined,
+): void {
+  if (!layoutModel) return;
+  for (const region of layoutModel.regions) {
+    if (!region.split) continue;
+    const container = view.layout.regions[region.kind];
+    if (!container) continue;
+    const style = gridSplitStyle(region.split);
+    container.style.display = style.display;
+    container.style.gridAutoFlow = style.gridAutoFlow;
+    container.style.gap = style.gap;
+    container.style.minHeight = style.minHeight;
+    container.style.gridTemplateColumns = style.gridTemplateColumns ?? '';
+    container.style.gridTemplateRows = style.gridTemplateRows ?? '';
+  }
 }
 
 const PRESSURE_SOURCES = ['ballerina', 'jenkins', 'sonarqube'] as const;
@@ -244,6 +308,11 @@ export function mountBuilderSurfaceView(
         `${orphanNodes.length} layout node(s) without an element`,
     );
   }
+
+  // Apply authored region splits after the completeness gate so a failed
+  // mount never leaves partial grid styling behind. Inline styles win over
+  // the runtime's block/none layout pass for split regions only.
+  applyLayoutModelSplits(view, options?.layoutModel);
 
   const roleByWidgetId = new Map<string, string>();
   for (const widget of spec.widgets) {

@@ -372,6 +372,99 @@ async function runFlow(page: Page, baseUrl: string, pageErrors: string[]): Promi
   assertNoErrors('SurfaceBuilder placement', pageErrors);
   console.log('  PASS  select region and place a palette relic');
 
+  // Grid-split rendering: layoutTree splits drive real CSS grid tracks in the
+  // builder preview, and clear restores the non-grid fallback.
+  const previewGrid = mainRegion.locator('[data-region-grid]');
+  const readPreviewGrid = (locator: typeof previewGrid) =>
+    locator.evaluate((element) => {
+      const gridElement = element as HTMLElement;
+      const computed = getComputedStyle(gridElement);
+      return {
+        inlineDisplay: gridElement.style.display,
+        inlineColumns: gridElement.style.gridTemplateColumns,
+        inlineRows: gridElement.style.gridTemplateRows,
+        inlineGap: gridElement.style.gap,
+        computedDisplay: computed.display,
+        computedColumns: computed.gridTemplateColumns,
+        computedRows: computed.gridTemplateRows,
+        placedCells: gridElement.querySelectorAll('[data-placed-role]').length,
+      };
+    });
+  await mainRegion.locator('[data-split-columns]').click();
+  await previewGrid.waitFor({ state: 'visible' });
+  const columnsPreview = await readPreviewGrid(previewGrid);
+  assert(
+    columnsPreview.inlineDisplay === 'grid',
+    `preview columns split does not set inline display:grid (${columnsPreview.inlineDisplay})`,
+  );
+  assert(
+    columnsPreview.inlineColumns === '0.5fr 0.5fr',
+    `preview columns split template is wrong: ${columnsPreview.inlineColumns}`,
+  );
+  assert(
+    columnsPreview.inlineRows === '',
+    `preview columns split unexpectedly sets rows: ${columnsPreview.inlineRows}`,
+  );
+  assert(
+    columnsPreview.inlineGap === '8px',
+    `preview split gap is wrong: ${columnsPreview.inlineGap}`,
+  );
+  assert(
+    columnsPreview.computedDisplay === 'grid',
+    `preview columns split computed display is not grid: ${columnsPreview.computedDisplay}`,
+  );
+  assert(
+    columnsPreview.computedColumns !== 'none' &&
+      columnsPreview.computedColumns.trim().split(/\s+/).length === 2,
+    `preview columns split computed tracks are wrong: ${columnsPreview.computedColumns}`,
+  );
+  assert(
+    columnsPreview.placedCells >= 1,
+    'preview split grid rendered no placed-role cell',
+  );
+
+  await mainRegion.locator('[data-split-rows]').click();
+  await mainRegion.locator('[data-region-split="rows:0.5/0.5"]').waitFor({ state: 'visible' });
+  const rowsPreview = await readPreviewGrid(previewGrid);
+  assert(
+    rowsPreview.inlineDisplay === 'grid' && rowsPreview.computedDisplay === 'grid',
+    `preview rows split is not grid (inline=${rowsPreview.inlineDisplay}, computed=${rowsPreview.computedDisplay})`,
+  );
+  assert(
+    rowsPreview.inlineRows === '0.5fr 0.5fr',
+    `preview rows split template is wrong: ${rowsPreview.inlineRows}`,
+  );
+  assert(
+    rowsPreview.inlineColumns === '',
+    `preview rows split unexpectedly sets columns: ${rowsPreview.inlineColumns}`,
+  );
+  assert(
+    rowsPreview.computedRows !== 'none' && rowsPreview.computedRows.trim().split(/\s+/).length === 2,
+    `preview rows split computed tracks are wrong: ${rowsPreview.computedRows}`,
+  );
+
+  await mainRegion.locator('[data-split-clear]').click();
+  await mainRegion.locator('[data-region-split="none"]').waitFor({ state: 'visible' });
+  assert(
+    (await mainRegion.locator('[data-region-grid]').count()) === 0,
+    'clear split left a preview grid container behind',
+  );
+  const clearedPreview = await mainRegion.locator('ul').first().evaluate((element) => {
+    const computed = getComputedStyle(element);
+    return { display: computed.display, columns: computed.gridTemplateColumns, rows: computed.gridTemplateRows };
+  });
+  assert(
+    clearedPreview.display !== 'grid' &&
+      clearedPreview.columns === 'none' &&
+      clearedPreview.rows === 'none',
+    `clear split did not restore the preview fallback: ${JSON.stringify(clearedPreview)}`,
+  );
+  assertNoErrors('SurfaceBuilder grid-split preview', pageErrors);
+  console.log('  PASS  SurfaceBuilder grid-split preview renders CSS grid tracks and clears to fallback');
+
+  await mainRegion.locator('[data-split-columns]').click();
+  await previewGrid.waitFor({ state: 'visible' });
+
   const persistenceStatus = page.locator('[data-viewspec-status]');
   await page.locator('[data-viewspec-save]').click();
   const savedStatus = persistenceStatus.filter({ hasText: /^Saved / });
@@ -401,8 +494,87 @@ async function runFlow(page: Page, baseUrl: string, pageErrors: string[]): Promi
     `loaded counts (${loadedMatch[1]} widgets, ${loadedMatch[2]} nodes) do not match saved counts (${savedCounts.widgets} widgets, ${savedCounts.nodes} nodes)`,
   );
   await page.locator('[data-mount-status="complete"]').first().waitFor({ state: 'visible' });
+  await previewGrid.waitFor({ state: 'visible' });
+  const reloadedColumns = await readPreviewGrid(previewGrid);
+  assert(
+    reloadedColumns.inlineColumns === '0.5fr 0.5fr',
+    `saved ViewSpec load lost the preview split grid: ${reloadedColumns.inlineColumns}`,
+  );
   assertNoErrors('ViewSpec save and load', pageErrors);
   console.log('  PASS  save and load browser-local ViewSpec JSON');
+
+  // Mounted full view renders the split tracks as CSS grid through the host layoutModel option.
+  await page.locator('[data-mount-view-open]').click();
+  const mountedView = page.locator('[data-mount-view]');
+  await mountedView.waitFor({ state: 'visible' });
+  await page.locator('[data-mount-view-status]').filter({ hasText: /^Mounted / }).waitFor({
+    state: 'visible',
+    timeout: ACTION_TIMEOUT_MS,
+  });
+  const mountedRegions = await page.locator('[data-mount-view-container]').evaluate((container) => {
+    const result: Record<
+      string,
+      {
+        inlineDisplay: string;
+        inlineColumns: string;
+        inlineRows: string;
+        inlineGap: string;
+        computedDisplay: string;
+        computedColumns: string;
+      } | null
+    > = {};
+    for (const kind of ['main', 'sidebar', 'header', 'footer', 'overlay']) {
+      const element = container.querySelector(`.runtime-region-${kind}`) as HTMLElement | null;
+      if (!element) {
+        result[kind] = null;
+        continue;
+      }
+      const computed = getComputedStyle(element);
+      result[kind] = {
+        inlineDisplay: element.style.display,
+        inlineColumns: element.style.gridTemplateColumns,
+        inlineRows: element.style.gridTemplateRows,
+        inlineGap: element.style.gap,
+        computedDisplay: computed.display,
+        computedColumns: computed.gridTemplateColumns,
+      };
+    }
+    return result;
+  });
+  for (const kind of ['main', 'sidebar', 'header', 'footer', 'overlay'] as const) {
+    assert(mountedRegions[kind] !== null, `mounted full view lost runtime-region-${kind}`);
+  }
+  assert(
+    mountedRegions.main!.inlineDisplay === 'grid' && mountedRegions.main!.computedDisplay === 'grid',
+    `mounted split main region is not grid: ${JSON.stringify(mountedRegions.main)}`,
+  );
+  assert(
+    mountedRegions.main!.inlineColumns === '0.5fr 0.5fr',
+    `mounted split main region columns are wrong: ${mountedRegions.main!.inlineColumns}`,
+  );
+  assert(
+    mountedRegions.main!.inlineRows === '' && mountedRegions.main!.inlineGap === '8px',
+    `mounted split main region has wrong rows/gap: ${JSON.stringify(mountedRegions.main)}`,
+  );
+  assert(
+    mountedRegions.main!.computedColumns !== 'none' &&
+      mountedRegions.main!.computedColumns.trim().split(/\s+/).length === 2,
+    `mounted split main computed columns are wrong: ${mountedRegions.main!.computedColumns}`,
+  );
+  assert(
+    mountedRegions.sidebar!.inlineDisplay !== 'grid' && mountedRegions.sidebar!.inlineColumns === '',
+    `unsplit mounted sidebar unexpectedly became a grid: ${JSON.stringify(mountedRegions.sidebar)}`,
+  );
+  for (const kind of ['header', 'footer', 'overlay'] as const) {
+    assert(
+      mountedRegions[kind]!.inlineDisplay !== 'grid' && mountedRegions[kind]!.inlineColumns === '',
+      `unsplit mounted ${kind} unexpectedly became a grid`,
+    );
+  }
+  await page.locator('[data-mount-view-exit]').click();
+  await mountedView.waitFor({ state: 'detached' });
+  assertNoErrors('SurfaceBuilder mounted grid-split view', pageErrors);
+  console.log('  PASS  mounted full view renders layoutModel split tracks as CSS grid');
 
   // Real refusal path: remove README.md from the persisted VFS and reload.
   await page.evaluate(() => {
