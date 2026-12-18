@@ -3,6 +3,8 @@
  * Deterministic Conformance Test Suite
  */
 
+import { readFileSync } from 'node:fs';
+
 import {
   ThemeRegistry,
   globalThemeRegistry,
@@ -250,6 +252,62 @@ export function runThemeAndGenerativeTests(): { allPassed: boolean; logs: string
     'Expected VIEW_SPEC_STUDIO_DEPRECATION_NOTICE to declare B-6_DEPRECATED_PROTOTYPE_SWITCHBOARD and demo envelope'
   );
   logs.push('✔ Verified B-5 shared surface-family region envelope and B-6 ViewSpecStudioView deprecation disclosure');
+
+  // 8. Verify build-time Tailwind CSS entry (no runtime CDN, explicit sources, Vite plugin, dev deps)
+  const indexHtml = readFileSync(new URL('../../../index.html', import.meta.url), 'utf8');
+  const indexTsx = readFileSync(new URL('../../../index.tsx', import.meta.url), 'utf8');
+  const indexCss = readFileSync(new URL('../../index.css', import.meta.url), 'utf8');
+  const viteConfig = readFileSync(new URL('../../../vite.config.ts', import.meta.url), 'utf8');
+  const packageJson = JSON.parse(
+    readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')
+  ) as {
+    dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+  };
+  assert(
+    !indexHtml.includes('cdn.tailwindcss.com'),
+    'index.html must not load the runtime Tailwind CDN'
+  );
+  assert(
+    !indexHtml.includes('<style>'),
+    'index.html must not keep the inline style block moved to src/index.css'
+  );
+  assert(
+    indexTsx.includes("import './src/index.css';"),
+    'index.tsx must import the Tailwind CSS entry ./src/index.css'
+  );
+  assert(
+    indexCss.includes('@import "tailwindcss" source(none);'),
+    'src/index.css must import Tailwind with explicit sources'
+  );
+  for (const source of ['../index.html', '../index.tsx', '../src']) {
+    assert(
+      indexCss.includes(`@source "${source}";`),
+      `src/index.css must declare @source "${source}";`
+    );
+  }
+  assert(
+    !indexCss.includes('@source "../widgets'),
+    'src/index.css must not scan the separate widgets/ apps'
+  );
+  assert(
+    !indexCss.includes('@theme'),
+    'strict parity keeps the pre-existing inert token-class gap out of the @theme map'
+  );
+  assert(
+    viteConfig.includes("from '@tailwindcss/vite'") && viteConfig.includes('tailwindcss()'),
+    'vite.config.ts must register the @tailwindcss/vite plugin'
+  );
+  assert(
+    Boolean(packageJson.devDependencies?.tailwindcss) &&
+      Boolean(packageJson.devDependencies?.['@tailwindcss/vite']),
+    'tailwindcss and @tailwindcss/vite must be devDependencies'
+  );
+  assert(
+    !packageJson.dependencies?.tailwindcss && !packageJson.dependencies?.['@tailwindcss/vite'],
+    'tailwindcss and @tailwindcss/vite must not be runtime dependencies'
+  );
+  logs.push('✔ Verified build-time Tailwind CSS entry, explicit sources, Vite plugin, dev deps, and no runtime CDN');
 
   return { allPassed: true, logs };
 }
