@@ -87,6 +87,7 @@ import { runSurfaceOrganizeConformance } from '../src/surface/tests/surfaceOrgan
 import { runSurfaceSessionConformance } from '../src/surface/tests/surfaceSession.test.js';
 import { runSurfaceFeedConformance } from '../src/surface/tests/surfaceFeed.test.js';
 import { runSurfaceFeedMountConformance } from '../src/surface/tests/surfaceFeedMount.test.js';
+import { runCatalogExportConformance } from '../src/surface/tests/catalogExport.test.js';
 import { runSlotGuardConformance as pcSlotGuards } from '../typescript/projection-core/src/runtime/slotGuards.test.js';
 import { runSlotGuardConformance as uiSlotGuards } from '../widgets/surface-ui/src/core/runtime/slotGuards.test.js';
 import { runSlotGuardSurfaceConformance } from '../src/surface/tests/slotGuards.test.js';
@@ -165,6 +166,7 @@ const SUITES: ReadonlyArray<{ name: string; run: Runnable }> = [
   { name: 'surface/session', run: runSurfaceSessionConformance },
   { name: 'surface/feed', run: runSurfaceFeedConformance },
   { name: 'surface/feed-mount', run: runSurfaceFeedMountConformance },
+  { name: 'surface/catalog-export', run: runCatalogExportConformance },
   { name: 'surface/slot-guards', run: runSlotGuardSurfaceConformance },
   { name: 'projection-core/slot-guards', run: pcSlotGuards },
   { name: 'surface-ui/slot-guards', run: uiSlotGuards },
