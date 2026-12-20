@@ -11,7 +11,7 @@
  * canvas-capable before any React-only assumption can harden.
  */
 
-import type { WidgetCatalog, WidgetDefinition } from "./catalog";
+import type { WidgetCatalog, WidgetDefinition } from "./catalog.js";
 
 /**
  * barbie `SystemsTable` / `ServicesTable` / `ServersTable` / `DeploymentsTable` behind one

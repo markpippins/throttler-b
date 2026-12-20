@@ -1,4 +1,4 @@
-import { RuntimeView } from "./types";
+import { RuntimeView } from "./types.js";
 
 export interface ViewPatch {
   schemaVersion: 1;

@@ -4,8 +4,8 @@ import {
   InteractionSpec,
   DensitySetting,
   SurfaceContextSpec,
-} from "../types/designIR";
-import { AdapterStub } from "../types/viewSpec";
+} from "../types/designIR.js";
+import { AdapterStub } from "../types/viewSpec.js";
 
 /**
  * Canonical Adapter Suggestion Heuristics

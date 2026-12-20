@@ -30,6 +30,7 @@
  *   save guard never has to refuse a pair this code wrote.
  */
 
+import { projectionCoreIdentity } from '@nexus/projection-core';
 import {
   SurfaceBuilderError,
   compileBuilderSurface,
@@ -315,6 +316,7 @@ function compileSurfaceBundle(
     viewSpec: compiled.viewSpec,
     widgetTypes: compiled.provenance.widgetTypes,
     edges: cloneEdges(edges),
+    identity: projectionCoreIdentity(),
   };
 }
 

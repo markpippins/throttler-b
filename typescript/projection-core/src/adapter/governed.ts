@@ -1,5 +1,5 @@
-import { CapabilityId } from "../types/designIR";
-import { ArtifactIdentity, PayloadSource, ViewSpec, validateViewSpec } from "../types/viewSpec";
+import { CapabilityId } from "../types/designIR.js";
+import { ArtifactIdentity, PayloadSource, ViewSpec, validateViewSpec } from "../types/viewSpec.js";
 
 export interface ProjectionManifest extends ArtifactIdentity {
   schemaVersion: 1;

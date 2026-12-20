@@ -1,10 +1,10 @@
-import { PayloadSource } from "../types/viewSpec";
-import { Adapter, TransformStep } from "./types";
+import { PayloadSource } from "../types/viewSpec.js";
+import { Adapter, TransformStep } from "./types.js";
 import {
   ALLOWED_LIVE_ORIGINS,
   LIVE_FETCH_TIMEOUT_MS,
   MAX_LIVE_RESPONSE_BYTES,
-} from "../runtime/sandboxGuard";
+} from "../runtime/sandboxGuard.js";
 
 export class AdapterRuntime {
   private registry = new Map<string, Adapter>();

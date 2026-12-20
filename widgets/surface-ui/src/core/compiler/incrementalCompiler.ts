@@ -1,7 +1,7 @@
 import {
   DesignIR,
   SurfaceSpec,
-} from "../types/designIR";
+} from "../types/designIR.js";
 import {
   ViewSpec,
   MultiSurfaceViewSpec,
@@ -11,8 +11,8 @@ import {
   EventRoute,
   FixtureOverrides,
   WorkflowRoutingTable,
-} from "../types/viewSpec";
-import type { SlotBinding } from "../types/composition";
+} from "../types/viewSpec.js";
+import type { SlotBinding } from "../types/composition.js";
 import {
   compileSurfaceSpec,
   deterministicHash,
@@ -25,7 +25,7 @@ import {
   synthesizeFixtures,
   synthesizeWorkflows,
   validateDesignIR,
-} from "./compiler";
+} from "./compiler.js";
 
 export type GranularPatchType =
   | "LAYOUT_ONLY"

@@ -1,6 +1,6 @@
-import { GovernedAdapterError } from "../adapter/governed";
-import { ViewSpecAction } from "../types/viewSpec";
-import { RuntimeEvent, RuntimeView } from "./types";
+import { GovernedAdapterError } from "../adapter/governed.js";
+import { ViewSpecAction } from "../types/viewSpec.js";
+import { RuntimeEvent, RuntimeView } from "./types.js";
 
 export type GovernedResultStatus = "admitted" | "refused" | "unknown" | "stale" | "drift" | "error";
 

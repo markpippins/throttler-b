@@ -1,4 +1,4 @@
-import { WidgetImplementation } from "./types";
+import { WidgetImplementation } from "./types.js";
 
 export class WidgetRegistry {
   private implementations: Map<string, WidgetImplementation> = new Map();

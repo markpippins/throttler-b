@@ -7,9 +7,9 @@
  * Invariant: Never mutates ViewSpec, DesignIR, or compiler output. Pure reader and guided actor.
  */
 
-import { InteractionContext, InteractionContextStoreAPI } from "./interactionContext";
-import { ViewSpec, MultiSurfaceViewSpec } from "../types/viewSpec";
-import { ContractStateStore } from "./contractState";
+import { InteractionContext, InteractionContextStoreAPI } from "./interactionContext.js";
+import { ViewSpec, MultiSurfaceViewSpec } from "../types/viewSpec.js";
+import { ContractStateStore } from "./contractState.js";
 
 export interface OperatorNarration {
   id: string;

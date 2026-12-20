@@ -1,5 +1,5 @@
-import { CapabilityId, DensitySetting, LayoutBias } from "../types/designIR";
-import type { CompositionSchema } from "../types/composition";
+import { CapabilityId, DensitySetting, LayoutBias } from "../types/designIR.js";
+import type { CompositionSchema } from "../types/composition.js";
 
 export interface WidgetDefinition {
   id: string;

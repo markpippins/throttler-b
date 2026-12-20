@@ -11,7 +11,7 @@
  * programmatic inspection"), not through React.
  */
 
-import type { EpistemicClaim, ImperativeRendererKind, RendererKind, RendererRef } from "../types/composition";
+import type { EpistemicClaim, ImperativeRendererKind, RendererKind, RendererRef } from "../types/composition.js";
 
 export interface ImperativeRenderer<P extends Record<string, unknown> = Record<string, unknown>> {
   update(props: P): void;

@@ -1,4 +1,4 @@
-import { CapabilityRef, ConstraintSet, SurfaceType } from "./designIR";
+import { CapabilityRef, ConstraintSet, SurfaceType } from "./designIR.js";
 
 export interface MetricSeriesContract {
   points: Array<{ x: number | string; y: number }>;
