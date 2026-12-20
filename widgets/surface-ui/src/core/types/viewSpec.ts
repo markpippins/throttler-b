@@ -1,7 +1,7 @@
-import { CapabilityId, PriorityLevel, HierarchySetting, DensitySetting } from "./designIR";
-import { CapabilityContract, SurfaceContextContract } from "./capabilities";
-import { hardViolations, validateComposition } from "./composition";
-import type { CompositionDefinitionResolver, EpistemicClaim, RendererRef, SlotBinding, SlotGuardTable } from "./composition";
+import { CapabilityId, PriorityLevel, HierarchySetting, DensitySetting } from "./designIR.js";
+import { CapabilityContract, SurfaceContextContract } from "./capabilities.js";
+import { hardViolations, validateComposition } from "./composition.js";
+import type { CompositionDefinitionResolver, EpistemicClaim, RendererRef, SlotBinding, SlotGuardTable } from "./composition.js";
 
 /**
  * ArtifactIdentity — governance provenance applied to compiled artifacts.
@@ -61,7 +61,7 @@ export interface PayloadSource {
   url?: string;
   mock?: unknown;
   agentId?: string;
-  manifest?: import("../adapter/governed").ProjectionManifest;
+  manifest?: import("../adapter/governed.js").ProjectionManifest;
 }
 
 export interface AdapterStub {

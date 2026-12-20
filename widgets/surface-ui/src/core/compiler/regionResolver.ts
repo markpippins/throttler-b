@@ -1,5 +1,5 @@
-import { RoleSpec, HierarchySetting, LayoutBias, DensitySetting } from "../types/designIR";
-import { Region } from "../types/viewSpec";
+import { RoleSpec, HierarchySetting, LayoutBias, DensitySetting } from "../types/designIR.js";
+import { Region } from "../types/viewSpec.js";
 
 // Region is declared canonically in the types layer (types/viewSpec.ts).
 // It is re-exported from index.ts alongside this module; declaring it here

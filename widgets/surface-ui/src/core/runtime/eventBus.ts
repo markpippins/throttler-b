@@ -1,4 +1,4 @@
-import { EventBus, RuntimeEvent, EventHandler } from "./types";
+import { EventBus, RuntimeEvent, EventHandler } from "./types.js";
 
 export class SimpleEventBus implements EventBus {
   private handlers: Map<string, Set<EventHandler>> = new Map();

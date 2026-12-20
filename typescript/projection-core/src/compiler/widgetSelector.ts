@@ -6,7 +6,7 @@ import {
   TimeSensitivity,
   ReliabilityBias,
   SurfaceContextSpec,
-} from "../types/designIR";
+} from "../types/designIR.js";
 
 export interface WidgetCatalogEntry {
   id: string;

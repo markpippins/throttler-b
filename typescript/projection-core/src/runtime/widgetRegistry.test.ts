@@ -13,8 +13,8 @@
  * registered implementation again, in either canonical core copy.
  */
 
-import { CANONICAL_WIDGET_CATALOG } from "../compiler/widgetSelector";
-import { WidgetRegistry } from "./widgetRegistry";
+import { CANONICAL_WIDGET_CATALOG } from "../compiler/widgetSelector.js";
+import { WidgetRegistry } from "./widgetRegistry.js";
 
 function ok(condition: unknown, message: string): void {
   if (!condition) throw new Error(message);

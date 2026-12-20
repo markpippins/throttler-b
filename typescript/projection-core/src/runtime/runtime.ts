@@ -1,13 +1,13 @@
-import { ViewSpec, ViewSpecAction, validateViewSpec } from "../types/viewSpec";
-import { runtimeModeState } from "./modes";
-import { AdapterRuntime } from "../adapter/runtime";
-import type { TransformStep } from "../adapter/types";
-import { WidgetRegistry } from "./widgetRegistry";
-import { SimpleEventBus } from "./eventBus";
-import { InMemoryContractStateStore, ContractStateStore } from "./contractState";
-import { DefaultInteractionContextStore } from "./interactionContext";
-import { DefaultActionInterpreter, ActionInterpreter } from "./actionInterpreter";
-import { generateRuntimeMockData } from "./mockData";
+import { ViewSpec, ViewSpecAction, validateViewSpec } from "../types/viewSpec.js";
+import { runtimeModeState } from "./modes.js";
+import { AdapterRuntime } from "../adapter/runtime.js";
+import type { TransformStep } from "../adapter/types.js";
+import { WidgetRegistry } from "./widgetRegistry.js";
+import { SimpleEventBus } from "./eventBus.js";
+import { InMemoryContractStateStore, ContractStateStore } from "./contractState.js";
+import { DefaultInteractionContextStore } from "./interactionContext.js";
+import { DefaultActionInterpreter, ActionInterpreter } from "./actionInterpreter.js";
+import { generateRuntimeMockData } from "./mockData.js";
 import {
   RuntimeView,
   RuntimeWidget,
@@ -16,7 +16,7 @@ import {
   RuntimeLayoutGraph,
   RuntimeEvent,
   RuntimeOptions,
-} from "./types";
+} from "./types.js";
 
 export class ViewSpecRuntime {
   private widgetRegistry: WidgetRegistry;

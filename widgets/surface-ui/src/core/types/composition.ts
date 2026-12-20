@@ -14,9 +14,9 @@
  * exactly as it did before this module existed, so `schemaVersion` stays 1.
  */
 
-import type { CapabilityId, DensitySetting } from "./designIR";
-import type { WidgetInstance, ViewSpec } from "./viewSpec";
-import type { WidgetDefinition } from "../widget/catalog";
+import type { CapabilityId, DensitySetting } from "./designIR.js";
+import type { WidgetInstance, ViewSpec } from "./viewSpec.js";
+import type { WidgetDefinition } from "../widget/catalog.js";
 
 // ── Epistemic claim tokens ───────────────────────────────────────────
 

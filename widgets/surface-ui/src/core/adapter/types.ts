@@ -1,5 +1,5 @@
-import { CapabilityId } from "../types/designIR";
-import { PayloadSource } from "../types/viewSpec";
+import { CapabilityId } from "../types/designIR.js";
+import { PayloadSource } from "../types/viewSpec.js";
 
 /**
  * Adapter Operations

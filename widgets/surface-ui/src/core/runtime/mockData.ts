@@ -1,4 +1,4 @@
-import { CapabilityId } from "../types/designIR";
+import { CapabilityId } from "../types/designIR.js";
 
 /**
  * Runtime Fixture & Mock Data Provider

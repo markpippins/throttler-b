@@ -1,36 +1,37 @@
-export * from "./types/designIR";
-export * from "./types/capabilities";
-export * from "./types/viewSpec";
-export * from "./types/composition";
-export * from "./adapter/types";
-export * from "./adapter/runtime";
-export * from "./adapter/governed";
-export * from "./widget/catalog";
-export * from "./widget/contractCatalog";
-export * from "./widget/hostDefinitions";
-export * from "./compiler/compiler";
-export * from "./compiler/regionResolver";
-export * from "./compiler/incrementalCompiler";
-export * from "./compiler/widgetSelector";
-export * from "./compiler/adapterHeuristics";
-export { SimpleEventBus } from "./runtime/eventBus";
-export { WidgetRegistry } from "./runtime/widgetRegistry";
-export * from "./runtime/contractState";
-export { DefaultActionInterpreter } from "./runtime/actionInterpreter";
-export * from "./runtime/runtime";
-export * from "./runtime/operatorPersona";
-export * from "./runtime/documentationRegistry";
-export * from "./runtime/interactionContext";
-export * from "./runtime/mockData";
-export * from "./runtime/sandboxGuard";
-export * from "./runtime/governedAction";
-export * from "./runtime/replayVerifier";
-export * from "./runtime/witnessedRun";
-export * from "./runtime/contractAdmission";
-export * from "./runtime/rendererHost";
-export * from "./runtime/slotGuards";
-export * from "./runtime/modes";
-export * from "./runtime/lifecycle";
+export * from "./identity.js";
+export * from "./types/designIR.js";
+export * from "./types/capabilities.js";
+export * from "./types/viewSpec.js";
+export * from "./types/composition.js";
+export * from "./adapter/types.js";
+export * from "./adapter/runtime.js";
+export * from "./adapter/governed.js";
+export * from "./widget/catalog.js";
+export * from "./widget/contractCatalog.js";
+export * from "./widget/hostDefinitions.js";
+export * from "./compiler/compiler.js";
+export * from "./compiler/regionResolver.js";
+export * from "./compiler/incrementalCompiler.js";
+export * from "./compiler/widgetSelector.js";
+export * from "./compiler/adapterHeuristics.js";
+export { SimpleEventBus } from "./runtime/eventBus.js";
+export { WidgetRegistry } from "./runtime/widgetRegistry.js";
+export * from "./runtime/contractState.js";
+export { DefaultActionInterpreter } from "./runtime/actionInterpreter.js";
+export * from "./runtime/runtime.js";
+export * from "./runtime/operatorPersona.js";
+export * from "./runtime/documentationRegistry.js";
+export * from "./runtime/interactionContext.js";
+export * from "./runtime/mockData.js";
+export * from "./runtime/sandboxGuard.js";
+export * from "./runtime/governedAction.js";
+export * from "./runtime/replayVerifier.js";
+export * from "./runtime/witnessedRun.js";
+export * from "./runtime/contractAdmission.js";
+export * from "./runtime/rendererHost.js";
+export * from "./runtime/slotGuards.js";
+export * from "./runtime/modes.js";
+export * from "./runtime/lifecycle.js";
 export type {
   RuntimeView,
   RuntimeWidget,
@@ -41,5 +42,5 @@ export type {
   EventHandler,
   WidgetImplementation,
   RuntimeOptions,
-} from "./runtime/types";
-export type { ActionHandler as RuntimeActionHandler } from "./runtime/actionInterpreter";
+} from "./runtime/types.js";
+export type { ActionHandler as RuntimeActionHandler } from "./runtime/actionInterpreter.js";

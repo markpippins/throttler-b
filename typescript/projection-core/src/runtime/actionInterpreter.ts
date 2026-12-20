@@ -1,5 +1,5 @@
-import { RuntimeView } from "./types";
-import { ViewSpecAction } from "../types/viewSpec";
+import { RuntimeView } from "./types.js";
+import { ViewSpecAction } from "../types/viewSpec.js";
 
 export interface ActionInterpreter {
   execute(action: ViewSpecAction, runtime: RuntimeView, eventPayload?: unknown): Promise<void>;

@@ -1,12 +1,12 @@
-import { ViewSpec, AdapterBinding } from "../types/viewSpec";
-import { PriorityLevel, DensitySetting } from "../types/designIR";
-import { CapabilityContract } from "../types/capabilities";
-import { Adapter } from "../adapter/types";
-import { ContractStateStore } from "./contractState";
-import { InteractionContextStoreAPI } from "./interactionContext";
-import type { ActionHandler } from "./actionInterpreter";
-import type { ViewRuntimeMode } from "./modes";
-import type { WidgetRegistry } from "./widgetRegistry";
+import { ViewSpec, AdapterBinding } from "../types/viewSpec.js";
+import { PriorityLevel, DensitySetting } from "../types/designIR.js";
+import { CapabilityContract } from "../types/capabilities.js";
+import { Adapter } from "../adapter/types.js";
+import { ContractStateStore } from "./contractState.js";
+import { InteractionContextStoreAPI } from "./interactionContext.js";
+import type { ActionHandler } from "./actionInterpreter.js";
+import type { ViewRuntimeMode } from "./modes.js";
+import type { WidgetRegistry } from "./widgetRegistry.js";
 
 export interface RuntimeWidget {
   id: string;

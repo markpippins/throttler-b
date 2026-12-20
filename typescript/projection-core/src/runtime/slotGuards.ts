@@ -25,7 +25,7 @@ import type {
   SlotGuardTable,
   SlotReadSetSnapshot,
   SlotRefusal,
-} from "../types/composition";
+} from "../types/composition.js";
 
 /** Guard lookup: host-qualified key wins over a bare slot id (slot ids may repeat across hosts). */
 function guardsFor(

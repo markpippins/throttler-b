@@ -24,6 +24,9 @@ jobs:
       - name: Tests
         run: bun run test
 
+      - name: Projection-core package verification
+        run: bun run verify:package
+
       - name: Mirror parity (projection-core vs surface-ui core)
         run: diff -rq typescript/projection-core/src widgets/surface-ui/src/core
 

@@ -27,15 +27,21 @@
 
 import {
   CANONICAL_WIDGET_CATALOG,
+  PROJECTION_CORE_IDENTITY,
+  PROJECTION_PACKAGE_NAME,
+  PROJECTION_PACKAGE_VERSION,
   WidgetRegistry,
   compileDesignIR,
+  projectionCoreIdentity,
   validateDesignIR,
   validateViewSpec,
   type CapabilityId,
   type DensitySetting,
   type DesignIR,
+  type ManifestIdentity,
   type MultiSurfaceViewSpec,
   type PriorityLevel,
+  type ProjectionPackageIdentity,
   type Region,
   type ViewSpec,
 } from '@nexus/projection-core';
@@ -87,6 +93,7 @@ export type SurfaceBuilderErrorCode =
   | 'INCOMPLETE_MOUNT'
   | 'VIEWSPEC_NOT_FOUND'
   | 'INVALID_VIEWSPEC'
+  | 'INCOMPATIBLE_NEWER_RECORD'
   | 'VIEWSPEC_DRIFT'
   | 'LIBRARY_INVALID'
   | 'LIBRARY_NOT_FOUND'
@@ -622,6 +629,8 @@ export interface SavedBuilderViewSpec {
   viewSpec: ViewSpec;
   widgetTypes: string[];
   edges?: readonly WireEdge[];
+  /** Package identity written prospectively; absent on legacy records. */
+  identity?: ProjectionPackageIdentity;
 }
 
 export interface LoadedBuilderViewSpec {
@@ -634,6 +643,179 @@ export interface LoadedBuilderViewSpec {
 
 function invalidViewSpec(message: string): never {
   throw new SurfaceBuilderError('INVALID_VIEWSPEC', `[SurfaceBuilder] ${message}`);
+}
+
+export type SurfaceEnvelopeIdentityStatus =
+  | 'legacy'
+  | 'compatible'
+  | 'incompatible-newer'
+  | 'malformed';
+
+export interface SurfaceEnvelopeIdentityRead {
+  status: SurfaceEnvelopeIdentityStatus;
+  currentVersion: string;
+  recorded?: ProjectionPackageIdentity;
+  diagnostics: string[];
+  message: string;
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isManifestIdentity(value: unknown): value is ManifestIdentity {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    isNonEmptyString(candidate.id) &&
+    isNonEmptyString(candidate.version) &&
+    isNonEmptyString(candidate.digest)
+  );
+}
+
+function isProjectionPackageIdentity(value: unknown): value is ProjectionPackageIdentity {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    isNonEmptyString(candidate.packageName) &&
+    isNonEmptyString(candidate.packageVersion) &&
+    isNonEmptyString(candidate.compilerVersion) &&
+    isManifestIdentity(candidate.catalog) &&
+    isManifestIdentity(candidate.hosts)
+  );
+}
+
+function versionParts(version: string): number[] | null {
+  if (!/^\d+(?:\.\d+)*$/.test(version)) return null;
+  return version.split('.').map((part) => Number(part));
+}
+
+function compareVersions(left: string, right: string): number | null {
+  const l = versionParts(left);
+  const r = versionParts(right);
+  if (!l || !r) return null;
+  const length = Math.max(l.length, r.length);
+  for (let index = 0; index < length; index += 1) {
+    const lv = l[index] ?? 0;
+    const rv = r[index] ?? 0;
+    if (lv < rv) return -1;
+    if (lv > rv) return 1;
+  }
+  return 0;
+}
+
+/**
+ * Reads the identity of a persisted surface envelope. Bundles saved before
+ * identity registration have no `identity` field and are accepted as legacy
+ * records. A bundle written by a newer package or manifest version is
+ * diagnosed as incompatible-newer instead of being silently opened.
+ */
+export function readSurfaceEnvelopeIdentity(raw: unknown): SurfaceEnvelopeIdentityRead {
+  const envelope =
+    typeof raw === 'object' && raw !== null && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : null;
+  const recordedRaw = envelope && 'identity' in envelope ? envelope.identity : undefined;
+  if (recordedRaw === undefined || recordedRaw === null) {
+    const message =
+      'Saved surface envelope has no package identity (legacy record); accepted as an older record';
+    return {
+      status: 'legacy',
+      currentVersion: PROJECTION_PACKAGE_VERSION,
+      diagnostics: [message],
+      message,
+    };
+  }
+  if (!isProjectionPackageIdentity(recordedRaw)) {
+    const message =
+      'Saved surface envelope carries a malformed package identity; expected packageName, packageVersion, compilerVersion, catalog and hosts';
+    return {
+      status: 'malformed',
+      currentVersion: PROJECTION_PACKAGE_VERSION,
+      diagnostics: [message],
+      message,
+    };
+  }
+  const recorded = recordedRaw;
+  const current = PROJECTION_CORE_IDENTITY;
+  const diagnostics: string[] = [];
+  if (recorded.packageName !== PROJECTION_PACKAGE_NAME) {
+    diagnostics.push(
+      `Saved surface identity packageName "${recorded.packageName}" does not match "${PROJECTION_PACKAGE_NAME}"`,
+    );
+  }
+  const versionChecks: ReadonlyArray<{
+    label: string;
+    recorded: string;
+    current: string;
+  }> = [
+    { label: 'package', recorded: recorded.packageVersion, current: current.packageVersion },
+    { label: 'compiler', recorded: recorded.compilerVersion, current: current.compilerVersion },
+    { label: 'catalog manifest', recorded: recorded.catalog.version, current: current.catalog.version },
+    { label: 'host manifest', recorded: recorded.hosts.version, current: current.hosts.version },
+  ];
+  const newer: string[] = [];
+  const older: string[] = [];
+  for (const check of versionChecks) {
+    const comparison = compareVersions(check.recorded, check.current);
+    if (comparison === null) {
+      diagnostics.push(
+        `Saved surface ${check.label} version "${check.recorded}" is not a numeric version`,
+      );
+    } else if (comparison > 0) {
+      newer.push(`${check.label} ${check.recorded} > current ${check.current}`);
+    } else if (comparison < 0) {
+      older.push(`${check.label} ${check.recorded} < current ${check.current}`);
+    }
+  }
+  if (diagnostics.length > 0) {
+    const message = `Saved surface envelope has an invalid package identity: ${diagnostics.join('; ')}`;
+    return {
+      status: 'malformed',
+      currentVersion: PROJECTION_PACKAGE_VERSION,
+      recorded,
+      diagnostics,
+      message,
+    };
+  }
+  if (newer.length > 0) {
+    const message = `Saved surface envelope was written by a newer incompatible projection-core identity (${newer.join('; ')}); current package is ${PROJECTION_PACKAGE_VERSION}`;
+    return {
+      status: 'incompatible-newer',
+      currentVersion: PROJECTION_PACKAGE_VERSION,
+      recorded,
+      diagnostics: [message],
+      message,
+    };
+  }
+  if (older.length > 0) {
+    diagnostics.push(
+      `Saved surface envelope identity is older than the current package (${older.join('; ')}); accepted subject to recompile drift check`,
+    );
+  }
+  return {
+    status: 'compatible',
+    currentVersion: PROJECTION_PACKAGE_VERSION,
+    recorded,
+    diagnostics,
+    message:
+      diagnostics.length > 0
+        ? diagnostics.join('; ')
+        : `Saved surface envelope identity matches ${PROJECTION_PACKAGE_NAME}@${PROJECTION_PACKAGE_VERSION}`,
+  };
+}
+
+function assertSavedEnvelopeCompatible(bundle: SavedBuilderViewSpec): void {
+  const read = readSurfaceEnvelopeIdentity(bundle);
+  if (read.status === 'incompatible-newer') {
+    throw new SurfaceBuilderError(
+      'INCOMPATIBLE_NEWER_RECORD',
+      `[SurfaceBuilder] ${read.message}`,
+    );
+  }
+  if (read.status === 'malformed') {
+    invalidViewSpec(read.message);
+  }
 }
 
 /**
@@ -660,7 +842,9 @@ export function parseSavedEdges(value: unknown): WireEdge[] {
 }
 
 function normalizeSavedBundle(bundle: SavedBuilderViewSpec): SavedBuilderViewSpec {
-  return { ...bundle, edges: parseSavedEdges(bundle.edges) };
+  const normalized = { ...bundle, edges: parseSavedEdges(bundle.edges) };
+  assertSavedEnvelopeCompatible(normalized);
+  return normalized;
 }
 
 function parseSavedBuilderViewSpec(raw: string): SavedBuilderViewSpec {
@@ -726,6 +910,7 @@ export function saveBuilderViewSpec(
     viewSpec: compiled.viewSpec,
     widgetTypes: compiled.provenance.widgetTypes,
     edges: parseSavedEdges(edges),
+    identity: projectionCoreIdentity(),
   };
   storage.setItem(SURFACE_BUILDER_VIEWSPEC_STORAGE_KEY, JSON.stringify(bundle));
   return bundle;

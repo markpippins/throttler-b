@@ -10,7 +10,7 @@ import {
   PriorityLevel,
   CapabilityId,
   HierarchySetting,
-} from "../types/designIR";
+} from "../types/designIR.js";
 import {
   ViewSpec,
   MultiSurfaceViewSpec,
@@ -22,13 +22,13 @@ import {
   ViewSpecAction,
   WorkflowRoutingTable,
   AbstractWorkflowStep,
-} from "../types/viewSpec";
-import { ResolvedCapability, CapabilityContract } from "../types/capabilities";
-import { selectWidgetDeterministically, CANONICAL_WIDGET_CATALOG } from "./widgetSelector";
-import { suggestAdapterStub } from "./adapterHeuristics";
-import type { WidgetDefinition } from "../widget/catalog";
-import { PINNED_HOST_DEFINITIONS } from "../widget/hostDefinitions";
-import type { SlotBinding } from "../types/composition";
+} from "../types/viewSpec.js";
+import { ResolvedCapability, CapabilityContract } from "../types/capabilities.js";
+import { selectWidgetDeterministically, CANONICAL_WIDGET_CATALOG } from "./widgetSelector.js";
+import { suggestAdapterStub } from "./adapterHeuristics.js";
+import type { WidgetDefinition } from "../widget/catalog.js";
+import { PINNED_HOST_DEFINITIONS } from "../widget/hostDefinitions.js";
+import type { SlotBinding } from "../types/composition.js";
 
 function sanitizeId(str: string): string {
   return str

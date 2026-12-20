@@ -1,5 +1,5 @@
-import type { CapabilityId } from "../types/designIR";
-import type { WidgetDefinition } from "./catalog";
+import type { CapabilityId } from "../types/designIR.js";
+import type { WidgetDefinition } from "./catalog.js";
 
 export interface ConfirmedContractIdentity {
   contractId: string;

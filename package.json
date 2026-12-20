@@ -7,6 +7,7 @@
     "preview": "vite preview",
     "lint": "tsc --noEmit",
     "test": "tsx scripts/run-tests.ts",
+    "verify:package": "tsx scripts/verify-projection-core-package.ts",
     "smoke": "tsx scripts/ui-smoke.ts"
   },
   "prettier": {
