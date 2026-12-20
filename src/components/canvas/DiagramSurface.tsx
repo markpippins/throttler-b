@@ -41,6 +41,62 @@ export interface DiagramEdge {
   gapName?: string;
 }
 
+/**
+ * Data provenance states shown on the diagram surface. `refusal` is a data
+ * state (authoritative live + blocking F-1 treatment), not an envelope value.
+ */
+export type DiagramProvenanceState = EpistemicEnvelope | 'refusal';
+
+export interface DiagramProvenanceSource {
+  id: string;
+  label: string;
+  state: DiagramProvenanceState;
+}
+
+/** Multi-channel cue per data state: glyph + text label + border tone. */
+const PROVENANCE_CUES: Record<
+  DiagramProvenanceState,
+  { glyph: string; label: string; className: string }
+> = {
+  live: {
+    glyph: '●',
+    label: 'LIVE',
+    className: 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300',
+  },
+  demo: {
+    glyph: '◇',
+    label: 'DEMO',
+    className: 'bg-violet-950/60 border-violet-500/40 text-violet-300',
+  },
+  degraded: {
+    glyph: '▲',
+    label: 'DEGRADED',
+    className: 'bg-amber-950/60 border-amber-500/40 text-amber-300',
+  },
+  unknown: {
+    glyph: '○',
+    label: 'UNKNOWN',
+    className: 'bg-slate-900/60 border-slate-500/40 text-slate-300',
+  },
+  refusal: {
+    glyph: '⛔',
+    label: 'REFUSAL',
+    className: 'bg-rose-950/60 border-rose-500/50 text-rose-300',
+  },
+};
+
+const PROVENANCE_STATES = Object.keys(PROVENANCE_CUES) as DiagramProvenanceState[];
+
+/**
+ * Truth-telling normalizer: an absent, stale, or unrecognized value is
+ * `unknown` and can never promote itself to `live`.
+ */
+export function normalizeProvenanceState(value: unknown): DiagramProvenanceState {
+  return PROVENANCE_STATES.includes(value as DiagramProvenanceState)
+    ? (value as DiagramProvenanceState)
+    : 'unknown';
+}
+
 export interface DiagramSurfaceProps {
   containers?: UnifiedContainerScope[];
   nodes?: DiagramNode[];
@@ -49,7 +105,12 @@ export interface DiagramSurfaceProps {
   onSelect?: (id: string, type: 'node' | 'container' | 'edge') => void;
   onUpdateNodePositions?: (positions: Record<string, { x: number; y: number }>) => void;
   onUpdateContainerBounds?: (bounds: Record<string, { x: number; y: number; width: number; height: number }>) => void;
-  envelope?: EpistemicEnvelope;
+  /** Data provenance of the surface. Omitted means `unknown`, never `live`. */
+  envelope?: DiagramProvenanceState;
+  /** Per-source data states. Defaults to each container's `stateEnvelope`. */
+  provenance?: DiagramProvenanceSource[];
+  /** Shell readiness is separate from data provenance (a mounted shell is not live data). */
+  shellReady?: boolean;
   height?: number | string;
 }
 
@@ -61,9 +122,20 @@ export const DiagramSurface: React.FC<DiagramSurfaceProps> = ({
   onSelect,
   onUpdateNodePositions,
   onUpdateContainerBounds,
-  envelope = 'live',
+  envelope: envelopeProp,
+  provenance,
+  shellReady = true,
   height = '600px',
 }) => {
+  const envelope = normalizeProvenanceState(envelopeProp);
+  const surfaceCue = PROVENANCE_CUES[envelope];
+  const provenanceSources: DiagramProvenanceSource[] =
+    provenance ??
+    containers.map((container) => ({
+      id: container.id,
+      label: container.name,
+      state: normalizeProvenanceState(container.stateEnvelope),
+    }));
   const containerRef = useRef<HTMLDivElement>(null);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 40, y: 40 });
   const [zoom, setZoom] = useState<number>(1.0);
@@ -357,8 +429,8 @@ export const DiagramSurface: React.FC<DiagramSurfaceProps> = ({
         <div className="pointer-events-auto flex max-w-full min-w-0 flex-wrap items-center gap-2 bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-1.5 shadow-xl backdrop-blur-md text-xs font-mono">
           <Layers className="w-4 h-4 shrink-0 text-emerald-400" />
           <span className="whitespace-nowrap font-semibold text-slate-200">Diagram Surface</span>
-          <span className="shrink-0 whitespace-nowrap text-[10px] uppercase px-1.5 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 font-bold">
-            {envelope}
+          <span className={`shrink-0 whitespace-nowrap text-[10px] uppercase px-1.5 py-0.5 rounded font-bold ${surfaceCue.className}`} title={`Surface data provenance: ${surfaceCue.label}`}>
+            {surfaceCue.glyph} {surfaceCue.label}
           </span>
           <span className="flex min-w-0 items-start gap-1 border-l border-slate-700/80 pl-2 text-[10px] text-slate-400">
             <Move className="mt-0.5 w-3 h-3 shrink-0 text-emerald-400" />
@@ -366,6 +438,29 @@ export const DiagramSurface: React.FC<DiagramSurfaceProps> = ({
               Drag container or node to rearrange · Canvas drag to pan
             </span>
           </span>
+          </div>
+
+        {/* Per-source data state - explicit provenance, separate from shell readiness */}
+        <div className="pointer-events-auto flex max-w-full min-w-0 flex-wrap items-center gap-2 bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-1.5 shadow-xl backdrop-blur-md text-xs font-mono">
+          <Info className="w-3 h-3 shrink-0 text-slate-400" />
+          <span className="whitespace-nowrap font-semibold text-slate-200 truncate min-w-0">Per-source data state</span>
+          {provenanceSources.length === 0 ? (
+            <span className="text-[10px] text-slate-500">no sources</span>
+          ) : (
+            provenanceSources.map((source) => {
+              const cue = PROVENANCE_CUES[source.state];
+              return (
+                <span
+                  key={source.id}
+                  className={`flex items-center gap-1 shrink-0 whitespace-nowrap text-[10px] px-1.5 py-0.5 rounded font-bold ${cue.className}`}
+                  title={`Data state for ${source.label} (${source.id})`}
+                >
+                  <span className="shrink-0">{cue.glyph}</span>
+                  <span className="shrink-0 whitespace-nowrap uppercase">{cue.label}</span>
+                </span>
+              );
+            })
+          )}
         </div>
 
         {/* Floating Canvas Controls */}
