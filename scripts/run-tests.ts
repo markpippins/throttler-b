@@ -90,6 +90,7 @@ import { runSurfaceFeedMountConformance } from '../src/surface/tests/surfaceFeed
 import { runSlotGuardConformance as pcSlotGuards } from '../typescript/projection-core/src/runtime/slotGuards.test.js';
 import { runSlotGuardConformance as uiSlotGuards } from '../widgets/surface-ui/src/core/runtime/slotGuards.test.js';
 import { runSlotGuardSurfaceConformance } from '../src/surface/tests/slotGuards.test.js';
+import { runContractCorpusConformance } from '../tests/contract-corpus.test';
 
 type Runnable = () => unknown | Promise<unknown>;
 
@@ -131,6 +132,7 @@ const SUITES: ReadonlyArray<{ name: string; run: Runnable }> = [
   { name: 'projection-core/composition-emission', run: pcCompositionEmission },
   { name: 'projection-core/renderer-host', run: pcRendererHost },
   { name: 'projection-core/widget-registry', run: pcWidgetRegistry },
+  { name: 'contract-corpus (T0 oracle)', run: runContractCorpusConformance },
   { name: 'surface/slot-composition', run: uiSlotComposition },
   { name: 'surface/canvas2d-adapter', run: runCanvas2dAdapterConformance },
   { name: 'surface/canvas2d-guard-surface', run: runCanvas2dGuardSurfaceConformance },
