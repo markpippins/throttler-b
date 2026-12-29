@@ -737,6 +737,7 @@ export class ThemeRegistry {
     document.body.className = `font-sans antialiased bg-[rgb(var(--color-background))] text-[rgb(var(--color-text-base))] overflow-hidden select-none ${cls}`;
 
     const style = document.body.style;
+    style.setProperty('--app-background', theme.tokens.background);
     style.setProperty('--color-background', theme.tokens.background);
     style.setProperty('--color-surface-base', theme.tokens.surfaceBase);
     style.setProperty('--color-surface-muted', theme.tokens.surfaceMuted);

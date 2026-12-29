@@ -24,7 +24,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { canonicalJson, sha256Hex } from '@nexus/solscript';
 import {
@@ -67,11 +67,15 @@ function copyPackage(source: string, destination: string): void {
 
 const consumerSource = `
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
+const casesDir = process.argv[2];
+const runnerUrl = process.argv[3];
+const expectedVersion = process.argv[4];
+const { runContractCorpus } = await import(runnerUrl);
 const pc = await import('@nexus/projection-core');
 const sol = await import('@nexus/solscript');
 const direct = await import(
@@ -89,7 +93,7 @@ assert.equal(
   again.PROJECTION_CORE_IDENTITY,
   'repeated package import must return one module instance',
 );
-assert.equal(pc.PROJECTION_CORE_IDENTITY.packageVersion, '0.3.0');
+assert.equal(pc.PROJECTION_CORE_IDENTITY.packageVersion, expectedVersion);
 
 const catalog = pc.catalogManifestIdentity();
 const catalogDigest = 'sha256:' + sol.sha256Hex(
@@ -134,88 +138,7 @@ if (existsSync(nestedSol)) {
 const topLevelPackages = readdirSync(join(here, 'node_modules', '@nexus')).sort();
 assert.deepEqual(topLevelPackages, ['projection-core', 'solscript'], 'one resolution target per package');
 
-function stable(value) {
-  return JSON.stringify(value);
-}
-function equal(actual, expected, message) {
-  const a = stable(actual);
-  const b = stable(expected);
-  if (a !== b) throw new Error(message + ':\\nexpected:\\n' + b + '\\nactual:\\n' + a);
-}
-function normalizeGuardReport(report) {
-  const slotsByHost = report.slotsByHost;
-  return {
-    refusals: report.refusals,
-    slotsByHost: Object.fromEntries(
-      [...slotsByHost.entries()].map(([hostId, slots]) => [
-        hostId,
-        slots.map((s) => ({
-          slotId: s.slotId,
-          status: s.status,
-          refusal: s.refusal,
-          refusalGuardId: s.refusalGuardId,
-          refusalReason: s.refusalReason,
-        })),
-      ]),
-    ),
-    readSetDigest: report.readSetDigest,
-  };
-}
-
-const casesDir = process.argv[2];
-const catalogResolver = pc.registerPinnedHosts(new pc.WidgetCatalog());
-const resolver = pc.catalogDefinitionResolver(catalogResolver);
-const files = readdirSync(casesDir).filter((f) => f.endsWith('.json')).sort();
-const passed = [];
-for (const file of files) {
-  const fixture = JSON.parse(readFileSync(join(casesDir, file), 'utf8'));
-  const { caseId, title, kind, compile: entry, input, expected } = fixture;
-  if (kind === 'equality') {
-    let actual;
-    if (entry === 'designIR') {
-      actual = pc.compileDesignIR(input);
-    } else if (entry === 'surfaceSpec') {
-      actual = pc.compileSurfaceSpec(input.id, input);
-    } else if (entry === 'guard') {
-      const analysis = pc.analyzeComposition(input.spec, resolver);
-      const report = pc.evaluateSlotGuards(
-        analysis.slotsByHost,
-        input.guardTable,
-        input.readSet,
-        {
-          has: (id) => id === 'guard-systems',
-          evaluate: () => ({
-            passed: false,
-            reason: 'policy denied',
-            readSetDigest: input.readSet.digest,
-          }),
-        },
-      );
-      actual = normalizeGuardReport(report);
-    } else {
-      throw new Error(caseId + ': unknown compile entry ' + String(entry));
-    }
-    equal(actual, expected, caseId + ' (' + title + ')');
-  } else if (kind === 'refusal') {
-    for (const refusal of fixture.refusals) {
-      let threw = false;
-      try {
-        if (entry === 'designIR') pc.compileDesignIR(refusal.input);
-        else pc.compileSurfaceSpec(refusal.input.id, refusal.input);
-      } catch (error) {
-        threw = true;
-        const message = error instanceof Error ? error.message : String(error);
-        if (!message.includes(refusal.expectedError)) {
-          throw new Error(caseId + ': expected error containing ' + refusal.expectedError + ', got ' + message);
-        }
-      }
-      if (!threw) throw new Error(caseId + ': expected refusal but compilation succeeded');
-    }
-  } else {
-    throw new Error(caseId + ': unknown kind ' + String(kind));
-  }
-  passed.push(caseId);
-}
+const { corpusCases: passed } = runContractCorpus(pc, casesDir);
 
 console.log(JSON.stringify({
   ok: true,
@@ -314,9 +237,17 @@ function main(): void {
     symlinkSync(tempSolscript, join(tempConsumer, 'node_modules', '@nexus', 'solscript'), 'dir');
     writeFileSync(join(tempConsumer, 'consumer.mjs'), consumerSource);
 
+    const corpusRunnerUrl = pathToFileURL(
+      join(ROOT, 'tests', 'fixtures', 'contract', 'corpusRunner.mjs'),
+    ).href;
     const output = execFileSync(
       process.execPath,
-      ['consumer.mjs', join(ROOT, 'tests', 'fixtures', 'contract', 'cases')],
+      [
+        'consumer.mjs',
+        join(ROOT, 'tests', 'fixtures', 'contract', 'cases'),
+        corpusRunnerUrl,
+        PROJECTION_PACKAGE_VERSION,
+      ],
       { cwd: tempConsumer, encoding: 'utf8' },
     ).trim();
     const summary = JSON.parse(output.split('\n').at(-1) ?? '{}') as {

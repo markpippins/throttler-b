@@ -285,9 +285,34 @@ export function runThemeAndGenerativeTests(): { allPassed: boolean; logs: string
     'src/index.css must not scan the separate widgets/ apps'
   );
   assert(
-    !indexCss.includes('@theme'),
-    'strict parity keeps the pre-existing inert token-class gap out of the @theme map'
+    indexCss.includes('@theme inline {'),
+    'src/index.css must declare @theme inline to wire semantic theme utilities'
   );
+  assert(
+    !indexCss.match(/@theme inline\s*\{[^}]*var\(--color-background\)/),
+    '@theme inline must read --app-background instead of creating a circular --color-background reference'
+  );
+  for (const token of [
+    '--color-background: rgb(var(--app-background));',
+    '--color-foreground: rgb(var(--color-text-base));',
+    '--color-surface: rgb(var(--color-surface-base));',
+    '--color-card: rgb(var(--color-surface-dialog));',
+    '--color-muted: rgb(var(--color-surface-muted));',
+    '--color-muted-foreground: rgb(var(--color-text-muted));',
+    '--color-secondary: rgb(var(--color-surface-hover));',
+    '--color-border: rgb(var(--color-border-base));',
+    '--color-input: rgb(var(--color-border-input));',
+    '--color-primary: rgb(var(--color-accent-text));',
+    '--color-primary-foreground: rgb(var(--app-primary-foreground));',
+    '--color-accent: rgb(var(--color-accent-text));',
+    '--color-destructive: rgb(var(--app-destructive));',
+    '--color-ring: rgb(var(--color-accent-text));',
+  ]) {
+    assert(
+      indexCss.includes(token),
+      `src/index.css @theme inline must declare ${token}`
+    );
+  }
   assert(
     viteConfig.includes("from '@tailwindcss/vite'") && viteConfig.includes('tailwindcss()'),
     'vite.config.ts must register the @tailwindcss/vite plugin'

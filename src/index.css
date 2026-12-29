@@ -3,8 +3,31 @@
 @source "../index.tsx";
 @source "../src";
 
+/* Semantic color utilities mapped to the six-theme RGB triplets.
+ * `--color-background` stays a raw RGB triplet for legacy `rgb(var(...))` callers,
+ * so `@theme inline` reads `--app-background` to avoid circular references. */
+@theme inline {
+  --color-background: rgb(var(--app-background));
+  --color-foreground: rgb(var(--color-text-base));
+  --color-surface: rgb(var(--color-surface-base));
+  --color-card: rgb(var(--color-surface-dialog));
+  --color-muted: rgb(var(--color-surface-muted));
+  --color-muted-foreground: rgb(var(--color-text-muted));
+  --color-secondary: rgb(var(--color-surface-hover));
+  --color-border: rgb(var(--color-border-base));
+  --color-input: rgb(var(--color-border-input));
+  --color-primary: rgb(var(--color-accent-text));
+  --color-primary-foreground: rgb(var(--app-primary-foreground));
+  --color-accent: rgb(var(--color-accent-text));
+  --color-destructive: rgb(var(--app-destructive));
+  --color-ring: rgb(var(--color-accent-text));
+}
+
 @layer base {
   :root, body.theme-light, body.theme-system {
+    --app-background: 248 250 252;
+    --app-primary-foreground: 255 255 255;
+    --app-destructive: 190 18 60;
     --color-background: 248 250 252;
     --color-surface-base: 255 255 255;
     --color-surface-muted: 241 245 249;
@@ -24,6 +47,9 @@
   }
 
   body.theme-dark {
+    --app-background: 15 23 42;
+    --app-primary-foreground: 15 23 42;
+    --app-destructive: 251 113 133;
     --color-background: 15 23 42;
     --color-surface-base: 30 41 59;
     --color-surface-muted: 15 23 42;
@@ -43,6 +69,9 @@
   }
 
   body.theme-midnight {
+    --app-background: 3 7 18;
+    --app-primary-foreground: 3 7 18;
+    --app-destructive: 251 113 133;
     --color-background: 3 7 18;
     --color-surface-base: 17 24 39;
     --color-surface-muted: 10 15 29;
@@ -62,6 +91,9 @@
   }
 
   body.theme-nord {
+    --app-background: 46 52 64;
+    --app-primary-foreground: 46 52 64;
+    --app-destructive: 253 164 175;
     --color-background: 46 52 64;
     --color-surface-base: 59 66 82;
     --color-surface-muted: 46 52 64;
@@ -81,6 +113,9 @@
   }
 
   body.theme-solarized {
+    --app-background: 253 246 227;
+    --app-primary-foreground: 0 43 54;
+    --app-destructive: 190 18 60;
     --color-background: 253 246 227;
     --color-surface-base: 255 255 255;
     --color-surface-muted: 238 232 213;
@@ -100,6 +135,9 @@
   }
 
   body.theme-steel {
+    --app-background: 24 24 27;
+    --app-primary-foreground: 24 24 27;
+    --app-destructive: 251 113 133;
     --color-background: 24 24 27;
     --color-surface-base: 39 39 42;
     --color-surface-muted: 24 24 27;

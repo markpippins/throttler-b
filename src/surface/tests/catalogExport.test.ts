@@ -284,5 +284,31 @@ export async function runCatalogExportConformance(): Promise<{ allPassed: boolea
     logs.push('empty profile: no seed assumption, origin key preserved, no writes');
   }
 
+  // --- 11. Duplicate legacyId in currentCatalog fails loudly & prototype keys are own-property checked ---
+  {
+    assertThrows(
+      () => dryRunImport(envelope, [currentEntries[0], { ...currentEntries[0] }]),
+      'DUPLICATE_CURRENT_ID',
+      'duplicate legacyId in currentCatalog',
+    );
+    const protoEntry: CatalogEntry = {
+      legacyId: 'proto-check',
+      name: 'Proto Check',
+      code: 'export default () => null;',
+      tags: [],
+      endpointSignatures: [],
+      schemas: JSON.parse('{"toString":"own"}') as Record<string, unknown>,
+      seeds: {},
+    };
+    const otherProtoEntry: CatalogEntry = {
+      ...protoEntry,
+      schemas: JSON.parse('{"other":"own"}') as Record<string, unknown>,
+    };
+    const protoEnvelope = { ...envelope, entries: [protoEntry] };
+    const report = dryRunImport(protoEnvelope, [otherProtoEntry]);
+    equal(report.conflicts, 1, 'prototype key name mismatch is detected as a conflict');
+    logs.push('edge cases: duplicate currentCatalog rejected, prototype keys checked as own properties');
+  }
+
   return { allPassed: true, logs };
 }

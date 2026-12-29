@@ -24,6 +24,25 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('SurfaceBuilder')) return 'surface-builder';
+          if (id.includes('node_modules')) {
+            if (id.includes('lucide-react')) return 'vendor-icons';
+            if (id.includes('react-dom') || id.includes('/react/') || id.includes('scheduler')) {
+              return 'vendor-react';
+            }
+            return 'vendor';
+          }
+          if (id.includes('/typescript/projection-core/') || id.includes('/typescript/solscript/')) {
+            return 'projection-core';
+          }
+          if (id.includes('/src/surface/') || id.includes('GovernedMutationAffordance')) {
+            return 'surface-ui';
+          }
+          if (id.includes('/src/components/dialogs/')) {
+            return 'app-dialogs';
+          }
+          if (id.includes('/src/components/FileExplorerPane') || id.includes('/src/components/DetailPane')) {
+            return 'app-explorer';
+          }
         },
       },
     },

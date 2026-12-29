@@ -147,6 +147,8 @@ export function widgetToEntry(widget: CatalogWidget): CatalogEntry {
   const signatures = sortStrings(widget.endpoints.map((endpoint) => endpoint.signature));
   const schemas: Record<string, unknown> = {};
   const seeds: Record<string, unknown> = {};
+  // Only mocks matching a declared endpoint signature are projected into the
+  // portable entry; orphan mocks without an endpoint have no signature key.
   for (const signature of signatures) {
     const mock = widget.mocks[signature];
     schemas[signature] = mock?.schema ?? null;
@@ -252,9 +254,6 @@ export function parseCatalogEnvelope(text: string): CatalogEnvelope {
   if (typeof document.sourceVersion !== 'string' || document.sourceVersion.trim().length === 0) {
     throw new CatalogError('MISSING_SOURCE_VERSION', 'catalog envelope is missing sourceVersion');
   }
-  if (!Array.isArray(document.entries)) {
-    throw new CatalogError('ENTRIES_MUST_BE_ARRAY', 'catalog envelope entries must be an array');
-  }
   const entries: CatalogEntry[] = [];
   for (let index = 0; index < document.entries.length; index += 1) {
     const entry = document.entries[index];
@@ -264,7 +263,7 @@ export function parseCatalogEnvelope(text: string): CatalogEnvelope {
     }
     const rawEntry = entry as Record<string, unknown>;
     const field = (key: string): unknown => {
-      if (!(key in rawEntry)) {
+      if (!Object.prototype.hasOwnProperty.call(rawEntry, key)) {
         throw new CatalogError('ENTRY_MISSING_FIELD', `${where} is missing field "${key}"`);
       }
       return rawEntry[key];
@@ -337,7 +336,7 @@ function deepEqual(a: unknown, b: unknown): boolean {
   if (keysA.length !== keysB.length) return false;
   for (const key of keysA) {
     const objB = b as Record<string, unknown>;
-    if (!(key in objB)) return false;
+    if (!Object.prototype.hasOwnProperty.call(objB, key)) return false;
     if (!deepEqual((a as Record<string, unknown>)[key], objB[key])) return false;
   }
   return true;
@@ -364,6 +363,12 @@ function deepEqual(a: unknown, b: unknown): boolean {
 export function dryRunImport(envelope: CatalogEnvelope, currentCatalog: readonly CatalogEntry[]): DryRunReport {
   const currentById = new Map<string, CatalogEntry>();
   for (const entry of currentCatalog) {
+    if (currentById.has(entry.legacyId)) {
+      throw new CatalogError(
+        'DUPLICATE_CURRENT_ID',
+        `current catalog contains duplicate legacyId "${entry.legacyId}"`,
+      );
+    }
     currentById.set(entry.legacyId, entry);
   }
 
@@ -422,6 +427,8 @@ export function dryRunImport(envelope: CatalogEnvelope, currentCatalog: readonly
       continue;
     }
 
+    // Identical non-seed entries stay in the `seeds` (no-op) bucket to keep
+    // the six-field C2 DryRunReport schema stable.
     if (deepEqual(existing, entry)) {
       seeds += 1;
       results.push({ legacyId: id, category: 'seeds', reason: `legacyId "${id}" is already consistent with the catalog` });

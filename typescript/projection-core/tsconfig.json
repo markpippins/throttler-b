@@ -13,9 +13,12 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noImplicitReturns": true,
-    "noFallthroughCasesInSwitch": true,
     "exactOptionalPropertyTypes": false,
-    "noUncheckedIndexedAccess": true
+    "noUncheckedIndexedAccess": true,
+    "baseUrl": ".",
+    "paths": {
+      "@nexus/solscript": ["../solscript/dist/index.d.ts"]
+    }
   },
   "include": ["src/**/*.ts", "example/**/*.ts"],
   "exclude": ["node_modules", "dist"]

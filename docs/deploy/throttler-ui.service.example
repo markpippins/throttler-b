@@ -5,7 +5,7 @@ After=network.target
 [Service]
 Type=simple
 # Replace with the checkout path on the target machine.
-WorkingDirectory=/path/to/angular/throttler-ui
+WorkingDirectory=/path/to/throttler-ui
 
 Environment=NODE_ENV=development
 Environment=PORT=4211
@@ -25,7 +25,7 @@ ProtectSystem=strict
 PrivateTmp=true
 ProtectHome=read-only
 # Must match WorkingDirectory on the target machine.
-ReadWritePaths=/path/to/angular/throttler-ui
+ReadWritePaths=/path/to/throttler-ui
 
 [Install]
 WantedBy=default.target
