@@ -54,6 +54,12 @@ export default defineConfig({
     },
   },
   server: {
+    proxy: {
+      '/api/fleet': {
+        target: process.env.VITE_NEBULA_SRV_URL || 'http://127.0.0.1:3101',
+        changeOrigin: true,
+      },
+    },
     // Hosts accepted by Vite's Host-header check. It refuses unknown Host
     // values even when bound to 0.0.0.0, so the LAN name comes from the
     // environment (bin/start-nexus-uis.sh installs it) rather than the repo.

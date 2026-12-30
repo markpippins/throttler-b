@@ -22,3 +22,7 @@ export * from '../components/canvas/DiagramSurface';
 export * from '../components/navigation/UniversalNavigator';
 export * from '../components/inspector/UniversalContextInspector';
 export * from '../components/bottom-pane/DockableTelemetryDrawer';
+export * from './core/fleetReleaseClient';
+export * from './core/fleetReleaseContext';
+export * from './relics/FleetReleaseBoard';
+export * from './components/FleetReleaseContextMount';
