@@ -31,6 +31,8 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { runApiServiceTests } from '../src/services/apiService.test.js';
+import { runFleetClient } from '../src/surface/tests/fleetReleaseClient.test.js';
+import { runFleetContext } from '../src/surface/tests/fleetReleaseContext.test.js';
 import { runThemeAndGenerativeTests } from '../src/surface/tests/themeAndGenerative.test.js';
 import { runRegistryConformance as pcRegistryConformance } from '../typescript/projection-core/src/runtime/doctrineLookup.registry.test.js';
 import { runDoctrineLookupConformance as pcDoctrineLookup } from '../typescript/projection-core/src/runtime/doctrineLookup.test.js';
@@ -123,6 +125,8 @@ async function loadReplayDocuments(): Promise<ReplayFixtureDocument[]> {
 }
 
 const SUITES: ReadonlyArray<{ name: string; run: Runnable }> = [
+  { name: 'fleet-release-client', run: runFleetClient },
+  { name: 'fleet-release-context', run: runFleetContext },
   { name: 'theme-and-generative (B-4/Phase-3)', run: runThemeAndGenerativeTests },
   { name: 'api-service', run: runApiServiceTests },
   { name: 'projection-core/registry', run: pcRegistryConformance },

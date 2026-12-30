@@ -1,3 +1,5 @@
+import { FleetReleaseProvider } from './core/fleetReleaseContext';
+import { FleetReleaseContextMount } from './components/FleetReleaseContextMount';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import {
   Boxes,
@@ -462,6 +464,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
   };
 
   return (
+    <FleetReleaseProvider enabled={activeTab === 'relics' && selectedRelicId === 'relic-fleet-release-board'}>
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-background text-foreground font-sans">
       {/* Top Ontological Recomposed Bar */}
       <header className="flex flex-col gap-2 px-4 py-2.5 border-b border-border bg-surface/95 backdrop-blur-md z-20">
@@ -873,7 +876,7 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                       Harvested Surface Relics Catalog
                     </h1>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      {allWidgets.length} interactive UI relics absorbed from <code className="text-primary font-mono font-semibold">widgets/surface-ui</code>. Relic Inventory cards are fixture previews from defaultProps, not live telemetry. Selecting a ruled relic opens the live feed in its detail; when the feed is unavailable, the detail shows a coded refusal. Non-ruled relics keep fixture inputs.
+                      {allWidgets.length} interactive UI relics absorbed from <code className="text-primary font-mono font-semibold">widgets/surface-ui</code>. Relic Inventory cards are fixture previews from defaultProps, not live telemetry. Selecting a ruled relic opens the live feed in its detail; when the feed is unavailable, the detail shows a coded refusal. The Fleet Release Board reads Nebula status when selected. Other relics keep fixture inputs.
                     </p>
                   </div>
 
@@ -897,8 +900,10 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
                   onSelectType={setSelectedArchetype}
                 />
 
-                {/* Selected relic detail — live for the five ruled relics, fixture otherwise */}
-                {selectedWidget && selectedFeedKind ? (
+                {/* Selected relic detail — fleet context, ruled feed, or fixture */}
+                {selectedWidget?.id === 'relic-fleet-release-board' ? (
+                  <FleetReleaseContextMount onClose={() => selectRelic(null)} />
+                ) : selectedWidget && selectedFeedKind ? (
                   <LiveRelicDetail
                     key={selectedWidget.id}
                     widget={selectedWidget}
@@ -1016,5 +1021,6 @@ export const SurfaceRecomposedView: React.FC<SurfaceRecomposedViewProps> = ({
         )}
       </div>
     </div>
+    </FleetReleaseProvider>
   );
 };

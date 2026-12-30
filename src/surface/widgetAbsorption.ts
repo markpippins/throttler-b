@@ -1,3 +1,4 @@
+import { FleetReleaseBoard } from './relics/FleetReleaseBoard';
 import React from 'react';
 import { SERVICEDOMAIN_RUNTIME_CATALOG, WidgetCatalog } from '@nexus/projection-core';
 import type { CapabilityId } from '@nexus/projection-core';
@@ -408,6 +409,24 @@ class WidgetAbsorptionRegistry {
       code: `export default function GestaltPressureTables({ pressure, selection, expandedId }) { /* ballerina / jenkins / sonarqube pressure */ }`,
       render: (props) => React.createElement(GestaltPressureTablesRelic, props),
       defaultProps: { pressure: sampleGestaltPressure() },
+    });
+
+    this.absorb({
+      id: 'relic-fleet-release-board',
+      name: 'Fleet Release Board',
+      description: 'Compare merged, desired and running revisions across deployment waves.',
+      archetype: 'control-surface',
+      componentName: 'FleetReleaseBoard',
+      tags: ['fleet', 'release', 'drain', 'devops'],
+      inputs: [{ name: 'snapshot', type: 'FleetReleaseSnapshot' }],
+      endpoints: [
+        { raw: 'GET /api/fleet/release-status', method: 'GET', signature: '/api/fleet/release-status' },
+        { raw: 'GET /api/fleet/drain-status', method: 'GET', signature: '/api/fleet/drain-status' },
+      ],
+      capabilities: ['EntityCollection' as CapabilityId],
+      code: '<FleetReleaseBoard snapshot={snapshot} />',
+      render: (props) => React.createElement(FleetReleaseBoard, props),
+      defaultProps: {},
     });
   }
 

@@ -58,7 +58,7 @@ const DOM_GLOBALS = [
 
 type GlobalBag = Record<string, unknown>;
 
-async function withDom(run: (window: Window) => Promise<void>): Promise<void> {
+export async function withDom(run: (window: Window) => Promise<void>): Promise<void> {
   const window = new Window({ url: 'http://localhost/' });
   const scope = globalThis as unknown as GlobalBag;
   const previousDescriptors = new Map<string, PropertyDescriptor | undefined>();
