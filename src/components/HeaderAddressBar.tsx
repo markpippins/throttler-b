@@ -23,6 +23,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { FileIcon } from './FileIcon';
+import { Orb } from './Orb';
 
 export interface HeaderAddressBarProps {
   currentPath: string[];
@@ -280,8 +281,11 @@ export const HeaderAddressBar: React.FC<HeaderAddressBarProps> = ({
   return (
     <div
       id="header-address-bar"
-      className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[rgb(var(--color-surface-base))] border-b border-[rgb(var(--color-border-base))] text-sm select-none"
+      className="flex items-center gap-1.5 pt-1.5 pb-[5px] pl-1.5 pr-2.5 bg-[rgb(var(--color-surface-base))] border-b border-[rgb(var(--color-border-base))] text-sm select-none"
     >
+      {/* Nexus Orb avatar at the left of the toolbar; top, left and bottom gaps are equal (6px) */}
+      <Orb />
+
       {/* Navigation Buttons: Back, Forward, Up, History, Refresh */}
       <div className="flex items-center gap-0.5">
         <button
